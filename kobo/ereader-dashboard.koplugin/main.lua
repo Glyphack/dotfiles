@@ -1,11 +1,11 @@
 --[[--
-Shows a picture from your own server on the sleep screen.
+Shows the weather in Amsterdam and a Dutch verb of the day on the sleep screen.
 
-When the device goes to sleep, the plugin first downloads
-http://<server>/dashboard.png, turning on Wi-Fi for it when needed, and saves it
-where the sleep screen reads it. Then the device sleeps and shows the new
-picture. It tries at most once an hour. When Wi-Fi or the server can't be
-reached, the device sleeps with the picture it already has.
+When the device goes to sleep, the plugin first gets the weather from
+Buienradar, turning on Wi-Fi for it when needed, and draws a new picture where
+the sleep screen reads it. Then the device sleeps and shows the new picture. It
+tries at most once an hour. When Wi-Fi or Buienradar can't be reached, the
+device sleeps with the picture it already has.
 
 @module koplugin.EreaderDashboard
 --]]--
@@ -13,7 +13,6 @@ reached, the device sleeps with the picture it already has.
 local DataStorage = require("datastorage")
 local Device = require("device")
 local InfoMessage = require("ui/widget/infomessage")
-local InputDialog = require("ui/widget/inputdialog")
 local LuaSettings = require("luasettings")
 local NetworkMgr = require("ui/network/manager")
 local UIManager = require("ui/uimanager")
@@ -21,32 +20,16 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local logger = require("logger")
 local _ = require("gettext")
 local T = require("ffi/util").template
+local Dashboard = require("dashboard_picture")
 
 local MENU_ID = "ereader_dashboard"
 local IMAGE_PATH = DataStorage:getDataDir() .. "/ereader-dashboard.png"
 local SETTINGS_PATH = DataStorage:getSettingsDir() .. "/ereader-dashboard.lua"
-local PNG_SIGNATURE = "\137PNG\r\n\26\n"
 -- After an attempt, wait this long before the next one. This keeps the picture
 -- fresh without slowing down every sleep, also when away from the home network.
 local UPDATE_EVERY_SECONDS = 60 * 60
 -- How long to wait for Wi-Fi to connect before sleeping without a new picture.
 local CONNECT_TIMEOUT_SECONDS = 20
-local BLOCK_TIMEOUT_SECONDS = 5
-local TOTAL_TIMEOUT_SECONDS = 15
-
-local function trim(text)
-    return (text:gsub("^%s+", ""):gsub("%s+$", ""))
-end
-
-local function isPng(path)
-    local file = io.open(path, "rb")
-    if not file then
-        return false
-    end
-    local header = file:read(#PNG_SIGNATURE)
-    file:close()
-    return header == PNG_SIGNATURE
-end
 
 --- Puts the menu item first in the Tools menu. Without this, KOReader adds it
 --- after "More tools", which is often on the second page.
@@ -67,7 +50,7 @@ local function portraitScreenSize()
     return width, height
 end
 
---- One download that runs while the device is going to sleep.
+--- One update that runs while the device is going to sleep.
 --- It always ends by calling sleep exactly once, whatever happens on the way.
 local SleepUpdate = {}
 SleepUpdate.__index = SleepUpdate
@@ -95,13 +78,13 @@ function SleepUpdate:start()
     UIManager:forceRePaint()
 
     if NetworkMgr:isWifiOn() and NetworkMgr:isConnected() then
-        self:download()
+        self:run()
         return
     end
 
     self.turned_on_wifi = true
     local started = NetworkMgr:enableWifi(function()
-        self:download()
+        self:run()
     end, false)
     if started ~= true then
         logger.info("EreaderDashboard: could not turn on Wi-Fi, sleeping without a new picture")
@@ -113,7 +96,7 @@ function SleepUpdate:start()
     end
 end
 
-function SleepUpdate:download()
+function SleepUpdate:run()
     if self.done then
         return
     end
@@ -146,12 +129,12 @@ function SleepUpdate:cleanUp()
         return
     end
     NetworkMgr:disableWifi()
-    -- Keep KOReader from turning Wi-Fi back on at wake up because of this download.
+    -- Keep KOReader from turning Wi-Fi back on at wake up because of this update.
     NetworkMgr.wifi_was_on = self.wifi_was_on
     G_reader_settings:saveSetting("wifi_was_on", self.wifi_was_on == true)
 end
 
---- Runs a download before KOReader's own sleep handler, which draws the sleep screen.
+--- Runs an update before KOReader's own sleep handler, which draws the sleep screen.
 --- KOReader makes a new plugin instance each time it switches between the file
 --- browser and a book, so the hook is installed once and talks to the newest instance.
 local SleepHook = {
@@ -179,7 +162,7 @@ end
 
 function SleepHook:onSuspend()
     if self.running then
-        -- The power button was pressed again during the download: sleep now.
+        -- The power button was pressed again during the update: sleep now.
         self.running:finish()
         return
     end
@@ -188,7 +171,7 @@ function SleepHook:onSuspend()
     end
 end
 
---- Starts a download when one is due. Returns false when the device should sleep right away.
+--- Starts an update when one is due. Returns false when the device should sleep right away.
 function SleepHook:startUpdate()
     local plugin = self.plugin
     -- Already asleep: KOReader goes back to sleep without drawing a new sleep screen.
@@ -244,31 +227,9 @@ function EreaderDashboard:isEnabled()
     return self.settings:isTrue("enabled")
 end
 
-function EreaderDashboard:server()
-    local server = self.settings:readSetting("server")
-    if server == nil or server == "" then
-        return nil
-    end
-    return server
-end
-
-function EreaderDashboard:imageUrl()
-    local server = self:server()
-    if not server then
-        return nil
-    end
-    if not server:match("^https?://") then
-        server = "http://" .. server
-    end
-    server = server:gsub("/+$", "")
-    local width, height = portraitScreenSize()
-    return string.format("%s/dashboard.png?width=%d&height=%d", server, width, height)
-end
-
---- True when the plugin is on, has a server, and the last attempt was at least
---- UPDATE_EVERY_SECONDS ago.
+--- True when the plugin is on and the last attempt was at least UPDATE_EVERY_SECONDS ago.
 function EreaderDashboard:shouldUpdateBeforeSleep()
-    if not self:isEnabled() or not self:server() then
+    if not self:isEnabled() then
         return false
     end
     local last_attempt = self.settings:readSetting("last_attempt_time") or 0
@@ -280,74 +241,26 @@ function EreaderDashboard:markAttempt()
     self.settings:flush()
 end
 
---- Downloads the picture to a temporary file and moves it in place only if it is a valid PNG,
---- so a failed download never breaks the current sleep screen picture.
-function EreaderDashboard:download(url)
-    local http = url:match("^https://") and require("ssl.https") or require("socket.http")
-    local socketutil = require("socketutil")
-    local partial_path = IMAGE_PATH .. ".part"
-    local file, open_error = io.open(partial_path, "wb")
-    if not file then
-        return false, T(_("Could not save the picture: %1"), open_error)
-    end
-
-    socketutil:set_timeout(BLOCK_TIMEOUT_SECONDS, TOTAL_TIMEOUT_SECONDS)
-    -- http.request gives 1 and the status code on success, or nil and the error.
-    local called, ok, code = pcall(http.request, {
-        url = url,
-        sink = socketutil.file_sink(file),
-    })
-    socketutil:reset_timeout()
-    if io.type(file) == "file" then
-        file:close()
-    end
-
-    if not called or not ok then
-        os.remove(partial_path)
-        local reason = called and code or ok
-        return false, T(_("Could not reach the server: %1"), tostring(reason))
-    end
-    if code ~= 200 then
-        os.remove(partial_path)
-        return false, T(_("The server answered with HTTP %1."), tostring(code))
-    end
-    if not isPng(partial_path) then
-        os.remove(partial_path)
-        return false, _("The server did not send a PNG picture.")
-    end
-    local renamed, rename_error = os.rename(partial_path, IMAGE_PATH)
-    if not renamed then
-        os.remove(partial_path)
-        return false, T(_("Could not save the picture: %1"), rename_error)
-    end
-    return true
-end
-
 function EreaderDashboard:saveResult(ok, message)
     self.settings:saveSetting("last_result", { ok = ok, message = message, time = os.time() })
     self.settings:flush()
     return ok, message
 end
 
---- Downloads the picture now. Expects the network to be connected.
+--- Gets the weather and draws a new picture now. Expects the network to be connected.
 function EreaderDashboard:update()
-    local url = self:imageUrl()
-    if not url then
-        return self:saveResult(false, _("Set the server address first."))
-    end
-    local ok, download_error = self:download(url)
+    local width, height = portraitScreenSize()
+    local ok, err = pcall(function()
+        Dashboard.fetch(os.time()):save(IMAGE_PATH, width, height)
+    end)
     if not ok then
-        logger.warn("EreaderDashboard: update failed:", download_error)
-        return self:saveResult(false, download_error)
+        logger.warn("EreaderDashboard: update failed:", err)
+        return self:saveResult(false, T(_("Could not update the picture: %1"), tostring(err)))
     end
     return self:saveResult(true, _("The sleep screen picture was updated."))
 end
 
 function EreaderDashboard:updateNow()
-    if not self:server() then
-        UIManager:show(InfoMessage:new{ text = _("Set the server address first.") })
-        return
-    end
     NetworkMgr:runWhenConnected(function()
         self:markAttempt()
         local ok, message = self:update()
@@ -356,7 +269,7 @@ function EreaderDashboard:updateNow()
     end)
 end
 
---- Points the sleep screen at the downloaded picture and remembers the old sleep screen.
+--- Points the sleep screen at the picture and remembers the old sleep screen.
 function EreaderDashboard:enable()
     self.settings:saveSetting("previous_sleep_screen", {
         type = G_reader_settings:readSetting("screensaver_type"),
@@ -376,40 +289,6 @@ function EreaderDashboard:disable()
     self.settings:delSetting("previous_sleep_screen")
     self.settings:makeFalse("enabled")
     self.settings:flush()
-end
-
-function EreaderDashboard:editServer(touchmenu_instance)
-    local dialog
-    dialog = InputDialog:new{
-        title = _("Server address"),
-        input = self:server() or "",
-        input_hint = "192.168.1.20:8080",
-        description = _("The address and port of the computer that runs the dashboard server."),
-        buttons = {
-            {
-                {
-                    text = _("Cancel"),
-                    id = "close",
-                    callback = function()
-                        UIManager:close(dialog)
-                    end,
-                },
-                {
-                    text = _("Save"),
-                    is_enter_default = true,
-                    callback = function()
-                        self.settings:saveSetting("server", trim(dialog:getInputText()))
-                        self.settings:delSetting("last_attempt_time")
-                        self.settings:flush()
-                        UIManager:close(dialog)
-                        touchmenu_instance:updateItems()
-                    end,
-                },
-            },
-        },
-    }
-    UIManager:show(dialog)
-    dialog:onShowKeyboard()
 end
 
 function EreaderDashboard:lastResultText()
@@ -442,15 +321,6 @@ function EreaderDashboard:addToMainMenu(menu_items)
                     end
                     self:enable()
                     self:updateNow()
-                end,
-            },
-            {
-                text_func = function()
-                    return T(_("Server address: %1"), self:server() or _("not set"))
-                end,
-                keep_menu_open = true,
-                callback = function(touchmenu_instance)
-                    self:editServer(touchmenu_instance)
                 end,
             },
             {

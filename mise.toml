@@ -13,10 +13,3 @@ for plugin in kobo/*.koplugin; do
   echo "Copied $name"
 done
 '''
-
-[tasks.dutch-verb]
-description = "Build the e-reader dashboard server and restart it"
-run = [
-  'go build -C tools/ereader-dashboard -o "{{config_root}}/bin/ereader-dashboard" .',
-  'launchctl kickstart -k "gui/$(id -u)/ereader-dashboard"',
-]
