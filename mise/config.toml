@@ -43,7 +43,6 @@ uv = { version = "latest", lazy = true }
 "pipx:towelie" = { version = "latest", lazy = true, lazy_bins = "towelie" }
 "pipx:yt-dlp" = { version = "latest", lazy = true, lazy_bins = "yt-dlp" }
 
-clojure = { version = "1.12.4", lazy = true }
 java = { version = "corretto-21.0.1.12.1", lazy = true }
 ruby = { version = "3.3.0", lazy = true }
 

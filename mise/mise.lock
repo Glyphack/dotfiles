@@ -40,38 +40,6 @@ backend = "cargo:samply"
 version = "0.21.14"
 backend = "cargo:trunk"
 
-[[tools.clojure]]
-version = "1.12.4.1635"
-backend = "vfox:jdx/vfox-clojure"
-
-[tools.clojure."platforms.linux-arm64"]
-checksum = "sha256:9f218c8cb2b76cdcecb4bb3764b5cf99738d8db50ff90eca3297555dc1885c4b"
-url = "https://download.clojure.org/install/clojure-tools-1.12.4.1635.tar.gz"
-
-[tools.clojure."platforms.linux-arm64-musl"]
-checksum = "sha256:9f218c8cb2b76cdcecb4bb3764b5cf99738d8db50ff90eca3297555dc1885c4b"
-url = "https://download.clojure.org/install/clojure-tools-1.12.4.1635.tar.gz"
-
-[tools.clojure."platforms.linux-x64"]
-checksum = "sha256:9f218c8cb2b76cdcecb4bb3764b5cf99738d8db50ff90eca3297555dc1885c4b"
-url = "https://download.clojure.org/install/clojure-tools-1.12.4.1635.tar.gz"
-
-[tools.clojure."platforms.linux-x64-musl"]
-checksum = "sha256:9f218c8cb2b76cdcecb4bb3764b5cf99738d8db50ff90eca3297555dc1885c4b"
-url = "https://download.clojure.org/install/clojure-tools-1.12.4.1635.tar.gz"
-
-[tools.clojure."platforms.macos-arm64"]
-checksum = "sha256:9f218c8cb2b76cdcecb4bb3764b5cf99738d8db50ff90eca3297555dc1885c4b"
-url = "https://download.clojure.org/install/clojure-tools-1.12.4.1635.tar.gz"
-
-[tools.clojure."platforms.macos-x64"]
-checksum = "sha256:9f218c8cb2b76cdcecb4bb3764b5cf99738d8db50ff90eca3297555dc1885c4b"
-url = "https://download.clojure.org/install/clojure-tools-1.12.4.1635.tar.gz"
-
-[tools.clojure."platforms.windows-x64"]
-checksum = "sha256:9f218c8cb2b76cdcecb4bb3764b5cf99738d8db50ff90eca3297555dc1885c4b"
-url = "https://download.clojure.org/install/clojure-tools-1.12.4.1635.tar.gz"
-
 [[tools.fd]]
 version = "10.5.0"
 backend = "aqua:sharkdp/fd"
@@ -660,6 +628,14 @@ url_api = "https://api.github.com/repos/BurntSushi/ripgrep/releases/assets/47811
 version = "3.3.0"
 backend = "core:ruby"
 
+[tools.ruby."platforms.windows-x64"]
+checksum = "sha256:6a1bb52f692befc38c00cfab64b20c7d73409d775518af952677485597d75ad4"
+url = "https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-3.3.0-1/rubyinstaller-3.3.0-1-x64.7z"
+
+[[tools.ruby]]
+version = "3.3.0"
+backend = "core:ruby"
+
 [tools.ruby.options]
 compile = "false"
 precompiled_url = "jdx/ruby"
@@ -692,14 +668,6 @@ provenance = "github-attestations"
 [tools.ruby."platforms.macos-x64"]
 checksum = "sha256:96518814d9832bece92a85415a819d4893b307db5921ae1f0f751a9a89a56b7d"
 url = "https://cache.ruby-lang.org/pub/ruby/3.3/ruby-3.3.0.tar.gz"
-
-[[tools.ruby]]
-version = "3.3.0"
-backend = "core:ruby"
-
-[tools.ruby."platforms.windows-x64"]
-checksum = "sha256:6a1bb52f692befc38c00cfab64b20c7d73409d775518af952677485597d75ad4"
-url = "https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-3.3.0-1/rubyinstaller-3.3.0-1-x64.7z"
 
 [[tools.ruff]]
 version = "0.16.4"
@@ -792,10 +760,6 @@ checksum = "sha256:87a632668c55969a7d916f214a28a7d365f6a68ec626b547bd1243e035b9c
 url = "https://github.com/rvben/rumdl/releases/download/v0.3.2/rumdl-v0.3.2-x86_64-pc-windows-msvc.zip"
 url_api = "https://api.github.com/repos/rvben/rumdl/releases/assets/685449367"
 provenance = "github-attestations"
-
-[[tools.rust]]
-version = "1.95.0"
-backend = "core:rust"
 
 [[tools.rust]]
 version = "1.91.0"
