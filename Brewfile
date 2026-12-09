@@ -88,3 +88,5 @@ cask "todoist-app"
 cask "wezterm@nightly"
 # Multiplayer code editor
 cask "zed"
+
+brew "graphviz"

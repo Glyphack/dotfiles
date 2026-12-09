@@ -58,6 +58,7 @@ hunk = { version = "latest", lazy = true }
 "go:glyphack/clay" = { version = "latest", lazy = true, lazy_bins = "clay" }
 "go:charm.land/glow/v3" = { version = "latest", lazy = true, lazy_bins = "glow" }
 "github:jqlang/jq" = { version = "latest", lazy = true, lazy_bins = "jq" }
+python = "latest"
 
 [settings]
 experimental = true
