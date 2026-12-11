@@ -14,8 +14,13 @@ config.leader = { key = "a", mods = "CMD", timeout_milliseconds = 500 }
 config.key_tables = {
 	copy_mode = wezterm.gui.default_key_tables().copy_mode,
 }
-config.font = wezterm.font("Hack Nerd Font Mono", { weight = "Regular", stretch = "Normal", style = "Normal" })
+config.font = wezterm.font_with_fallback({
+	{ family = "Hack Nerd Font Mono", weight = "Regular", stretch = "Normal", style = "Normal" },
+	"Vazirmatn",
+})
 config.font_size = 18
+config.bidi_enabled = false
+config.bidi_direction = "AutoLeftToRight"
 config.window_decorations = "RESIZE"
 
 local img_background = {

@@ -111,6 +111,40 @@
   .back:hover { background: var(--row-hover); color: var(--text); }
   .back svg { width: 16px; height: 16px; }
 
+  .actions { flex: none; display: flex; gap: 8px; }
+  .actions.hide { display: none; }
+  .action {
+    font: 600 12.5px/1 var(--sans); padding: 7px 11px; border-radius: 8px; border: 0; cursor: pointer;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .action:hover { filter: brightness(0.93); }
+  .action:disabled { opacity: 0.45; cursor: default; filter: none; }
+  .action.ok { background: var(--good-soft); color: var(--good); }
+  .action.failed { background: var(--warn-soft); color: var(--warn); }
+
+  /* mode and language bar */
+  .bar {
+    flex: none; display: flex; align-items: center; gap: 14px;
+    padding: 8px 18px; border-bottom: 1px solid var(--line);
+  }
+  .modes { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--tag-bg); }
+  .mode {
+    font: 500 12.5px/1 var(--sans); padding: 6px 11px; border-radius: 7px; border: 0; cursor: pointer;
+    background: transparent; color: var(--muted);
+  }
+  .mode:hover { color: var(--text); }
+  .mode.active { background: var(--bg); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14); }
+  .tabs { flex: 1; min-width: 0; display: none; gap: 4px; align-items: center; justify-content: flex-end; }
+  .tabs.show { display: flex; }
+  .tab {
+    font: 500 13px/1 var(--sans); padding: 6px 11px; border-radius: 8px; border: 0; cursor: pointer;
+    background: transparent; color: var(--muted);
+  }
+  .tab:hover { background: var(--row-hover); color: var(--text); }
+  .tab.active { background: var(--row-active); color: var(--text); font-weight: 600; }
+  .tab.unknown { color: var(--faint); }
+  .tab kbd { margin: 0 0 0 7px; font-size: 10.5px; padding: 2px 4px; }
+
   /* body area holds the results, and the suggestion list floats over it */
   .body { position: relative; flex: 1; min-height: 0; }
 
@@ -268,6 +302,43 @@
   .links a { color: var(--muted); text-decoration: none; cursor: pointer; }
   .links a:hover { color: var(--accent); }
 
+  /* a dictionary shown in its own Dictionary.app style */
+  .source {
+    margin: 0 0 8px 0; font-size: 11px; font-weight: 600; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--faint);
+  }
+  .record + .source { margin-top: 26px; }
+  .record { display: block; width: 100%; border: 0; background: transparent; color-scheme: light dark; }
+  .record + .record { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+  /* translation */
+  .trans { margin-bottom: 24px; }
+  .record + .trans { margin-top: 26px; }
+  .trans > h3 {
+    margin: 0 0 10px 0; font-size: 11px; font-weight: 600; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--faint);
+  }
+  .trans .best { font: 600 26px/1.3 var(--serif); margin-bottom: 14px; -webkit-user-select: text; user-select: text; }
+  .trans .term { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0 0 7px 0; }
+  .trans .reverse { color: var(--muted); font-size: 13.5px; }
+
+  /* translate grid */
+  .from {
+    margin: 0 0 12px 0; font-size: 11px; font-weight: 600; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--faint);
+  }
+  .matrix { display: grid; grid-template-columns: max-content 1fr; column-gap: 24px; border-top: 1px solid var(--line); }
+  .matrix .ml {
+    font: italic 500 15px/1.5 var(--serif); color: var(--accent);
+    padding: 14px 0; border-bottom: 1px solid var(--line);
+  }
+  .matrix .mc {
+    font: 500 19px/1.45 var(--serif); padding: 12px 0; border-bottom: 1px solid var(--line);
+    -webkit-user-select: text; user-select: text; transition: opacity 0.15s;
+  }
+  .matrix .mc.stale { opacity: 0.5; }
+  .matrix .mc .none { font: 14px/1.45 var(--sans); }
+
   .notfound { padding-top: 24px; }
   .notfound .title { font: 500 26px/1.2 var(--serif); margin-bottom: 6px; }
   .notfound .title em { font-style: italic; color: var(--warn); }
@@ -282,8 +353,13 @@
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>
     </button>
     <svg class="book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5V5.5"/><path d="M8 7h8M8 10.5h6"/></svg>
-    <input id="q" type="text" placeholder="Type an English word" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <input id="q" type="text" dir="auto" placeholder="Type a word" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
     <span class="pill" id="pill"></span>
+    <div class="actions" id="actions"></div>
+  </div>
+  <div class="bar">
+    <div class="modes" id="modes"></div>
+    <div class="tabs" id="tabs"></div>
   </div>
   <div class="body">
     <div class="suggest" id="suggest"></div>
@@ -298,12 +374,24 @@
   const CHIPS_BEFORE_MORE = 14;
   const CHIPS_BEFORE_LABELED_MORE = 6;
   const SENSES_BEFORE_MORE = 10;
+  // A mode with toggles set goes back to the mode before it when its key is
+  // pressed again.
+  const MODES = [
+    { id: "word", name: "Word", placeholder: "Type a word", key: "KeyW" },
+    { id: "translate", name: "Translate", placeholder: "Type text in any language", key: "KeyT", toggles: true },
+  ];
+  // How long translate mode waits after the last key press.
+  const TRANSLATE_DELAY_MS = 100;
 
   const input = document.getElementById("q");
+  const modesBox = document.getElementById("modes");
   const pill = document.getElementById("pill");
   const backBtn = document.getElementById("back");
   const suggestBox = document.getElementById("suggest");
   const results = document.getElementById("results");
+  const actionsBox = document.getElementById("actions");
+  const tabsBox = document.getElementById("tabs");
+  const ACTION_FEEDBACK_MS = 1800;
 
   const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3 3 7-7"/></svg>';
   const SPEAKER = '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8.5 2.5 4.8 5.5H2.5v5h2.3l3.7 3z"/><path d="M10.6 5.3a3.6 3.6 0 0 1 0 5.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M12.4 3.4a6 6 0 0 1 0 9.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
@@ -315,6 +403,21 @@
     history: [],
     timer: null,
     current: null,
+    // lookup reply for the word on screen, and its translations by language code
+    reply: null,
+    translations: {},
+    // code of the tab on screen, and of the tab picked by hand, which later lookups keep to
+    tab: null,
+    pickedTab: null,
+    // an id from MODES, and the one shown before it
+    mode: "word",
+    previousMode: "word",
+    // { code, name } of each language that text is translated into
+    languages: [],
+    // id of the latest translate request, and the text and results on screen
+    translateSeq: 0,
+    translateTimer: null,
+    matrix: null,
   };
 
   function post(message) {
@@ -388,7 +491,7 @@
   // comes first when it is spelled right, then ranked completions. When the
   // text cannot grow into any word, corrections take their place.
   function onSuggest(reply) {
-    if (reply.seq !== state.seq) return;
+    if (reply.seq !== state.seq || state.mode !== "word") return;
     const typed = (reply.text || "").trim();
     if (typed === "" || input.value.trim() !== typed) return;
 
@@ -401,7 +504,7 @@
       items.push({ word: word, kind: kind });
     };
 
-    const valid = !reply.misspelled;
+    const valid = !reply.misspelled && !reply.unchecked;
     if (valid) add(typed, "exact");
     asList(reply.completions).forEach(w => add(w, "completion"));
     if (!valid && items.length === 0) asList(reply.guesses).forEach(w => add(w, "fix"));
@@ -410,7 +513,7 @@
     const fixes = items.filter(i => i.kind === "fix");
 
     if (valid) setPill("good", "word");
-    else if (completions.length === 0) setPill("warn", "not a word");
+    else if (completions.length === 0 && !reply.unchecked) setPill("warn", "not a word");
     else setPill(null);
 
     suggestBox.innerHTML = "";
@@ -446,6 +549,7 @@
     word = (word || "").trim();
     if (!word) return;
     options = options || {};
+    if (state.mode !== "word") applyMode("word");
     clearTimeout(state.timer);
     hideSuggestions();
     input.value = word;
@@ -454,6 +558,9 @@
     if (!options.fromHistory && state.history[state.history.length - 1] !== word) state.history.push(word);
     backBtn.classList.toggle("show", state.history.length > 1);
     state.current = word;
+    state.reply = null;
+    state.translations = {};
+    updateActions();
     post({ type: "lookup", word: word });
   }
 
@@ -819,19 +926,359 @@
     return links;
   }
 
-  function renderResult(reply) {
+  /* ---------- actions ---------- */
+
+  function actionWord() {
+    return state.current || "";
+  }
+
+  function updateActions() {
+    actionsBox.querySelectorAll(".action").forEach(btn => { btn.disabled = !actionWord(); });
+  }
+
+  function runAction(index) {
+    const btn = actionsBox.children[index];
+    if (!btn || btn.disabled) return;
+    post({ type: "action", index: index + 1, word: actionWord() });
+  }
+
+  function setActions(labels) {
+    actionsBox.innerHTML = "";
+    asList(labels).forEach((label, i) => {
+      const btn = el("button", "action", label);
+      btn.dataset.label = label;
+      if (i === 0) btn.title = "⌘↵";
+      btn.addEventListener("click", () => runAction(i));
+      actionsBox.appendChild(btn);
+    });
+    updateActions();
+  }
+
+  function onActionDone(reply) {
+    const btn = actionsBox.children[reply.index - 1];
+    if (!btn) return;
+    btn.classList.remove("ok", "failed");
+    btn.classList.add(reply.ok ? "ok" : "failed");
+    btn.textContent = reply.message || (reply.ok ? "Done" : "Failed");
+    clearTimeout(btn.resetTimer);
+    btn.resetTimer = setTimeout(() => {
+      btn.classList.remove("ok", "failed");
+      btn.textContent = btn.dataset.label;
+    }, ACTION_FEEDBACK_MS);
+  }
+
+  /* ---------- translation ---------- */
+
+  // groups is the "dict" list of a Google Translate reply.
+  function renderAlternatives(box, groups) {
+    asList(groups).forEach(group => {
+      const head = el("div", "sense-head");
+      head.appendChild(el("span", "sp", group.pos || ""));
+      box.appendChild(head);
+      asList(group.entry).forEach(entry => {
+        const row = el("div", "term");
+        const word = chip(entry.word, "syn");
+        word.dir = "auto";
+        row.appendChild(word);
+        const back = asList(entry.reverse_translation).join(", ");
+        if (back) row.appendChild(el("span", "reverse", back));
+        box.appendChild(row);
+      });
+    });
+  }
+
+  // Returns null for a language with translate off.
+  function renderTranslation(language) {
+    if (!language.translate) return null;
+    const box = el("section", "trans");
+    const reply = state.translations[language.code];
+    if (!reply) {
+      box.appendChild(el("h3", null, "Translation"));
+      box.appendChild(el("div", "none", "Translating…"));
+      return box;
+    }
+    const translation = reply.translation || {};
+    const best = asList(translation.sentences).map(s => s.trans || "").join("").trim();
+    if (reply.failed || !best) {
+      box.appendChild(el("h3", null, "Translation"));
+      box.appendChild(el("div", "none", "No translation came back."));
+      return box;
+    }
+    box.appendChild(el("h3", null, "Translation · " + (translation.src || "?") + " → " + reply.target));
+    const bestNode = el("div", "best", best);
+    bestNode.dir = "auto";
+    box.appendChild(bestNode);
+    renderAlternatives(box, translation.dict);
+    return box;
+  }
+
+  function onTranslation(reply) {
+    if (reply.word !== state.current || !state.reply) return;
+    state.translations[reply.code] = reply;
+    if (state.mode === "word" && state.tab === reply.code) renderTab();
+  }
+
+  /* ---------- modes ---------- */
+
+  function modeOf(id) {
+    return MODES.find(m => m.id === id);
+  }
+
+  function renderModes() {
+    modesBox.innerHTML = "";
+    MODES.forEach(mode => {
+      const btn = el("button", "mode", mode.name);
+      btn.classList.toggle("active", mode.id === state.mode);
+      btn.addEventListener("click", () => { setMode(mode.id); input.focus(); });
+      modesBox.appendChild(btn);
+    });
+  }
+
+  // Leaves the results empty for the caller to fill.
+  function applyMode(id) {
+    state.mode = id;
+    state.matrix = null;
+    clearTimeout(state.timer);
+    clearTimeout(state.translateTimer);
+    state.translateSeq += 1;
     results.innerHTML = "";
-    const entries = asList(reply.entries).map(r => parseEntry(r.xml)).filter(Boolean);
+    clearTabs();
+    hideSuggestions();
+    setPill(null);
+    renderModes();
+    input.placeholder = modeOf(id).placeholder;
+    actionsBox.classList.toggle("hide", id !== "word");
+    backBtn.classList.toggle("show", id === "word" && state.history.length > 1);
+  }
+
+  function setMode(id) {
+    if (id === state.mode) return;
+    state.previousMode = state.mode;
+    applyMode(id);
+    if (id === "word") showWord();
+    else translateNow();
+  }
+
+  function cycleMode(step) {
+    const index = MODES.findIndex(m => m.id === state.mode);
+    setMode(MODES[(index + step + MODES.length) % MODES.length].id);
+  }
+
+  function clearTabs() {
+    tabsBox.innerHTML = "";
+    tabsBox.classList.remove("show");
+  }
+
+  function renderTabs() {
+    if (state.mode === "word") renderLanguageTabs();
+    else clearTabs();
+  }
+
+  // Uses the text in the field, and reuses the last result when it is for that text.
+  function showWord() {
+    const text = input.value.trim();
+    if (!text) {
+      clearTabs();
+      renderEmpty();
+      return;
+    }
+    if (text !== state.current) {
+      lookup(text);
+      return;
+    }
+    renderTabs();
+    if (!state.reply) return;
+    if (!state.tab) renderNotFound(state.reply);
+    else renderTab();
+  }
+
+  /* ---------- translate mode ---------- */
+
+  function languageName(code) {
+    const language = state.languages.find(l => l.code === code);
+    return language ? language.name : (code || "?").toUpperCase();
+  }
+
+  function normalized(text) {
+    return (text || "").trim().toLowerCase().replace(/[.!?؟]+$/, "");
+  }
+
+  // Returns the language code of matrix.text. Until a fresh result tells,
+  // this is the language of the text before.
+  function sourceOf(matrix) {
+    const codes = state.languages.map(l => l.code);
+    const fresh = Object.values(matrix.cells).filter(c => !c.stale && !c.error);
+    const named = fresh.find(c => codes.includes(c.source));
+    if (named) return named.source;
+    const typed = normalized(matrix.text);
+    const same = fresh.find(c => normalized(c.text) === typed);
+    return same ? same.target : matrix.previousSource;
+  }
+
+  function renderMatrix() {
+    const matrix = state.matrix;
+    results.innerHTML = "";
+    const single = el("div", "single");
+    results.appendChild(single);
+    const source = sourceOf(matrix);
+    single.appendChild(el("h3", "from", source ? "From " + languageName(source) : "Translations"));
+    const grid = el("div", "matrix");
+    state.languages.filter(l => l.code !== source).forEach(language => {
+      grid.appendChild(el("div", "ml", language.name));
+      const node = el("div", "mc");
+      const cell = matrix.cells[language.code];
+      if (!cell) node.appendChild(el("span", "none", "…"));
+      else if (cell.error) node.appendChild(el("span", "none", cell.error));
+      else { node.textContent = cell.text; node.dir = "auto"; }
+      node.classList.toggle("stale", !!(cell && cell.stale));
+      grid.appendChild(node);
+    });
+    single.appendChild(grid);
+  }
+
+  // Uses the text in the field.
+  function translateNow() {
+    clearTimeout(state.translateTimer);
+    state.translateSeq += 1;
+    const text = input.value.trim();
+    if (!text) {
+      state.matrix = null;
+      renderEmpty();
+      return;
+    }
+    const old = state.matrix;
+    const cells = {};
+    if (old) Object.keys(old.cells).forEach(code => { cells[code] = Object.assign({}, old.cells[code], { stale: true }); });
+    state.matrix = { text: text, cells: cells, previousSource: old ? sourceOf(old) : null };
+    renderMatrix();
+    post({ type: "translate", text: text, seq: state.translateSeq });
+  }
+
+  function scheduleTranslation() {
+    clearTimeout(state.translateTimer);
+    state.translateTimer = setTimeout(translateNow, TRANSLATE_DELAY_MS);
+  }
+
+  function onTranslated(reply) {
+    if (reply.seq !== state.translateSeq || state.mode !== "translate" || !state.matrix) return;
+    state.matrix.cells[reply.target] = reply;
+    renderMatrix();
+  }
+
+  /* ---------- language tabs ---------- */
+
+  function hasEntries(language) {
+    return asList(language.dictionaries).length > 0 || asList(language.thesaurus).length > 0;
+  }
+
+  // Returns the reply's languages in tab order.
+  function visibleLanguages() {
+    return asList(state.reply && state.reply.languages).filter(l => hasEntries(l) || l.translate);
+  }
+
+  function renderLanguageTabs() {
+    const languages = visibleLanguages();
+    tabsBox.innerHTML = "";
+    tabsBox.classList.toggle("show", languages.length > 1);
+    languages.forEach((language, i) => {
+      const tab = el("button", "tab", language.name);
+      tab.classList.toggle("active", language.code === state.tab);
+      tab.classList.toggle("unknown", !hasEntries(language));
+      if (i < 9) tab.appendChild(el("kbd", null, "⌘" + (i + 1)));
+      tab.addEventListener("click", () => pickTab(i));
+      tabsBox.appendChild(tab);
+    });
+  }
+
+  function pickTab(index) {
+    const language = visibleLanguages()[index];
+    if (!language) return;
+    state.tab = language.code;
+    state.pickedTab = language.code;
+    renderTabs();
+    renderTab();
+  }
+
+  // Sets state.tab only. The tab picked by hand wins when it knows the word.
+  function chooseTab() {
+    const languages = visibleLanguages();
+    const picked = languages.find(l => l.code === state.pickedTab && hasEntries(l));
+    const known = languages.find(hasEntries);
+    const first = picked || known || languages[0];
+    state.tab = first ? first.code : null;
+  }
+
+  function renderTab() {
+    const language = visibleLanguages().find(l => l.code === state.tab);
+    results.innerHTML = "";
+    if (!language) return;
+    if (language.layout === "oxford" && hasEntries(language)) renderOxford(language, state.reply.word || "");
+    else renderPages(language, state.reply.word || "");
+  }
+
+  /* ---------- a dictionary in its own Dictionary.app style ---------- */
+
+  // html is a whole web page, so it gets a frame of its own.
+  function recordFrame(html) {
+    const frame = el("iframe", "record");
+    frame.setAttribute("sandbox", "allow-same-origin");
+    frame.addEventListener("load", () => {
+      const doc = frame.contentDocument;
+      if (!doc || !doc.documentElement) return;
+      const style = doc.createElement("style");
+      style.textContent = ":root { color-scheme: light dark; } html, body { background: transparent !important; margin: 0; }";
+      doc.documentElement.appendChild(style);
+      // Measured with the frame collapsed, since a page is never shorter than its frame.
+      frame.style.height = "0";
+      frame.style.height = doc.documentElement.scrollHeight + "px";
+      doc.addEventListener("click", (e) => {
+        const a = e.target.closest && e.target.closest("a");
+        if (!a) return;
+        e.preventDefault();
+        const text = (a.getAttribute("title") || a.textContent || "").trim();
+        if (text) lookup(text);
+      });
+      doc.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") post({ type: "close" });
+      });
+    });
+    frame.srcdoc = html;
+    return frame;
+  }
+
+  function renderPages(language, typed) {
+    const single = el("div", "single");
+    asList(language.dictionaries).forEach(dictionary => {
+      single.appendChild(el("div", "source", dictionary.name));
+      asList(dictionary.records).forEach(record => single.appendChild(recordFrame(record.html || "")));
+    });
+    const translation = renderTranslation(language);
+    if (translation) single.appendChild(translation);
+    if (!asList(language.dictionaries).length && !translation) {
+      single.appendChild(el("div", "none", "Nothing for this word in " + language.name + "."));
+    }
+    single.appendChild(footerLinks(typed));
+    results.appendChild(single);
+  }
+
+  /* ---------- a dictionary in the Oxford markup ---------- */
+
+  function renderOxford(language, typed) {
+    const entries = [];
+    asList(language.dictionaries).forEach(d => asList(d.records).forEach(r => {
+      const entry = parseEntry(r.xml || "");
+      if (entry) entries.push(entry);
+    }));
+    const records = asList(language.thesaurus);
     const thesaurus = [];
-    asList(reply.thesaurus).forEach(r => parseThesaurus(r.xml).forEach(s => thesaurus.push(s)));
-    const typed = reply.word || "";
+    records.forEach(r => parseThesaurus(r.xml || "").forEach(s => thesaurus.push(s)));
 
     const cols = el("div", "cols");
     const main = el("div", "col main");
     const side = el("div", "col side");
     if (!entries.length) {
       const head = el("div", "head");
-      const headword = (reply.thesaurus[0] && reply.thesaurus[0].headword) || typed;
+      const headword = (records[0] && records[0].headword) || typed;
       head.appendChild(el("div", "headword", headword));
       const phon = el("span", "phon");
       phon.appendChild(speakButton(headword));
@@ -841,6 +1288,8 @@
     }
     entries.forEach((entry, i) => main.appendChild(renderEntry(entry, i, typed)));
     main.appendChild(footerLinks(entries[0] ? entries[0].headword : typed));
+    const translation = renderTranslation(language);
+    if (translation) side.appendChild(translation);
     side.appendChild(renderThesaurus(thesaurus));
     cols.appendChild(main);
     cols.appendChild(side);
@@ -872,18 +1321,27 @@
 
   function onResult(reply) {
     if (reply.word && reply.word !== state.current) return;
-    if (reply.notFound) renderNotFound(reply);
-    else renderResult(reply);
+    state.reply = reply;
+    state.translations = {};
+    chooseTab();
+    if (state.mode !== "word") return;
+    renderTabs();
+    if (!state.tab) renderNotFound(reply);
+    else renderTab();
   }
 
+  const WORD_HINTS = [["↑↓", "choose"], ["↵", "look up"], ["⇥", "complete"], ["⌥T", "translate"], ["⌘1", "language"], ["⌘[", "back"], ["esc", "close"]];
+  const TRANSLATE_HINTS = [["↵", "translate"], ["⌥W", "word"], ["esc", "close"]];
+
   function renderEmpty() {
+    const word = state.mode === "word";
     results.innerHTML = "";
     const single = el("div", "single");
     results.appendChild(single);
     const box = el("div", "empty");
-    box.appendChild(el("div", "big", "Look up a word"));
+    box.appendChild(el("div", "big", word ? "Look up a word" : "Type in any language"));
     const hints = el("div", "hints");
-    [["↑↓", "choose"], ["↵", "look up"], ["⇥", "complete"], ["⌘[", "back"], ["esc", "close"]].forEach(([k, t]) => {
+    (word ? WORD_HINTS : TRANSLATE_HINTS).forEach(([k, t]) => {
       const h = el("span");
       h.appendChild(el("kbd", null, k));
       h.appendChild(document.createTextNode(t));
@@ -893,30 +1351,41 @@
     single.appendChild(box);
   }
 
-  function onShow() {
+  function onShow(options) {
+    options = options || {};
+    setActions(options.actions);
+    state.languages = asList(options.languages);
     input.focus();
     input.select();
   }
 
   /* ---------- events ---------- */
 
-  input.addEventListener("input", scheduleSuggestions);
+  input.addEventListener("input", () => {
+    if (state.mode === "word") scheduleSuggestions();
+    else scheduleTranslation();
+  });
 
   input.addEventListener("keydown", (e) => {
+    const word = state.mode === "word";
     const open = suggestBox.classList.contains("show");
     if (e.key === "ArrowDown" && open) { e.preventDefault(); setActive(state.active + 1); return; }
     if (e.key === "ArrowUp" && open) { e.preventDefault(); setActive(state.active - 1); return; }
+    if (e.key === "Enter" && e.metaKey) { e.preventDefault(); if (word) runAction(0); return; }
     if (e.key === "Enter") {
       e.preventDefault();
+      if (!word) { translateNow(); return; }
       lookup(open && state.active >= 0 ? state.items[state.active].word : input.value);
       return;
     }
     if (e.key === "Tab") {
       e.preventDefault();
-      if (open && state.active >= 0) {
+      if (open && state.active >= 0 && !e.ctrlKey && !e.shiftKey) {
         input.value = state.items[state.active].word;
         requestSuggestions();
+        return;
       }
+      cycleMode(e.shiftKey ? -1 : 1);
       return;
     }
     if (e.key === "Escape") {
@@ -925,25 +1394,47 @@
       post({ type: "close" });
       return;
     }
+    if (!word) return;
     if (e.key === "[" && e.metaKey) { e.preventDefault(); goBack(); return; }
     if (e.key === "ArrowLeft" && e.altKey) { e.preventDefault(); goBack(); return; }
   });
 
+  // Runs before the other key handlers, so it works wherever the focus is.
+  // Mode keys match e.code, since Option changes the letter a key types.
+  document.addEventListener("keydown", (e) => {
+    const mode = e.altKey && !e.metaKey && !e.ctrlKey && MODES.find(m => m.key === e.code);
+    if (mode) {
+      e.preventDefault();
+      setMode(mode.toggles && mode.id === state.mode ? state.previousMode : mode.id);
+      input.focus();
+      return;
+    }
+    if (e.metaKey && /^[1-9]$/.test(e.key) && state.mode === "word") {
+      e.preventDefault();
+      pickTab(Number(e.key) - 1);
+    }
+  }, true);
+
   document.addEventListener("keydown", (e) => {
     if (e.target === input) return;
+    const word = state.mode === "word";
+    if (e.key === "Tab") { e.preventDefault(); cycleMode(e.shiftKey ? -1 : 1); input.focus(); return; }
+    if (e.key === "Enter" && e.metaKey) { if (word) runAction(0); return; }
     if (e.key === "Escape") { post({ type: "close" }); return; }
-    if (e.key === "[" && e.metaKey) { goBack(); return; }
+    if (e.key === "[" && e.metaKey) { if (word) goBack(); return; }
     if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) input.focus();
   });
 
   results.addEventListener("dblclick", () => {
+    if (state.mode !== "word") return;
     const text = (window.getSelection() || "").toString().trim();
-    if (/^[A-Za-z][A-Za-z'-]*$/.test(text)) lookup(text);
+    if (/^\p{L}[\p{L}\p{M}'-]*$/u.test(text)) lookup(text);
   });
 
   backBtn.addEventListener("click", goBack);
 
-  window.defineApp = { onSuggest, onResult, onShow, lookup, parseEntry, parseThesaurus };
+  window.defineApp = { onSuggest, onResult, onTranslation, onTranslated, onActionDone, onShow, lookup, parseEntry, parseThesaurus };
+  renderModes();
   renderEmpty();
   input.focus();
 })();

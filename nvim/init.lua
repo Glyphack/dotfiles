@@ -7,6 +7,12 @@ vim.g.maplocalleader = " "
 vim.o.relativenumber = true
 vim.o.number = true
 vim.o.ruler = false
+-- Persian is typed through Neovim's own keymap while macOS stays on English, so
+-- normal mode commands always get English letters. Every buffer starts in
+-- English, and search follows whatever insert mode last used.
+vim.o.keymap = "persian-iranian_utf-8"
+vim.o.iminsert = 0
+vim.o.imsearch = -1
 
 vim.o.winborder = "single"
 vim.o.pumheight = 10
@@ -73,6 +79,19 @@ vim.o.spell = true
 vim.o.spelloptions = "camel"
 vim.o.spellfile = vim.fn.stdpath("config") .. "/spell/en.utf-8.add"
 
+-- Each misspelled word gets its own underline, and WezTerm flips right to left
+-- text one style run at a time, so underlined Persian words show in reverse order.
+vim.api.nvim_create_autocmd("BufWinEnter", {
+	group = vim.api.nvim_create_augroup("no-spell-persian", { clear = true }),
+	callback = function()
+		-- \C skips the case folding that ignorecase adds, which makes this search
+		-- about twenty times faster on a large file.
+		if vim.fn.search("\\C[\\u0600-\\u06ff]", "nw") > 0 then
+			vim.opt_local.spell = false
+		end
+	end,
+})
+
 vim.o.clipboard = "unnamedplus"
 
 -- Fold some stuff by default.
@@ -105,6 +124,8 @@ end
 
 map("n", ";", ":", "https://x.com/Neovim/status/2089768728724484148")
 map("n", "<Esc>", "<cmd>nohlsearch<CR>", "Clear search highlight")
+-- WezTerm keeps Ctrl-^ for switching tabs, so Ctrl-L does its job here.
+map("i", "<C-l>", "<C-^>", "Switch typing between English and Persian")
 
 -- Diagnostics
 map("n", "<leader>e", vim.diagnostic.open_float, "Show diagnostic [E]rror messages")
@@ -319,6 +340,23 @@ vim.api.nvim_create_user_command("ToggleWrap", function()
 		print("Wrap mode disabled")
 	end
 end, { desc = "Toggle j/k movement for wrapped lines" })
+
+vim.api.nvim_create_user_command("ToggleRTL", function()
+	vim.b.right_to_left = not vim.b.right_to_left
+	vim.opt_local.rightleft = vim.b.right_to_left
+end, { desc = "Toggle right to left display for the current buffer" })
+
+-- rightleft belongs to the window, and new windows copy it from the current one,
+-- popups opened without autocommands included. Matching every window to its
+-- buffer right before it is drawn keeps it on only where it was turned on.
+vim.api.nvim_set_decoration_provider(vim.api.nvim_create_namespace("right-to-left"), {
+	on_win = function(_, win, buf)
+		local wanted = vim.b[buf].right_to_left == true
+		if vim.wo[win].rightleft ~= wanted then
+			vim.wo[win].rightleft = wanted
+		end
+	end,
+})
 
 vim.api.nvim_create_user_command("RestartNvim", function()
 	vim.cmd("wall")
@@ -948,6 +986,8 @@ require("lazy").setup({
 				})
 			end
 
+			local ROOT_PATHS = { [""] = true, ["."] = true, ["./"] = true }
+
 			local fff_files = {
 				name = "FFF files",
 				mode = "mixed",
@@ -955,12 +995,15 @@ require("lazy").setup({
 				search = function(root, prompt, mode)
 					local result = require("fff").file_search(prompt, { mode = mode, max_results = 200 })
 					local items = {}
-					for i, entry in ipairs(result.items) do
-						items[i] = {
-							text = entry.relative_path,
-							path = vim.fs.joinpath(root, entry.relative_path),
-							is_dir = entry.type == "directory",
-						}
+					for _, entry in ipairs(result.items) do
+						-- The folder being searched is a result too, with an empty path.
+						if not ROOT_PATHS[entry.relative_path] then
+							table.insert(items, {
+								text = entry.relative_path,
+								path = vim.fs.joinpath(root, entry.relative_path),
+								is_dir = entry.type == "directory",
+							})
+						end
 					end
 					return items
 				end,

@@ -9,7 +9,6 @@
 ---@field mouseScroll clay.MouseScroll
 ---@field autostart clay.Autostart
 ---@field audio clay.Audio
----@field translate clay.Translate
 ---@field define clay.Define
 ---@field mappings clay.Hotkey[] the shortcuts added with map, applied over the defaults when Clay starts
 local obj = {}
@@ -30,7 +29,6 @@ obj.micMute = dofile(hs.spoons.resourcePath("mic_mute.lua"))
 obj.mouseScroll = dofile(hs.spoons.resourcePath("mouse_scroll.lua"))
 obj.autostart = dofile(hs.spoons.resourcePath("autostart.lua"))
 obj.audio = dofile(hs.spoons.resourcePath("audio.lua"))
-obj.translate = dofile(hs.spoons.resourcePath("translate.lua"))
 obj.define = dofile(hs.spoons.resourcePath("define.lua"))
 
 obj.windowChooser:init(obj)
@@ -100,15 +98,7 @@ local function defaultHotkeys(self)
 		{
 			mods = hyper,
 			key = "\\",
-			desc = "translate selection",
-			fn = function()
-				self.translate:toggleSelectionPopup()
-			end,
-		},
-		{
-			mods = hyper,
-			key = "p",
-			desc = "look up word",
+			desc = "look up or translate",
 			fn = function()
 				self.define:toggle()
 			end,

@@ -69,6 +69,9 @@ end
 function WindowSource:load(done)
 	self.windowsById = {}
 	local choices = {}
+	local focused = hs.window.focusedWindow()
+	local focusedId = focused and focused:id()
+	local current = nil
 	for _, win in ipairs(self.filter:getWindows(windowFilter.sortByFocusedLast)) do
 		local id = win:id()
 		local app = win:application()
@@ -80,13 +83,22 @@ function WindowSource:load(done)
 				title = appName
 			end
 			self.windowsById[id] = win
-			table.insert(choices, {
+			local choice = {
 				text = title,
 				subText = "Window · " .. appName,
 				image = appIcon(app),
 				windowId = id,
-			})
+			}
+			if id == focusedId then
+				choice.subText = "Current window · " .. appName
+				current = choice
+			else
+				table.insert(choices, choice)
+			end
 		end
+	end
+	if current then
+		table.insert(choices, math.min(2, #choices + 1), current)
 	end
 	done(choices)
 end

@@ -54,6 +54,8 @@ brew "stow"
 brew "whisper.cpp"
 # General-purpose lossless data-compression library
 brew "zlib"
+# Mac App Store command-line interface
+brew "mas"
 # Virtual Audio Driver
 cask "blackhole-16ch"
 # Virtual Audio Driver
@@ -88,5 +90,6 @@ cask "todoist-app"
 cask "wezterm@nightly"
 # Multiplayer code editor
 cask "zed"
-
 brew "graphviz"
+# Audio mixer, gives a volume control to speakers that have none
+mas "Ladiocast", id: 411213048

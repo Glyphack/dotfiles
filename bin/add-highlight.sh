@@ -13,8 +13,6 @@ TEXT=$1
 TAG=$2
 API_KEY=$(security find-generic-password -a "glyphack" -s "readwise_api" -w)
 
-RESPONSE=$(curl --request POST --url https://readwise.io/api/v2/highlights/ \
+curl --silent --show-error --fail-with-body --request POST --url https://readwise.io/api/v2/highlights/ \
   -H "Authorization: Token ${API_KEY}" -H 'Content-Type: application/json' \
-  --data "{\"highlights\":[{\"title\": \"Words\", \"text\": \"$TEXT\", \"note\": \".${TAG}\"}]}")
-
-echo "$RESPONSE"
+  --data "{\"highlights\":[{\"title\": \"Words\", \"text\": \"$TEXT\", \"note\": \".${TAG}\"}]}"
