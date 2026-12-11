@@ -184,6 +184,15 @@ local function fishRunCommand(command)
 	end
 end
 
+local function fishCommandOutput(command)
+	local output, ok = hs.execute(FISH_SHELL .. " -lc '" .. command .. "'")
+	if not ok then
+		log.w(command .. " failed: " .. tostring(output))
+		return nil
+	end
+	return (output:gsub("%s+$", ""))
+end
+
 local function bluetoothOn()
 	local _, btOn = hs.execute("/usr/sbin/system_profiler SPBluetoothDataType 2>/dev/null | grep -q 'State: On'")
 	if not btOn then
@@ -247,11 +256,11 @@ local wakeWatcher = hs.caffeinate.watcher.new(OnWake)
 wakeWatcher:start()
 
 -- Pixoo
-local PIXOO_UPDATE_INTERVAL_SECONDS = 15 * 60
+-- local PIXOO_UPDATE_INTERVAL_SECONDS = 15 * 60
 
-PixooGithubTimer = timer.doEvery(PIXOO_UPDATE_INTERVAL_SECONDS, function()
-	fishRunCommand("uv run $HOME/Programming/dotfiles/bin/pixoo_github.py")
-end)
+-- PixooGithubTimer = timer.doEvery(PIXOO_UPDATE_INTERVAL_SECONDS, function()
+-- 	fishRunCommand("uv run $HOME/Programming/dotfiles/bin/pixoo_github.py")
+-- end)
 
 -- local PIXOO_YOUTUBE_UPDATE_INTERVAL_SECONDS = 60
 --
@@ -259,8 +268,14 @@ end)
 -- 	fishRunCommand("uv run $HOME/Programming/dotfiles/bin/pixoo_youtube.py")
 -- end)
 
-hs.loadSpoon("KoboDraw")
-spoon.KoboDraw:run({
-	hotkey = { { "cmd", "ctrl", "alt" }, "6" },
-	hub = { export = os.getenv("HOME") .. "/Kobo notes" },
-})
+local vault = fishCommandOutput("echo $vault")
+if vault == nil or vault == "" then
+	log.w("$vault is empty or not set in fish")
+else
+	hs.loadSpoon("KoboDraw")
+	spoon.KoboDraw:run({
+		hotkey = { clay.HYPER, "8" },
+		hub = { export = vault .. "/excalidraw" },
+		obsidian = true,
+	})
+end

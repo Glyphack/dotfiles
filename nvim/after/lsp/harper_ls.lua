@@ -6,10 +6,10 @@ end
 
 -- Returns the markdown buffer open for uri, or nil. Never creates a buffer.
 local function markdown_buffer(uri)
-	if vim.fn.bufexists(vim.uri_to_fname(uri)) == 0 then
+	if vim.fn.bufexists(vim.uri.to_fname(uri)) == 0 then
 		return nil
 	end
-	local bufnr = vim.uri_to_bufnr(uri)
+	local bufnr = vim.uri.to_buf(uri)
 	if vim.bo[bufnr].filetype ~= "markdown" then
 		return nil
 	end

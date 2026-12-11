@@ -71,7 +71,7 @@ install_tools() {
 build_karabiner() {
     link_dir "$DOTFILES/karabiner/config" "$HOME/.config/karabiner"
     uv run karabiner/build.py
-    launchctl kickstart -k "gui/$(id -u)/org.pqrs.service.agent.Karabiner-Console-User-Server" || true
+    launchctl kickstart -k "gui/$(id -u)/org.pqrs.service.agent.Karabiner-Console-User-Server-v3" || true
 }
 
 # Installs the Obsidian plugin into the vault set by the fish config.

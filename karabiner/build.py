@@ -17,7 +17,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-CLI = "/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli"
+CLI = "/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli"
 CONFIG_DIR = Path(__file__).resolve().parent / "config"
 PROFILE = "Generated Profile"
 PREFIX = "dotfiles: "
@@ -109,7 +109,9 @@ class Config:
         new.write_text(json.dumps(self.data, indent=4, ensure_ascii=False) + "\n")
         new.replace(self.path)
         subprocess.run(
-            [CLI, "--format-json", str(self.path)], check=True, stdout=subprocess.DEVNULL
+            [CLI, "--format-json", str(self.path)],
+            check=True,
+            stdout=subprocess.DEVNULL,
         )
 
 

@@ -36,7 +36,7 @@ vim.o.tabstop = 2
 
 -- Save undo history
 vim.o.undofile = true
-vim.o.undodir = os.getenv("HOME") .. "/.vim/undodir"
+vim.o.undodir = "~/.vim/undodir"
 vim.o.updatecount = 500
 vim.o.swapfile = false
 
@@ -72,6 +72,7 @@ vim.o.cursorline = true
 
 -- Minimal number of screen lines to keep above and below the cursor.
 vim.o.scrolloff = 999
+vim.o.scrolloffpad = 1
 
 -- spell checker
 vim.o.spell = true
@@ -175,7 +176,7 @@ vim.api.nvim_create_autocmd("TextYankPost", {
 	desc = "Highlight when yanking (copying) text",
 	group = vim.api.nvim_create_augroup("my-highlight-yank", { clear = true }),
 	callback = function()
-		vim.highlight.on_yank()
+		vim.hl.hl_op()
 	end,
 })
 
@@ -358,13 +359,8 @@ vim.api.nvim_set_decoration_provider(vim.api.nvim_create_namespace("right-to-lef
 	end,
 })
 
-vim.api.nvim_create_user_command("RestartNvim", function()
-	vim.cmd("wall")
-	local session = vim.fn.stdpath("state") .. "/restart_session.vim"
-	vim.cmd("mksession! " .. vim.fn.fnameescape(session))
-	vim.cmd("restart source " .. vim.fn.fnameescape(session))
-end, {
-	desc = "Save session, restart Neovim, and restore session",
+vim.api.nvim_create_user_command("RestartNvim", "wall | restart", {
+	desc = "Save all files and restart Neovim",
 })
 
 vim.api.nvim_create_user_command("Messages", "put =trim(execute('messages'))", {
@@ -427,7 +423,7 @@ require("lazy").setup({
 				-- "terraformls",
 				"typescript",
 				"yamlls",
-				"harper_ls",
+				-- "harper_ls",
 				"rumdl",
 			})
 

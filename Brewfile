@@ -91,5 +91,3 @@ cask "wezterm@nightly"
 # Multiplayer code editor
 cask "zed"
 brew "graphviz"
-# Audio mixer, gives a volume control to speakers that have none
-mas "Ladiocast", id: 411213048
