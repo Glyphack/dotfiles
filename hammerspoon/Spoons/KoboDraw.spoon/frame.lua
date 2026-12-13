@@ -185,11 +185,14 @@ function Frame:absolute(screen)
     return { x = f.x + r.x, y = f.y + r.y, w = r.w, h = r.h }
 end
 
--- The size in pixels of a tablet picture of the visible rect.
+-- The size in pixels of the Mac screen picture: the whole screen fitted
+-- into the tablet screen lying on its side, however the tablet is turned
+-- now, so upright and sideways send the same picture. Sideways that is the
+-- tablet's own scale, so the picture lines up with the mapping.
 function Frame:captureSize()
-    local scale = self.tablet.w / self:target().w
-    local r = self:visibleRect()
-    return { w = math.floor(r.w * scale + 0.5), h = math.floor(r.h * scale + 0.5) }
+    local t, b = self.tablet, self.bounds
+    local scale = math.min(math.max(t.w, t.h) / b.w, math.min(t.w, t.h) / b.h)
+    return { w = math.floor(b.w * scale + 0.5), h = math.floor(b.h * scale + 0.5) }
 end
 
 -- Scale and offset that map the tablet view onto the target: a scene point

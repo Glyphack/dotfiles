@@ -97,8 +97,9 @@ clay.autostart.launch({
 })
 
 -- SOUND
-clay.audio.prefer({
+local sound = require("sound").new({
 	output = {
+		"Zgmicro AUDIO",
 		"WH-1000XM5",
 		"Farbod's JBL Flip 6",
 		"External Headphones",
@@ -112,14 +113,17 @@ clay.audio.prefer({
 	},
 })
 
--- The speaker has no volume control, so it is played to through BlackHole,
--- which has one, and LadioCast passes the sound on. In LadioCast, set input 1
--- to "BlackHole 2ch" and route it to Main, with the speaker as the Main output.
-clay.audio.route({
+-- These speakers have no volume control, so they are played to through
+-- BlackHole, which has one, and LadioCast passes the sound on.
+sound:route({
 	speaker = "Farbod's JBL Flip 6",
 	through = "BlackHole 2ch",
-	mixer = "com.kawauso.LadioCast",
 })
+sound:route({
+	speaker = "Zgmicro AUDIO",
+	through = "BlackHole 2ch",
+})
+sound:start()
 
 -- Make the external monitor the primary screen when one is connected
 local MACBOOK_MONITOR = "Built-in Retina Display"
@@ -142,7 +146,8 @@ local function screenCallback(layout)
 end
 
 local screenDebounceTimer = nil
-hs.screen.watcher
+-- Global, so it is not garbage collected while Hammerspoon runs.
+ScreenWatcher = hs.screen.watcher
 	.newWithActiveScreen(function(layout)
 		if screenDebounceTimer then
 			screenDebounceTimer:stop()
@@ -225,6 +230,7 @@ function HueTurnOn()
 end
 
 local WIFI_CONNECT_DELAY_SECONDS = 3
+local wifiCheckTimer = nil
 
 local function muteSpeaker()
 	local speaker = hs.audiodevice.defaultOutputDevice()
@@ -248,12 +254,15 @@ function OnWake(eventType)
 	log.i("event: " .. eventType)
 	if eventType == hs.caffeinate.watcher.screensDidUnlock or eventType == hs.caffeinate.watcher.systemDidWake then
 		HueTurnOn()
-		timer.doAfter(WIFI_CONNECT_DELAY_SECONDS, checkHomeWifi)
+		if wifiCheckTimer then
+			wifiCheckTimer:stop()
+		end
+		wifiCheckTimer = timer.doAfter(WIFI_CONNECT_DELAY_SECONDS, checkHomeWifi)
 	end
 end
 
-local wakeWatcher = hs.caffeinate.watcher.new(OnWake)
-wakeWatcher:start()
+-- Global, so it is not garbage collected while Hammerspoon runs.
+WakeWatcher = hs.caffeinate.watcher.new(OnWake):start()
 
 -- Pixoo
 -- local PIXOO_UPDATE_INTERVAL_SECONDS = 15 * 60

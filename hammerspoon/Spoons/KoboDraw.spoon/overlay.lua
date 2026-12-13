@@ -441,13 +441,12 @@ function Overlay:placeFrame()
     self.frameView:place(rect, self.screen:fullFrame(), self.frame:isWide())
 end
 
--- Captures the screen area the tablet maps onto and saves it as a PNG at
--- the tablet's scale: exactly the tablet's size in pixels for an upright
--- tablet. The snapshot rect is relative to the screen's own top left. Saving with scale on writes the image size as
--- pixels, so a Retina screen does not double it. Returns the path and the
--- image size, or nil and an error message.
+-- Captures the whole screen and saves it as a PNG of Frame:captureSize.
+-- Saving with scale on writes the image size as pixels, so a Retina screen
+-- does not double it. Returns the path and the image size, or nil and an
+-- error message.
 function Overlay:capture()
-    local image = self.screen:snapshot(self.frame:visibleRect())
+    local image = self.screen:snapshot()
     if not image then return nil, "screen capture failed" end
     local scaled = image:setSize(self.frame:captureSize(), true)
     if not scaled then return nil, "scaling the capture failed" end
@@ -456,11 +455,10 @@ function Overlay:capture()
     return path, scaled:size()
 end
 
--- Lights up the captured area for a moment and fades it out, also while
+-- Lights up the captured screen for a moment and fades it out, also while
 -- the overlay is hidden, so a capture never goes unnoticed.
-function Overlay:flashFrame()
-    local rect = self.frame:absolute(self.screen)
-    local flash = newWindow(rect, self.topLevel)
+function Overlay:flashScreen()
+    local flash = newWindow(self.screen:fullFrame(), self.topLevel)
     flash:appendElements(
         { type = "rectangle", action = "fill", fillColor = FLASH_FILL },
         { type = "rectangle", action = "stroke", strokeColor = FLASH_EDGE, strokeWidth = FLASH_EDGE_WIDTH }

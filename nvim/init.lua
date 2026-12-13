@@ -359,10 +359,6 @@ vim.api.nvim_set_decoration_provider(vim.api.nvim_create_namespace("right-to-lef
 	end,
 })
 
-vim.api.nvim_create_user_command("RestartNvim", "wall | restart", {
-	desc = "Save all files and restart Neovim",
-})
-
 vim.api.nvim_create_user_command("Messages", "put =trim(execute('messages'))", {
 	desc = "Put the message history below the cursor",
 })
@@ -816,6 +812,18 @@ require("lazy").setup({
 			statusline.section_location = function()
 				return "%2l:%-2v"
 			end
+			local function open_if_binary(path)
+				local stat = vim.uv.fs_stat(path)
+				if not stat or stat.type ~= "file" or stat.size == 0 then
+					return false
+				end
+				local out = vim.system({ "file", "--brief", "--mime-encoding", path }, { text = true }):wait()
+				if vim.trim(out.stdout or "") ~= "binary" then
+					return false
+				end
+				vim.ui.open(path)
+				return true
+			end
 			require("mini.files").setup({
 				mappings = {
 					go_in = "l",
@@ -912,19 +920,52 @@ require("lazy").setup({
 				MiniFiles.synchronize()
 				vim.notify("Pasted into " .. vim.fn.fnamemodify(dir, ":t"))
 			end
+			local function minifiles_go_in(opts)
+				local entry = MiniFiles.get_fs_entry()
+				if entry and open_if_binary(entry.path) then
+					if opts.close_on_file then
+						MiniFiles.close()
+					end
+					return
+				end
+				for _ = 1, vim.v.count1 do
+					MiniFiles.go_in(opts)
+				end
+			end
 			vim.api.nvim_create_autocmd("User", {
 				pattern = "MiniFilesBufferCreate",
 				callback = function(args)
 					local buf = args.data.buf_id
+					local keys = MiniFiles.config.mappings
 					map("n", "gy", minifiles_copy_file, "Copy file to clipboard", { buffer = buf })
 					map("n", "gp", minifiles_paste_file, "Paste file from clipboard", { buffer = buf })
+					map("n", keys.go_in, function()
+						minifiles_go_in({ close_on_file = false })
+					end, "Go in entry", { buffer = buf, nowait = true })
+					map("n", keys.go_in_plus, function()
+						minifiles_go_in({ close_on_file = true })
+					end, "Go in entry plus", { buffer = buf, nowait = true })
 				end,
 			})
 			require("mini.extra").setup()
 			require("mini.splitjoin").setup()
 			require("mini.bracketed").setup()
+			local function pick_choose(item)
+				local path = type(item) == "table" and item.path or item
+				if type(path) == "string" and path ~= "" then
+					path = vim.fs.normalize(path)
+					if path:sub(1, 1) ~= "/" then
+						path = vim.fs.joinpath(MiniPick.get_picker_opts().source.cwd, path)
+					end
+					if open_if_binary(path) then
+						return
+					end
+				end
+				return MiniPick.default_choose(item)
+			end
 			require("mini.pick").setup({
 				mappings = { choose_marked = "<C-q>" },
+				source = { choose = pick_choose },
 			})
 			vim.ui.select = MiniPick.ui_select
 
@@ -1005,7 +1046,7 @@ require("lazy").setup({
 				end,
 				choose = function(item)
 					if not item.is_dir then
-						return MiniPick.default_choose(item)
+						return pick_choose(item)
 					end
 					vim.schedule(function()
 						MiniFiles.open(item.path, false)

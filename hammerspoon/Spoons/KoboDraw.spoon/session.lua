@@ -249,8 +249,8 @@ function Session:setHover(on)
     return false
 end
 
--- Hides the overlay, captures the frame area a moment later, shows the
--- overlay again, flashes the frame with an alert and posts the image as the
+-- Hides the overlay, captures the whole screen a moment later, shows the
+-- overlay again, flashes the screen with an alert and posts the image as the
 -- note's background. fromTablet marks a request from the tablet, which gets
 -- a background error back when the picture cannot be sent.
 function Session:sendScreen(noteId, fromTablet)
@@ -272,7 +272,7 @@ function Session:sendScreen(noteId, fromTablet)
             self:screenFailed(req, tostring(sizeOrError))
             return
         end
-        self.overlay:flashFrame()
+        self.overlay:flashScreen()
         hs.alert.show("Sending screen to tablet")
         self:postBackground(req, path)
     end)
@@ -460,7 +460,7 @@ function Session.handlers.screen(self, msg)
     self:frameChanged()
 end
 
--- The tablet asks for the screen inside the frame. While Allow screen
+-- The tablet asks for the screen. While Allow screen
 -- pictures is off it gets a background error instead.
 function Session.handlers.screenshot(self, msg)
     if not self.note:accepts(msg.note) then return end
