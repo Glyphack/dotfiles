@@ -13,6 +13,10 @@ end
 
 -- Setup
 
+-- The Mac mini stays at home, so it is the one that runs the home automation.
+local hardware = hs.execute("/usr/sbin/system_profiler SPHardwareDataType") or ""
+local IS_MAC_MINI = hardware:find("Model Name: Mac mini", 1, true) ~= nil
+
 clay:map(clay.HYPER, "u", function()
 	clay.focus.launchOrFocusOrRotate({ app = "org.qutebrowser.qutebrowser" })
 end, "qutebrowser")
@@ -59,21 +63,23 @@ local wordTasks = {}
 
 clay.define:addLanguage({ code = "nl", name = "Dutch", dictionary = "Nederlands|Prisma", translate = true })
 clay.define:addLanguage({ code = "fa", name = "Persian", translate = true })
-clay.define:addAction({
-	label = "Add to words",
-	fn = function(word, done)
-		local task
-		task = hs.task.new(ADD_HIGHLIGHT, function(exitCode, _, stderr)
-			wordTasks[task] = nil
-			if exitCode ~= 0 then
-				log.w("adding " .. word .. " to words failed: " .. tostring(stderr))
-			end
-			done(exitCode == 0, exitCode == 0 and "Added" or "Failed")
-		end, { word, WORDS_TAG })
-		wordTasks[task] = true
-		task:start()
-	end,
-})
+if hs.fs.attributes(ADD_HIGHLIGHT) then
+	clay.define:addAction({
+		label = "Add to words",
+		fn = function(word, done)
+			local task
+			task = hs.task.new(ADD_HIGHLIGHT, function(exitCode, _, stderr)
+				wordTasks[task] = nil
+				if exitCode ~= 0 then
+					log.w("adding " .. word .. " to words failed: " .. tostring(stderr))
+				end
+				done(exitCode == 0, exitCode == 0 and "Added" or "Failed")
+			end, { word, WORDS_TAG })
+			wordTasks[task] = true
+			task:start()
+		end,
+	})
+end
 
 pcall(require, "local")
 
@@ -89,12 +95,14 @@ function SendClickableNotification(notification, link)
 	notificationObject:send()
 end
 
-clay.autostart.launch({
-	"com.todoist.mac.Todoist",
-	"com.glyphack.whispertron",
-	"com.raycast.macos",
-	"app.monitorcontrol.MonitorControl",
-})
+if IS_MAC_MINI then
+	clay.autostart.launch({
+		"com.todoist.mac.Todoist",
+		"com.glyphack.whispertron",
+		"com.raycast.macos",
+		"app.monitorcontrol.MonitorControl",
+	})
+end
 
 -- SOUND
 local sound = require("sound").new({
@@ -261,8 +269,10 @@ function OnWake(eventType)
 	end
 end
 
--- Global, so it is not garbage collected while Hammerspoon runs.
-WakeWatcher = hs.caffeinate.watcher.new(OnWake):start()
+if IS_MAC_MINI then
+	-- Global, so it is not garbage collected while Hammerspoon runs.
+	WakeWatcher = hs.caffeinate.watcher.new(OnWake):start()
+end
 
 -- Pixoo
 -- local PIXOO_UPDATE_INTERVAL_SECONDS = 15 * 60
