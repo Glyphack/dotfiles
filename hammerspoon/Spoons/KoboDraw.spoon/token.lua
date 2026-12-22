@@ -10,19 +10,20 @@ LocalToken.__index = LocalToken
 
 local FILE_NAME = "local-token"
 
--- The hub's own default data folder.
-function LocalToken.defaultDir()
+-- The hub's default data folder, used only when the hub's info cannot be
+-- read (run with hub = false and an overlay url).
+local function defaultDir()
     return os.getenv("HOME") .. "/Library/Application Support/kobo-draw"
 end
 
--- dataDir is the hub's data folder; nil means the hub's default.
+-- dataDir comes from the hub's resolved info response.
 function LocalToken.new(dataDir)
-    return setmetatable({ dataDir = dataDir or LocalToken.defaultDir() }, LocalToken)
+    return setmetatable({ dataDir = dataDir or defaultDir() }, LocalToken)
 end
 
--- Points at the data folder the hub was started with; nil means the default.
+-- Points at the data folder in the hub's resolved info response.
 function LocalToken:setDir(dataDir)
-    self.dataDir = dataDir or LocalToken.defaultDir()
+    self.dataDir = dataDir or defaultDir()
 end
 
 function LocalToken:path()

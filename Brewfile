@@ -40,6 +40,8 @@ brew "graphviz"
 brew "gum"
 # Improved top (interactive process viewer)
 brew "htop"
+# Mac App Store command-line interface
+brew "mas"
 # Polyglot runtime manager (asdf rust clone)
 brew "mise"
 # Incremental parsing library
@@ -52,8 +54,6 @@ brew "openssl@3", link: true
 brew "whisper.cpp"
 # General-purpose lossless data-compression library
 brew "zlib"
-# Mac App Store command-line interface
-brew "mas"
 # Virtual Audio Driver
 cask "blackhole-16ch"
 # Virtual Audio Driver
@@ -62,7 +62,9 @@ cask "blackhole-2ch"
 cask "brave-browser"
 # Browser for SQLite databases
 cask "db-browser-for-sqlite"
+# Cascadia Code patched with Nerd Fonts developer icons
 cask "font-caskaydia-cove-nerd-font"
+# Hack patched with Nerd Fonts developer icons
 cask "font-hack-nerd-font"
 # Desktop automation application
 cask "hammerspoon"
@@ -88,4 +90,4 @@ cask "todoist-app"
 cask "wezterm@nightly"
 # Multiplayer code editor
 cask "zed"
-brew "graphviz"
+mas "Ladiocast", id: 411213048

@@ -17,15 +17,17 @@ local CAPTURE_DELAY = 0.08
 local NO_NOTE = "No note open on the tablet"
 -- How long the alert about a saved selection stays, in seconds.
 local CLIP_ALERT_SECONDS = 4
-local SCREEN_OFF_ERROR = "Screen pictures are off on the Mac. Turn on Allow screen pictures in the KoboDraw chooser there."
+local SCREEN_OFF_ERROR = "Screen pictures are off on the Mac. Turn on Ask for screen pictures in the KoboDraw panel there."
 local SCREEN_FAILED_ERROR = "The Mac could not send its screen"
 
 local Session = {}
 Session.__index = Session
 
 -- token is the LocalToken for the websocket and the /api requests.
+-- onCapture(capturing) runs before and after a capture of the screen.
 function Session.new(settings, token)
-    local self = setmetatable({ settings = settings, messages = 0, hoverOn = false, capturing = false }, Session)
+    local self = setmetatable({ settings = settings, messages = 0, hoverOn = false, capturing = false,
+        onCapture = function() end }, Session)
     self.note = Note.new()
     self.mouse = Mouse.new()
     self.overlay = Overlay.new(settings)
@@ -42,7 +44,7 @@ function Session.new(settings, token)
     return self
 end
 
--- Starts with the overlay hidden. Show it from the chooser.
+-- Starts with the overlay hidden. Show it from the panel.
 function Session:start()
     self:setVisible(false)
     self.screenWatcher:start()
@@ -67,6 +69,7 @@ function Session:statusChanged(status)
         Util.log("overlay lost the hub, reconnecting")
     end
     self.lastStatus = status
+    if status ~= "connected" then self.pairing:closed() end
     self.overlay:setConnected(status == "connected")
     local callback = self.settings.onStatus
     if callback then callback(status) end
@@ -99,7 +102,7 @@ function Session:clear()
     self.overlay:setHasInk(false)
 end
 
--- Asks the hub to show whatever note the tablet shows.
+-- Asks the hub for the note the tablet shows, which draws its ink again.
 function Session:follow()
     self.connection:send({ t = "follow" })
 end
@@ -124,6 +127,7 @@ function Session:status()
         view = self.note.view,
         frame = { rect = overlay.frame.rect, screen = overlay.screen:name(), visible = overlay:frameShown() },
         hover = { on = self.hoverOn, shown = overlay.cursor.visible },
+        pairSeconds = self.pairing:secondsLeft(),
         allow = { mouse = Switches.mouse:isOn(), screen = Switches.screen:isOn() },
     }
 end
@@ -146,10 +150,6 @@ function Session:setVisible(visible)
     self:endDrag()
     self:stopPressTap()
     self.overlay:hide()
-end
-
-function Session:toggle()
-    self:setVisible(not self.overlay.visible)
 end
 
 function Session:showFrame(visible)
@@ -261,12 +261,17 @@ function Session:sendScreen(noteId, fromTablet)
     end
     if self.capturing then return end
     self.capturing = true
+    self.onCapture(true)
     local req = { note = noteId, fromTablet = fromTablet == true }
     self.overlay:conceal()
     hs.timer.doAfter(CAPTURE_DELAY, function()
         self.capturing = false
-        if not self.overlay.ink then return end
+        if not self.overlay.ink then
+            self.onCapture(false)
+            return
+        end
         local path, sizeOrError = self.overlay:capture()
+        self.onCapture(false)
         self.overlay:reveal()
         if not path then
             self:screenFailed(req, tostring(sizeOrError))
@@ -431,7 +436,7 @@ function Session.handlers.hover(self, msg)
 end
 
 -- A pen tap or pen scroll that acts as the Mac's mouse at a scene point.
--- It is ignored while Allow tablet mouse is off, while the overlay is not
+-- It is ignored while Click and scroll here is off, while the overlay is not
 -- on screen, and when the point falls outside the visible frame.
 function Session.handlers.mouse(self, msg)
     if not Switches.mouse:isOn() then return end
@@ -460,7 +465,7 @@ function Session.handlers.screen(self, msg)
     self:frameChanged()
 end
 
--- The tablet asks for the screen. While Allow screen
+-- The tablet asks for the screen. While Ask for screen
 -- pictures is off it gets a background error instead.
 function Session.handlers.screenshot(self, msg)
     if not self.note:accepts(msg.note) then return end

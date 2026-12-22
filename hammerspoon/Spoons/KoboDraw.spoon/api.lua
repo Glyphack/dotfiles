@@ -10,7 +10,7 @@ HubApi.__index = HubApi
 
 local BODY_LIMIT = 200
 
--- base is the hub's HTTP address, like http://127.0.0.1:8787. token is a
+-- base is the hub's HTTP address. token is a
 -- LocalToken.
 function HubApi.new(base, token)
     return setmetatable({ base = base, token = token }, HubApi)
@@ -35,10 +35,11 @@ function HubApi.failure(code, body)
 end
 
 -- Sends a request. callback(code, body) gets the HTTP status and body, or
--- code 0 and the reason when the token cannot be read. The callback always
--- runs later, never inside this call.
+-- code 0 and the reason when the token cannot be read or the hub's address
+-- is not known. The callback always runs later, never inside this call.
 function HubApi:request(method, path, body, contentType, callback)
-    local headers, err = self.token:headers(contentType and { ["Content-Type"] = contentType } or nil)
+    local headers, err = nil, "the hub's address is not known"
+    if self.base then headers, err = self.token:headers(contentType and { ["Content-Type"] = contentType } or nil) end
     if not headers then
         hs.timer.doAfter(0, function() callback(0, err) end)
         return

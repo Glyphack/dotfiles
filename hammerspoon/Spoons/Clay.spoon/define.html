@@ -134,6 +134,8 @@
   }
   .mode:hover { color: var(--text); }
   .mode.active { background: var(--bg); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14); }
+  .from { flex: none; display: flex; align-items: center; gap: 8px; }
+  .from .label { font: 600 11px/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
   .tabs { flex: 1; min-width: 0; display: none; gap: 4px; align-items: center; justify-content: flex-end; }
   .tabs.show { display: flex; }
   .tab {
@@ -359,6 +361,10 @@
   </div>
   <div class="bar">
     <div class="modes" id="modes"></div>
+    <div class="from" title="Language the text is written in (⌥F)">
+      <span class="label">From</span>
+      <div class="modes" id="sources"></div>
+    </div>
     <div class="tabs" id="tabs"></div>
   </div>
   <div class="body">
@@ -382,9 +388,12 @@
   ];
   // How long translate mode waits after the last key press.
   const TRANSLATE_DELAY_MS = 100;
+  // Source choice that lets Google Translate detect the language.
+  const AUTO = { code: "auto", name: "Auto" };
 
   const input = document.getElementById("q");
   const modesBox = document.getElementById("modes");
+  const sourcesBox = document.getElementById("sources");
   const pill = document.getElementById("pill");
   const backBtn = document.getElementById("back");
   const suggestBox = document.getElementById("suggest");
@@ -414,6 +423,8 @@
     previousMode: "word",
     // { code, name } of each language that text is translated into
     languages: [],
+    // code of the language the text is written in, or AUTO.code
+    source: AUTO.code,
     // id of the latest translate request, and the text and results on screen
     translateSeq: 0,
     translateTimer: null,
@@ -561,7 +572,7 @@
     state.reply = null;
     state.translations = {};
     updateActions();
-    post({ type: "lookup", word: word });
+    post({ type: "lookup", word: word, source: state.source });
   }
 
   function goBack() {
@@ -1064,6 +1075,38 @@
     setMode(MODES[(index + step + MODES.length) % MODES.length].id);
   }
 
+  /* ---------- source language ---------- */
+
+  function sourceChoices() {
+    return [AUTO].concat(state.languages);
+  }
+
+  function renderSources() {
+    sourcesBox.innerHTML = "";
+    sourceChoices().forEach(language => {
+      const btn = el("button", "mode", language.name);
+      btn.classList.toggle("active", language.code === state.source);
+      btn.addEventListener("click", () => { setSource(language.code); input.focus(); });
+      sourcesBox.appendChild(btn);
+    });
+  }
+
+  // Redoes what is on screen with the new source. A word still being typed
+  // is left alone until it is looked up.
+  function setSource(code) {
+    if (code === state.source) return;
+    state.source = code;
+    renderSources();
+    if (state.mode === "translate") { translateNow(); return; }
+    if (state.current && input.value.trim() === state.current) lookup(state.current, { fromHistory: true });
+  }
+
+  function cycleSource(step) {
+    const choices = sourceChoices();
+    const index = choices.findIndex(l => l.code === state.source);
+    setSource(choices[(index + step + choices.length) % choices.length].code);
+  }
+
   function clearTabs() {
     tabsBox.innerHTML = "";
     tabsBox.classList.remove("show");
@@ -1103,9 +1146,11 @@
     return (text || "").trim().toLowerCase().replace(/[.!?؟]+$/, "");
   }
 
-  // Returns the language code of matrix.text. Until a fresh result tells,
-  // this is the language of the text before.
+  // Returns the language code of matrix.text: the one picked, or with Auto
+  // the one Google Translate detected. Until a fresh result tells, this is
+  // the language of the text before.
   function sourceOf(matrix) {
+    if (matrix.source !== AUTO.code) return matrix.source;
     const codes = state.languages.map(l => l.code);
     const fresh = Object.values(matrix.cells).filter(c => !c.stale && !c.error);
     const named = fresh.find(c => codes.includes(c.source));
@@ -1149,9 +1194,9 @@
     const old = state.matrix;
     const cells = {};
     if (old) Object.keys(old.cells).forEach(code => { cells[code] = Object.assign({}, old.cells[code], { stale: true }); });
-    state.matrix = { text: text, cells: cells, previousSource: old ? sourceOf(old) : null };
+    state.matrix = { text: text, source: state.source, cells: cells, previousSource: old ? sourceOf(old) : null };
     renderMatrix();
-    post({ type: "translate", text: text, seq: state.translateSeq });
+    post({ type: "translate", text: text, source: state.source, seq: state.translateSeq });
   }
 
   function scheduleTranslation() {
@@ -1330,8 +1375,8 @@
     else renderTab();
   }
 
-  const WORD_HINTS = [["↑↓", "choose"], ["↵", "look up"], ["⇥", "complete"], ["⌥T", "translate"], ["⌘1", "language"], ["⌘[", "back"], ["esc", "close"]];
-  const TRANSLATE_HINTS = [["↵", "translate"], ["⌥W", "word"], ["esc", "close"]];
+  const WORD_HINTS = [["↑↓", "choose"], ["↵", "look up"], ["⇥", "complete"], ["⌥T", "translate"], ["⌥F", "from"], ["⌘1", "language"], ["⌘[", "back"], ["esc", "close"]];
+  const TRANSLATE_HINTS = [["↵", "translate"], ["⌥W", "word"], ["⌥F", "from"], ["esc", "close"]];
 
   function renderEmpty() {
     const word = state.mode === "word";
@@ -1355,6 +1400,7 @@
     options = options || {};
     setActions(options.actions);
     state.languages = asList(options.languages);
+    renderSources();
     input.focus();
     input.select();
   }
@@ -1409,6 +1455,12 @@
       input.focus();
       return;
     }
+    if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyF") {
+      e.preventDefault();
+      cycleSource(e.shiftKey ? -1 : 1);
+      input.focus();
+      return;
+    }
     if (e.metaKey && /^[1-9]$/.test(e.key) && state.mode === "word") {
       e.preventDefault();
       pickTab(Number(e.key) - 1);
@@ -1435,8 +1487,10 @@
 
   window.defineApp = { onSuggest, onResult, onTranslation, onTranslated, onActionDone, onShow, lookup, parseEntry, parseThesaurus };
   renderModes();
+  renderSources();
   renderEmpty();
   input.focus();
+  post({ type: "ready" });
 })();
 </script>
 </body>

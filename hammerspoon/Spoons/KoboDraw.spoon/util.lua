@@ -35,19 +35,19 @@ local function httpParts(wsUrl)
     return scheme == "wss" and "https://" or "http://", hostPort
 end
 
--- The hub's HTTP base, like http://127.0.0.1:8787, from its WebSocket address.
+-- The hub's HTTP base from its WebSocket address.
 function Util.httpBase(wsUrl)
     local scheme, hostPort = httpParts(wsUrl)
-    if not hostPort then return "http://127.0.0.1:8787" end
+    if not hostPort then return nil end
     return scheme .. hostPort
 end
 
--- The hub's live page base, like http://localhost:8787, from its WebSocket
+-- The hub's live page base from its WebSocket
 -- address. It always uses localhost, so the page keeps one origin and the
 -- token it saved there.
 function Util.liveBase(wsUrl)
     local scheme, hostPort = httpParts(wsUrl)
-    if not hostPort then return "http://localhost:8787" end
+    if not hostPort then return nil end
     local base = scheme .. "localhost"
     local port = hostPort:match(":(%d+)$")
     if not port then return base end

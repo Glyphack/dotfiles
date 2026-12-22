@@ -6,25 +6,12 @@
 local import = ...
 local Util = import("util")
 
-local CODE_LENGTH = 16
--- Crockford's base32 alphabet: the digits and the letters without I, L, O
--- and U.
-local CODE_PATTERN = "^[0-9A-HJKMNP-TV-Z]+$"
 local TEXT_LIMIT = 64
 local ERROR_LIMIT = 300
 local PAIR_BUTTON = "Pair"
 local DECLINE_BUTTON = "Not now"
 local ASK_TEXT = "Type the code the tablet shows."
-local FORMAT_HINT = "That is not a pairing code. It has 16 letters and digits, like 7KQ2 M9XD 4RTA W8PN."
 local ALERT_SECONDS = 4
-
--- How a request that did not end in paired ended, in plain words.
-local REASONS = {
-    wrong_code = "the code did not match",
-    declined = "declined",
-    timeout = "timed out",
-    gone = "the tablet went away",
-}
 
 local Pairing = {}
 Pairing.__index = Pairing
@@ -32,27 +19,25 @@ Pairing.__index = Pairing
 -- send sends a message table to the hub and returns false when the hub is
 -- not connected. requests holds the requests seen and not ended, by id.
 -- open is the id whose prompt is open or about to open, queued the id of a
--- request that arrived meanwhile.
+-- request that arrived meanwhile. openUntil is when pairing, opened from this
+-- Mac, closes again, in os.time seconds.
 function Pairing.new(send)
-    return setmetatable({ send = send, requests = {}, open = nil, queued = nil, stopped = false }, Pairing)
+    return setmetatable({ send = send, requests = {}, open = nil, queued = nil, openUntil = nil, stopped = false }, Pairing)
 end
 
--- The code as the hub reads it: spaces and dashes dropped, upper case, I
--- and L read as 1, O read as 0.
-function Pairing.normalize(code)
-    local upper = code:gsub("[%s%-]", ""):upper()
-    return (upper:gsub("[IL]", "1"):gsub("O", "0"))
+-- The hub accepts pairing requests for this many seconds from now.
+function Pairing:opened(seconds)
+    self.openUntil = os.time() + seconds
 end
 
--- True when a normalized code is 16 characters of the code alphabet.
-function Pairing.isCode(code)
-    return #code == CODE_LENGTH and code:match(CODE_PATTERN) ~= nil
+function Pairing:closed()
+    self.openUntil = nil
 end
 
--- The alert text for a request that ended with result.
-function Pairing.endingText(name, result)
-    if result == "paired" then return "Paired with " .. name end
-    return "Not paired with " .. name .. ": " .. (REASONS[result] or result)
+-- How many seconds pairing stays open, or nil when it is not open.
+function Pairing:secondsLeft()
+    local left = self.openUntil and self.openUntil - os.time() or 0
+    return left > 0 and left or nil
 end
 
 -- A pair_request from the hub. Opens a prompt unless one is open for the
@@ -89,25 +74,21 @@ function Pairing:prompt(req)
     self:next()
 end
 
--- Asks until the prompt gets a code in the right format or a decline, then
--- sends the answer. A code in the wrong format shows the prompt again with
--- a hint and the typed text. Nothing is sent when the request ended while
--- the prompt was open.
+-- Asks until the prompt gets a code or a decline, then sends the text as
+-- typed. The hub checks the format and returns an error with the request.
+-- Nothing is sent when the request ended while the prompt was open.
 function Pairing:askUntilAnswered(req)
-    local hint, typed = req.error, ""
+    local hint = req.error
     while not self.stopped and not req.result do
-        local button, text = self:ask(req, hint, typed)
+        local button, text = self:ask(req, hint, req.typed or "")
         if self.stopped or req.result then return end
         if button ~= PAIR_BUTTON then
             self:answer(req, { decline = true })
             return
         end
-        local code = Pairing.normalize(text or "")
-        if Pairing.isCode(code) then
-            self:answer(req, { code = code })
-            return
-        end
-        hint, typed = FORMAT_HINT, text or ""
+        req.typed = text or ""
+        self:answer(req, { code = req.typed })
+        return
     end
 end
 
@@ -144,8 +125,10 @@ function Pairing:next()
     self:schedule(req)
 end
 
--- A pair_done from the hub: marks the request as ended and shows how.
+-- A pair_done from the hub: marks the request as ended and shows how, in
+-- the hub's words. An older hub sends no text: then the result shows.
 function Pairing:done(msg)
+    self:closed()
     local req = type(msg.id) == "string" and self.requests[msg.id] or nil
     local result = Util.cleanText(msg.result, TEXT_LIMIT) or "unknown"
     if req then
@@ -153,7 +136,7 @@ function Pairing:done(msg)
         self.requests[msg.id] = nil
     end
     local name = Util.cleanText(msg.name, TEXT_LIMIT) or (req and req.name) or "the tablet"
-    local text = Pairing.endingText(name, result)
+    local text = Util.cleanText(msg.text, ERROR_LIMIT) or ("Pairing with " .. name .. " ended: " .. result)
     Util.log(text)
     hs.alert.show(text, ALERT_SECONDS)
 end

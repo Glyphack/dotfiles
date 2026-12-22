@@ -6,9 +6,21 @@ local MUTED_ICON = "NSTouchBarAudioInputMuteTemplate"
 local menubar = nil
 micMute.watchedDevices = {}
 
+-- Input devices that are real microphones. Virtual devices such as BlackHole
+-- carry sound between apps, so muting them would silence that sound.
+local function microphones()
+	local found = {}
+	for _, device in ipairs(hs.audiodevice.allInputDevices()) do
+		if device:transportType() ~= "Virtual" then
+			table.insert(found, device)
+		end
+	end
+	return found
+end
+
 local function isMuted()
 	local muted = false
-	for _, device in ipairs(hs.audiodevice.allInputDevices()) do
+	for _, device in ipairs(microphones()) do
 		local state = device:inputMuted()
 		if state == false then
 			return false
@@ -48,7 +60,7 @@ local function updateMenubar()
 end
 
 local function setMuted(muted)
-	for _, device in ipairs(hs.audiodevice.allInputDevices()) do
+	for _, device in ipairs(microphones()) do
 		device:setInputMuted(muted)
 	end
 	updateMenubar()
@@ -70,7 +82,7 @@ function micMute.toggle()
 	end
 end
 
-for _, device in ipairs(hs.audiodevice.allInputDevices()) do
+for _, device in ipairs(microphones()) do
 	device:watcherCallback(function(_, event)
 		if event == "mute" then
 			updateMenubar()

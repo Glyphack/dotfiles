@@ -3,7 +3,7 @@ function ,v --description "Video/media workflow helper commands"
         echo "Usage: ,v <command> [args]"
         echo ""
         echo "Commands:"
-        echo "  dl <url> [--trim start-end]   Download video via yt-dlp (--trim to cut)"
+        echo "  dl <url> [--trim start-end]   Download web ready MP4 via yt-dlp (--trim to cut)"
         echo "  mp3 <file|url>                Convert video/URL to MP3"
         echo "  compress <h264|h265> <file> [crf]   Compress video (default crf 28)"
         echo "  tovid <file>                  Convert MP3 to video with blue background"
@@ -32,10 +32,13 @@ function ,v --description "Video/media workflow helper commands"
                 set trim_arg "--download-sections" "*$trim_val"
             end
 
+            # H.264 video and AAC audio in MP4 play in every browser and web app
+            set web_format -S "vcodec:h264,res,acodec:aac" --merge-output-format mp4
+
             if test -n "$trim_arg"
-                yt-dlp $trim_arg --force-keyframes-at-cuts -o "%(title)s.%(ext)s" "$url"
+                yt-dlp $web_format $trim_arg --force-keyframes-at-cuts -o "%(title)s.%(ext)s" "$url"
             else
-                yt-dlp -o "%(title)s.%(ext)s" "$url"
+                yt-dlp $web_format -o "%(title)s.%(ext)s" "$url"
             end
 
         case mp3

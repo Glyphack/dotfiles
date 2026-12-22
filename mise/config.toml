@@ -9,10 +9,11 @@ prek = { version = "latest", lazy = true }
 meson = { version = "latest", lazy = true }
 "cargo:diskus" = { version = "latest", lazy = true, lazy_bins = "diskus" }
 "github:cli/cli" = "latest"
-tree-sitter = { version = "latest", os = ["macos"] }
-# This build also runs on older Linux versions
-"conda:tree-sitter-cli" = { version = "latest", os = ["linux"] }
+tree-sitter = { version = "0.27.3", os = ["macos"] }
 gum = { version = "latest", lazy = true }
+harper-ls = { version = "latest", lazy = true }
+hunk = { version = "latest", lazy = true }
+"github:jqlang/jq" = { version = "latest", lazy = true, lazy_bins = "jq" }
 
 "go:oss.terrastruct.com/d2" = { version = "latest", lazy = true, lazy_bins = "d2" }
 "go:rsc.io/2fa" = { version = "latest", lazy = true, lazy_bins = "2fa" }
@@ -25,26 +26,15 @@ golangci-lint = { version = "v2.11.3", lazy = true }
 
 # Rust
 rust = { version = "1.91.0", components = "rust-src,llvm-tools,rustfmt,rust-analyzer", lazy = true }
-"cargo:cargo-benchcmp" = { version = "0.4.5", lazy = true, lazy_bins = "cargo-benchcmp" }
-"cargo:cargo-fuzz" = { version = "latest", lazy = true, lazy_bins = "cargo-fuzz" }
-"cargo:cargo-insta" = { version = "1.42.2", lazy = true, lazy_bins = "cargo-insta" }
-"cargo:cargo-lldb-test" = { version = "0.1.0", lazy = true, lazy_bins = "cargo-lldb-test" }
-"cargo:cargo-nextest" = { version = "0.9.93", lazy = true, lazy_bins = "cargo-nextest" }
-"cargo:flamegraph" = { version = "0.6.8", lazy = true, lazy_bins = ["flamegraph", "cargo-flamegraph"] }
-"cargo:inferno" = { version = "0.12.2", lazy = true, lazy_bins = ["inferno-flamegraph", "inferno-collapse-perf", "inferno-collapse-dtrace", "inferno-collapse-guess", "inferno-collapse-recursive", "inferno-collapse-sample", "inferno-collapse-xctrace", "inferno-diff-folded"] }
-"cargo:samply" = { version = "0.13.1", lazy = true, lazy_bins = "samply" }
-"cargo:trunk" = { version = "0.21.14", lazy = true, lazy_bins = "trunk" }
 
 # Python
-ruff = { version = "latest", lazy = true }
-# I develop ty sometimes
-# ty = "dev"
 uv = { version = "latest", lazy = true }
+ruff = { version = "latest", lazy = true }
 
 "pipx:djlint" = { version = "latest", lazy = true, lazy_bins = "djlint" }
 "pipx:huec" = { version = "latest", lazy = true, lazy_bins = "huec" }
-"pipx:towelie" = { version = "latest", lazy = true, lazy_bins = "towelie" }
 "pipx:yt-dlp" = { version = "latest", lazy = true, lazy_bins = "yt-dlp" }
+"pipx:pre-commit" = { version = "latest", lazy = true, lazy_bins = "pre-commit" }
 
 java = { version = "corretto-21.0.1.12.1", lazy = true }
 ruby = { version = "3.3.0", lazy = true }
@@ -53,15 +43,6 @@ node = { version = "24", lazy = true }
 "npm:pnpm" = { version = "latest", lazy = true, lazy_bins = ["pnpm", "pnpx", "pn", "pnx"] }
 "npm:typescript-language-server" = { version = "latest", lazy = true, lazy_bins = "typescript-language-server" }
 "npm:typescript" = { version = "latest", lazy = true, lazy_bins = ["tsc", "tsserver"] }
-rumdl = { version = "latest", lazy = true }
-harper-ls = { version = "latest", lazy = true }
-hunk = { version = "latest", lazy = true }
-"pipx:pre-commit" = { version = "latest", lazy = true, lazy_bins = "pre-commit" }
-
-"go:glyphack/clay" = { version = "latest", lazy = true, lazy_bins = "clay" }
-"go:charm.land/glow/v3" = { version = "latest", lazy = true, lazy_bins = "glow" }
-"github:jqlang/jq" = { version = "latest", lazy = true, lazy_bins = "jq" }
-python = { version = "latest", lazy = true }
 
 [settings]
 experimental = true

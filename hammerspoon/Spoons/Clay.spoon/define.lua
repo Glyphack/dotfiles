@@ -7,6 +7,9 @@
 -- a tab for each one that knows it. Translate mode translates the text into
 -- every language in define.languages, one row each, and leaves out the
 -- language the text is written in.
+--
+-- The From buttons, or Option-F and Option-Shift-F, set the language the text
+-- is written in. Auto lets Google Translate detect it.
 
 ---@class clay.DefineLanguage
 ---@field code string two letter language code, such as "nl"
@@ -355,15 +358,23 @@ function define:suggestionsFor(word)
 	return suggestions:list(MAX_NOT_FOUND_SUGGESTIONS)
 end
 
+---@class clay.DefineQuery
+---@field text string
+---@field source string language code the text is written in, or "auto" to let Google Translate detect it
+---@field target string language code to translate into
+
 -- Calls done with the Google Translate reply, or nil when the request fails.
--- The reply has the detected language under "src", the translation under
+-- The reply has the source language under "src", the translation under
 -- "sentences" and alternatives by part of speech under "dict".
-local function fetchTranslation(word, target, done)
+---@param query clay.DefineQuery
+local function fetchTranslation(query, done)
 	local url = TRANSLATE_URL
-		.. "?client=gtx&sl=auto&dt=t&dt=bd&dj=1&tl="
-		.. hs.http.encodeForQuery(target)
+		.. "?client=gtx&dt=t&dt=bd&dj=1&sl="
+		.. hs.http.encodeForQuery(query.source)
+		.. "&tl="
+		.. hs.http.encodeForQuery(query.target)
 		.. "&q="
-		.. hs.http.encodeForQuery(word)
+		.. hs.http.encodeForQuery(query.text)
 	hs.http.asyncGet(url, nil, function(status, body)
 		local reply = nil
 		if status == 200 then
@@ -371,14 +382,16 @@ local function fetchTranslation(word, target, done)
 			reply = ok and decoded or nil
 		end
 		if not reply then
-			log.wf("translating %s to %s failed with status %s", word, target, tostring(status))
+			log.wf("translating %s to %s failed with status %s", query.text, query.target, tostring(status))
 		end
 		done(reply)
 	end)
 end
 
 -- seq is the lookupSeq this belongs to. Nothing is sent once a newer lookup starts.
-function define:translate(word, language, seq)
+-- source is the language code the word is written in, or "auto".
+function define:translate(word, source, language, seq)
+	local back = self.translateBack
 	local function send(reply, target)
 		if seq ~= self.lookupSeq then
 			return
@@ -391,12 +404,18 @@ function define:translate(word, language, seq)
 			translation = reply,
 		})
 	end
-	fetchTranslation(word, language.code, function(reply)
-		local back = self.translateBack
+	local function translateBack()
+		fetchTranslation({ text = word, source = source, target = back }, function(reply)
+			send(reply, back)
+		end)
+	end
+	if source == language.code and back ~= language.code then
+		translateBack()
+		return
+	end
+	fetchTranslation({ text = word, source = source, target = language.code }, function(reply)
 		if reply and reply.src == language.code and back ~= language.code then
-			fetchTranslation(word, back, function(backReply)
-				send(backReply, back)
-			end)
+			translateBack()
 			return
 		end
 		send(reply, language.code)
@@ -404,8 +423,8 @@ function define:translate(word, language, seq)
 end
 
 -- The page gets onResult right away, then onTranslation for each language
--- with translate on.
-function define:lookup(word)
+-- with translate on. source is the language code the word is written in, or "auto".
+function define:lookup(word, source)
 	self.lookupSeq = self.lookupSeq + 1
 	local seq = self.lookupSeq
 	local result = self:dictionaryLookup(word)
@@ -438,15 +457,16 @@ function define:lookup(word)
 
 	for _, language in ipairs(self.languages) do
 		if language.translate then
-			self:translate(word, language, seq)
+			self:translate(word, source, language, seq)
 		end
 	end
 end
 
--- Calls done with a table: the detected language under "source" and the
+-- Calls done with a table: the source language under "source" and the
 -- translation under "text", or a message under "error" when the request fails.
-local function fetchGoogle(text, target, done)
-	fetchTranslation(text, target, function(reply)
+---@param query clay.DefineQuery
+local function fetchGoogle(query, done)
+	fetchTranslation(query, function(reply)
 		if not reply then
 			done({ error = "Google Translate did not answer." })
 			return
@@ -459,17 +479,21 @@ local function fetchGoogle(text, target, done)
 	end)
 end
 
--- Each result goes to the page as onTranslated, tagged with seq.
-function define:translateAll(text, seq)
+-- Each result goes to the page as onTranslated, tagged with seq. source is
+-- the language code the text is written in, or "auto". The source language
+-- itself is skipped.
+function define:translateAll(text, source, seq)
 	if text == "" then
 		return
 	end
 	for _, language in ipairs(self.languages) do
-		fetchGoogle(text, language.code, function(result)
-			result.seq = seq
-			result.target = language.code
-			self:sendToPage("onTranslated", result)
-		end)
+		if language.code ~= source then
+			fetchGoogle({ text = text, source = source, target = language.code }, function(result)
+				result.seq = seq
+				result.target = language.code
+				self:sendToPage("onTranslated", result)
+			end)
+		end
 	end
 end
 
@@ -479,6 +503,10 @@ function define:targetLanguages()
 		table.insert(list, { code = language.code, name = language.name })
 	end
 	return list
+end
+
+function define:pageOptions()
+	return { actions = self:actionLabels(), languages = self:targetLanguages() }
 end
 
 -- index counts from 1, as in define.actions.
@@ -530,10 +558,13 @@ function define:onMessage(body)
 	end
 	if body.type == "suggest" then
 		self:suggest(tostring(body.text or ""), body.seq)
+	elseif body.type == "ready" then
+		-- The page loads after the first show sent onShow, so it missed it.
+		self:sendToPage("onShow", self:pageOptions())
 	elseif body.type == "lookup" then
-		self:lookup(tostring(body.word or ""))
+		self:lookup(tostring(body.word or ""), tostring(body.source or "auto"))
 	elseif body.type == "translate" then
-		self:translateAll(tostring(body.text or ""), body.seq)
+		self:translateAll(tostring(body.text or ""), tostring(body.source or "auto"), body.seq)
 	elseif body.type == "action" then
 		self:runAction(tonumber(body.index) or 0, tostring(body.word or ""))
 	elseif body.type == "speak" then
@@ -574,10 +605,7 @@ function define:show()
 	-- Not bringToFront: it sets the level to floating, above every window.
 	self.webview:show()
 	self.webview:hswindow():focus()
-	self:sendToPage("onShow", {
-		actions = self:actionLabels(),
-		languages = self:targetLanguages(),
-	})
+	self:sendToPage("onShow", self:pageOptions())
 end
 
 -- Also brings back the window that was active before the panel opened.

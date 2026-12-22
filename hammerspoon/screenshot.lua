@@ -13,6 +13,11 @@ function Screenshot:region()
 	self:capture({ "-i" })
 end
 
+-- Captures the window that is clicked.
+function Screenshot:window()
+	self:capture({ "-i", "-w" })
+end
+
 function Screenshot:fullScreen()
 	local f = hs.mouse.getCurrentScreen():fullFrame()
 	self:capture({ string.format("-R%.0f,%.0f,%.0f,%.0f", f.x, f.y, f.w, f.h) })
