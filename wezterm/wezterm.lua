@@ -38,7 +38,7 @@ else
 	config.color_scheme = "Solarized Light (Gogh)"
 end
 
--- scripts/guest.sh installs fish with mise and leaves the login shell alone.
+-- setup.sh --guest installs fish with mise and leaves the login shell alone.
 local shell = os.getenv("SHELL")
 local mise_fish = wezterm.home_dir .. "/.local/share/mise/shims/fish"
 if #wezterm.glob(mise_fish) > 0 then
