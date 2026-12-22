@@ -43,11 +43,14 @@ local function hide(bundleID)
 end
 
 -- Starts each app in bundleIDs that is not running yet and hides it a moment
--- later. Menu bar apps are started but never hidden.
+-- later. Menu bar apps are started but never hidden. Apps that are not installed
+-- are skipped with a warning.
 function autostart.launch(bundleIDs)
 	local toHide = {}
 	for _, bundleID in ipairs(bundleIDs) do
-		if not running(bundleID) then
+		if not hs.application.pathForBundleID(bundleID) then
+			log.wf("%s is not installed, not starting it", bundleID)
+		elseif not running(bundleID) then
 			local hidden = not isMenuBarApp(bundleID)
 			open(bundleID, hidden)
 			if hidden then

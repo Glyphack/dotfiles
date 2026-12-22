@@ -1,3 +1,19 @@
+min_version = "2026.11.9"
+
+# Where my configs go, on every computer. mise.personal.toml has the ones that
+# only my own Macs get. See them with: mise dot status
+[dotfiles]
+"~/.config/fish" = { source = "fish" }
+"~/.config/wezterm" = { source = "wezterm" }
+"~/.config/mise" = { source = "mise" }
+"~/.config/rumdl" = { source = "rumdl" }
+"~/.config/karabiner" = { source = "karabiner/config" }
+"~/.config/fd/ignore" = { source = "fd/ignore" }
+"~/.hammerspoon" = { source = "hammerspoon" }
+"~/.ripgreprc" = { source = "ripgrep/.ripgreprc" }
+# Linked file by file, because Neovim keeps its lazy-lock.json in there
+"~/.config/nvim" = { source = "nvim", mode = "symlink-each" }
+
 [tasks.sync-kobo]
 description = "Copy the KOReader plugins to the Kobo plugged in over USB"
 env = { KOBO = "/Volumes/KOBOeReader" }

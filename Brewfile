@@ -48,8 +48,6 @@ brew "tree-sitter"
 brew "neovim"
 # Cryptography and SSL/TLS Toolkit
 brew "openssl@3", link: true
-# Organize software neatly under a single directory tree (e.g. /usr/local)
-brew "stow"
 # Port of OpenAI's Whisper model in C/C++
 brew "whisper.cpp"
 # General-purpose lossless data-compression library

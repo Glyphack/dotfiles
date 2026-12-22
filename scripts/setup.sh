@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 #
 # Sets up this Mac from the dotfiles.
+#
+# With --guest it sets up only my shell, Neovim and Mac shortcuts on another
+# computer, Mac or Linux. That needs no admin rights, installs no Mac apps and
+# leaves the git config and the login shell alone. Run it again to update.
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/Glyphack/dotfiles/master/scripts/setup.sh)" -- --guest
 
 set -euo pipefail
-
-DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export DOTFILES
-LOCAL_SETUP="${LOCAL_SETUP:-$DOTFILES/setup.local.sh}"
 
 install_packages() {
     local output
@@ -23,55 +24,22 @@ run_local_setup() {
     "$LOCAL_SETUP"
 }
 
-stow_into() {
-    local target="$1" package="$2" file
-    mkdir -p "$target"
-    for file in $(stow -n --target="$target" "$package" 2>&1 | sed -n 's/.*existing target \(.*\) since.*/\1/p'); do
-        mv "$target/$file" "$target/$file.bak"
-        echo "Backed up $target/$file to $target/$file.bak"
-    done
-    stow --ignore='\.DS_Store' --target="$target" "$package"
-}
-
-link_dir() {
-    local source="$1"
-    local target="$2"
-    if [[ -d "$target" && ! -L "$target" ]]; then
-        mv "$target" "$target.bak"
-        echo "Backed up $target to $target.bak"
-    fi
-    ln -sfn "$source" "$target"
-}
-
+# Links the configs listed in mise.toml, replacing what is there. With
+# MISE_ENV=personal also the ones in mise.personal.toml.
 link() {
-    run_local_setup
+    mise trust --quiet "$DOTFILES"
+    mise dot apply --force --yes
+}
 
-    mkdir -p "$HOME/.config"
-    link_dir "$DOTFILES/fish" "$HOME/.config/fish"
-    link_dir "$DOTFILES/wezterm" "$HOME/.config/wezterm"
-    link_dir "$DOTFILES/mise" "$HOME/.config/mise"
-    link_dir "$DOTFILES/rumdl" "$HOME/.config/rumdl"
-    link_dir  "$DOTFILES/hammerspoon" "$HOME/.hammerspoon"
-    # These use stow cause the whole folder is not supposed to be synced
-    stow_into "$HOME" gitconf
-    stow_into "$HOME" ripgrep
-    stow_into "$HOME" zsh
-    stow_into "$HOME/.config/nvim" nvim
-    stow_into "$HOME/.config/fd" fd
-    stow_into "$HOME/.qutebrowser" qutebrowser
-    stow_into "$HOME/Library/Application Support/harper-ls" harper-ls
+restart_karabiner() {
+    launchctl kickstart -k "gui/$(id -u)/org.pqrs.service.agent.Karabiner-Console-User-Server-v3" ||
+        echo "Karabiner-Elements is not running, its shortcuts work once you open it."
 }
 
 # Installs the tools listed in the mise config and puts them on PATH.
 install_tools() {
     mise install
     eval "$(mise activate bash --shims)"
-}
-
-build_karabiner() {
-    link_dir "$DOTFILES/karabiner/config" "$HOME/.config/karabiner"
-    uv run karabiner/build.py
-    launchctl kickstart -k "gui/$(id -u)/org.pqrs.service.agent.Karabiner-Console-User-Server-v3" || true
 }
 
 # Installs the Obsidian plugin into the vault set by the fish config.
@@ -90,10 +58,81 @@ install_vault_plugin() {
     echo "Installed the Obsidian plugin into $vault."
 }
 
-cd "$DOTFILES"
-install_packages
-bash scripts/mac-settings.sh
-link
-install_tools
-build_karabiner
-install_vault_plugin
+fetch_dotfiles() {
+    if [[ ! -d "$DOTFILES" ]]; then
+        git clone --quiet --depth 1 https://github.com/Glyphack/dotfiles.git "$DOTFILES"
+        return
+    fi
+    if [[ ! -f "$DOTFILES/mise.personal.toml" ]]; then
+        echo "$DOTFILES exists, but is something else or an old copy of my dotfiles. Nothing was changed. Rename it and run this again." >&2
+        exit 1
+    fi
+    git -C "$DOTFILES" pull --quiet --ff-only ||
+        echo "Kept $DOTFILES as it is, because it has changes that do not fit the update."
+}
+
+install_mise() {
+    export PATH="$HOME/.local/bin:$PATH"
+    if [[ ! -x "$HOME/.local/bin/mise" ]]; then
+        curl -fsSL https://mise.run | MISE_QUIET=1 MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh
+    fi
+}
+
+install_guest_tools() {
+    # My Macs have these from the Brewfile, so they are only listed here.
+    if [[ ! -f mise/config.local.toml ]]; then
+        printf '[tools]\n"aqua:fish-shell/fish-shell" = "latest"\n"aqua:neovim/neovim" = "latest"\n' >mise/config.local.toml
+    fi
+    echo "Installing the tools"
+    mise -C "$HOME" install --quiet --yes || echo "Some tools failed to install, continuing the setup."
+    echo "Installing the Neovim plugins"
+    mise -C "$HOME" exec -- nvim --headless +qa >/dev/null 2>&1 || echo "Some plugins failed to install, start nvim to see why."
+}
+
+restart_hammerspoon() {
+    if [[ ! -d /Applications/Hammerspoon.app ]]; then
+        echo "Hammerspoon is not installed, its shortcuts work once you install and open it."
+        return
+    fi
+    pkill -x Hammerspoon || true
+    sleep 1
+    open -a Hammerspoon
+}
+
+setup_guest() {
+    DOTFILES="$HOME/Programming/dotfiles"
+    fetch_dotfiles
+    cd "$DOTFILES"
+    install_mise
+    link
+    install_guest_tools
+    if [[ "$(uname -s)" == Darwin ]]; then
+        restart_karabiner
+        restart_hammerspoon
+    fi
+    echo "Done. WezTerm opens fish. In another terminal, start it with: ~/.local/share/mise/shims/fish"
+}
+
+setup_mac() {
+    DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    export DOTFILES
+    LOCAL_SETUP="${LOCAL_SETUP:-$DOTFILES/setup.local.sh}"
+    cd "$DOTFILES"
+    install_packages
+    bash scripts/mac-settings.sh
+    run_local_setup
+    MISE_ENV=personal link
+    install_tools
+    uv run karabiner/build.py
+    restart_karabiner
+    install_vault_plugin
+}
+
+case "${1:-}" in
+    --guest) setup_guest ;;
+    "") setup_mac ;;
+    *)
+        echo "Usage: setup.sh [--guest]" >&2
+        exit 1
+        ;;
+esac

@@ -38,8 +38,17 @@ else
 	config.color_scheme = "Solarized Light (Gogh)"
 end
 
+-- setup.sh --guest installs fish with mise and leaves the login shell alone.
+local shell = os.getenv("SHELL")
+local mise_fish = wezterm.home_dir .. "/.local/share/mise/shims/fish"
+if #wezterm.glob(mise_fish) > 0 then
+	shell = mise_fish
+	config.default_prog = { shell, "-l" }
+	config.set_environment_variables = { SHELL = shell }
+end
+
 local run_child_process = function(cmd)
-	local process_args = { os.getenv("SHELL"), "-c", cmd }
+	local process_args = { shell, "-c", cmd }
 	local success, stdout, stderr = wezterm.run_child_process(process_args)
 
 	if not success then

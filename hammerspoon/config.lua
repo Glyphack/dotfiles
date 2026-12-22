@@ -13,6 +13,10 @@ end
 
 -- Setup
 
+-- The Mac mini stays at home, so it is the one that controls the lights.
+local hardware = hs.execute("/usr/sbin/system_profiler SPHardwareDataType") or ""
+local IS_MAC_MINI = hardware:find("Model Name: Mac mini", 1, true) ~= nil
+
 clay:map(clay.HYPER, "u", function()
 	clay.focus.launchOrFocusOrRotate({ app = "org.qutebrowser.qutebrowser" })
 end, "qutebrowser")
@@ -247,13 +251,17 @@ local function checkHomeWifi()
 		return
 	end
 
-	HueEnableAlarms()
+	if IS_MAC_MINI then
+		HueEnableAlarms()
+	end
 end
 
 function OnWake(eventType)
 	log.i("event: " .. eventType)
 	if eventType == hs.caffeinate.watcher.screensDidUnlock or eventType == hs.caffeinate.watcher.systemDidWake then
-		HueTurnOn()
+		if IS_MAC_MINI then
+			HueTurnOn()
+		end
 		if wifiCheckTimer then
 			wifiCheckTimer:stop()
 		end

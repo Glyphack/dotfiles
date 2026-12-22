@@ -36,7 +36,6 @@ vim.o.tabstop = 2
 
 -- Save undo history
 vim.o.undofile = true
-vim.o.undodir = "~/.vim/undodir"
 vim.o.updatecount = 500
 vim.o.swapfile = false
 
@@ -617,6 +616,11 @@ require("lazy").setup({
 		build = ":TSUpdate",
 		branch = "main",
 		config = function()
+			-- Parsers are compiled on this machine. Without these tools every start
+			-- would download all of them again and then fail.
+			if vim.fn.executable("tree-sitter") == 0 or vim.fn.executable("cc") == 0 then
+				return
+			end
 			require("nvim-treesitter")
 				.install({
 					"c",
@@ -814,7 +818,7 @@ require("lazy").setup({
 			end
 			local function open_if_binary(path)
 				local stat = vim.uv.fs_stat(path)
-				if not stat or stat.type ~= "file" or stat.size == 0 then
+				if not stat or stat.type ~= "file" or stat.size == 0 or vim.fn.executable("file") == 0 then
 					return false
 				end
 				local out = vim.system({ "file", "--brief", "--mime-encoding", path }, { text = true }):wait()
@@ -1330,6 +1334,7 @@ require("lazy").setup({
 	{
 		"obsidian-nvim/obsidian.nvim",
 		version = "*",
+		cond = vim.fn.isdirectory(vim.fn.expand("$vault")) == 1,
 		ft = "markdown",
 		cmd = "Obsidian",
 		config = function()

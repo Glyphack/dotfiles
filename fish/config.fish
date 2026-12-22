@@ -70,24 +70,17 @@ end
 # I can quickly jump to my useful directories
 set -gx FZF_DEFAULT_COMMAND "fd --hidden"
 set -gx FZF_CTRL_T_COMMAND "$FZF_DEFAULT_COMMAND"
-set -gx FZF_ALT_C_COMMAND "\
+set -gx FZF_ALT_C_COMMAND 'begin; \
 fd -t d . $PROGRAMMING_DIR -d 1 -E wk; \
-fd -t d . $HOME/Work -d 1 2>/dev/null; \
-fd -t d . $WORKTREES_DIR -d 1 2>/dev/null; \
-echo $HOME/Downloads\n$HOME/Documents\n$HOME/Movies\n$HOME/Work\n$HOME/Programming\n$vault/
-"
+for dir in (path filter -d ~/Work $WORKTREES_DIR); fd -t d . $dir -d 1; end; \
+string join \\n (path filter -d ~/Downloads ~/Documents ~/Movies ~/Work ~/Programming $vault); end'
 
 source "$__fish_config_dir/aliases.fish"
 
 if status is-interactive
-    fzf --fish | source
-
-    if type -q fish_hybrid_key_bindings
-        fish_hybrid_key_bindings
-    end
     bind -M insert \cf accept-autosuggestion
-    bind -M insert \cf accept-autosuggestion
-
 end
 
-eval "$(/opt/homebrew/bin/brew shellenv fish)"
+if test -x /opt/homebrew/bin/brew
+    eval "$(/opt/homebrew/bin/brew shellenv fish)"
+end

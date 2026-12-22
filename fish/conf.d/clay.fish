@@ -17,11 +17,12 @@ if type -q fish_hybrid_key_bindings
 end
 
 if type -q fzf
-    fzf --fish | source
+    # fzf older than 0.48 has no --fish
+    fzf --fish 2>/dev/null | source
 
     if not functions -q fish_user_key_bindings
         function fish_user_key_bindings --description "Configure user key bindings with fzf integration"
-            fzf_key_bindings
+            functions -q fzf_key_bindings; and fzf_key_bindings
         end
     end
 end

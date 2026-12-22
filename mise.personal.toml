@@ -1,0 +1,9 @@
+# Used by scripts/setup.sh, on top of mise.toml.
+[dotfiles]
+"~/.gitconfig" = { source = "gitconf/.gitconfig" }
+"~/.gitignore_global" = { source = "gitconf/.gitignore_global" }
+"~/.gitmessage" = { source = "gitconf/.gitmessage" }
+"~/.zprofile" = { source = "zsh/.zprofile" }
+# Linked file by file, because the apps keep files of their own in there
+"~/.qutebrowser" = { source = "qutebrowser", mode = "symlink-each" }
+"~/Library/Application Support/harper-ls" = { source = "harper-ls", mode = "symlink-each" }
