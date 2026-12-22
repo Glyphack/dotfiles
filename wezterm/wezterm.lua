@@ -38,8 +38,16 @@ else
 	config.color_scheme = "Solarized Light (Gogh)"
 end
 
+-- scripts/guest.sh puts fish here on a computer without my full setup.
+local shell = os.getenv("SHELL")
+local guest_fish = wezterm.home_dir .. "/.glyphack/bin/fish"
+if #wezterm.glob(guest_fish) > 0 then
+	shell = guest_fish
+	config.default_prog = { guest_fish, "-l" }
+end
+
 local run_child_process = function(cmd)
-	local process_args = { os.getenv("SHELL"), "-c", cmd }
+	local process_args = { shell, "-c", cmd }
 	local success, stdout, stderr = wezterm.run_child_process(process_args)
 
 	if not success then
