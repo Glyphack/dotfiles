@@ -23,43 +23,10 @@ run_local_setup() {
     "$LOCAL_SETUP"
 }
 
-stow_into() {
-    local target="$1" package="$2" file
-    mkdir -p "$target"
-    for file in $(stow -n --target="$target" "$package" 2>&1 | sed -n 's/.*existing target \(.*\) since.*/\1/p'); do
-        mv "$target/$file" "$target/$file.bak"
-        echo "Backed up $target/$file to $target/$file.bak"
-    done
-    stow --ignore='\.DS_Store' --target="$target" "$package"
-}
-
-link_dir() {
-    local source="$1"
-    local target="$2"
-    if [[ -d "$target" && ! -L "$target" ]]; then
-        mv "$target" "$target.bak"
-        echo "Backed up $target to $target.bak"
-    fi
-    ln -sfn "$source" "$target"
-}
-
+# Links the configs listed in mise.toml, replacing what is there.
 link() {
     run_local_setup
-
-    mkdir -p "$HOME/.config"
-    link_dir "$DOTFILES/fish" "$HOME/.config/fish"
-    link_dir "$DOTFILES/wezterm" "$HOME/.config/wezterm"
-    link_dir "$DOTFILES/mise" "$HOME/.config/mise"
-    link_dir "$DOTFILES/rumdl" "$HOME/.config/rumdl"
-    link_dir  "$DOTFILES/hammerspoon" "$HOME/.hammerspoon"
-    # These use stow cause the whole folder is not supposed to be synced
-    stow_into "$HOME" gitconf
-    stow_into "$HOME" ripgrep
-    stow_into "$HOME" zsh
-    stow_into "$HOME/.config/nvim" nvim
-    stow_into "$HOME/.config/fd" fd
-    stow_into "$HOME/.qutebrowser" qutebrowser
-    stow_into "$HOME/Library/Application Support/harper-ls" harper-ls
+    MISE_TRUSTED_CONFIG_PATHS="$DOTFILES" mise dot apply --force --yes
 }
 
 # Installs the tools listed in the mise config and puts them on PATH.
@@ -69,7 +36,6 @@ install_tools() {
 }
 
 build_karabiner() {
-    link_dir "$DOTFILES/karabiner/config" "$HOME/.config/karabiner"
     uv run karabiner/build.py
     launchctl kickstart -k "gui/$(id -u)/org.pqrs.service.agent.Karabiner-Console-User-Server-v3" || true
 }

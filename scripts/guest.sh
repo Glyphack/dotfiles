@@ -4,9 +4,9 @@
 # setup. Run it again to update:
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/Glyphack/dotfiles/master/scripts/guest.sh)"
 #
-# Everything is in ~/.glyphack, which needs no admin rights. On a Mac, WezTerm
-# and Hammerspoon get a link to the configs in there and Karabiner gets a
-# profile of its own.
+# Everything is in ~/.glyphack, which needs no admin rights. On a Mac, links to
+# my configs in there replace those of WezTerm and Hammerspoon, and Karabiner
+# gets a profile of its own.
 #
 # Start the shell:  ~/.glyphack/bin/fish
 # Undo everything:  ~/.glyphack/bin/guest remove
@@ -17,7 +17,7 @@ set -euo pipefail
 
 ROOT="$HOME/.glyphack"
 CONFIG="$ROOT/config"
-CONFIGS=(fish nvim mise wezterm hammerspoon karabiner scripts)
+CONFIGS=(fish nvim mise mise.toml wezterm hammerspoon karabiner scripts)
 MISE=v2026.12.14
 FISH=aqua:fish-shell/fish-shell@4.10.0
 NVIM=aqua:neovim/neovim@0.13.0
@@ -65,36 +65,23 @@ install_tools() {
     ln -sfn "$CONFIG/scripts/guest.sh" "$ROOT/bin/guest"
 }
 
-# Links one of my configs to where its app looks. What is there moves aside. A
-# link to somewhere else leads to a dotfiles repo, so that stays.
-link_config() {
-    local source="$CONFIG/$1" target="$2"
-    if [[ -L "$target" ]]; then
-        if [[ "$(readlink "$target")" != "$source" ]]; then
-            echo "Kept $target, it is a link to $(readlink "$target")"
-        fi
-        return
+# Links or unlinks my configs for the Mac apps, from the list in mise.toml.
+mac_links() {
+    local target targets=("$HOME/.config/wezterm")
+    if [[ -d /Applications/Hammerspoon.app ]]; then
+        targets+=("$HOME/.hammerspoon")
     fi
-    if [[ -e "$target" ]]; then
-        if [[ -e "$target.before-glyphack" ]]; then
-            echo "Kept $target, because $target.before-glyphack already exists"
-            return
-        fi
-        mv "$target" "$target.before-glyphack"
-        echo "Moved $target to $target.before-glyphack"
-    fi
-    mkdir -p "$(dirname "$target")"
-    ln -s "$source" "$target"
-}
-
-unlink_config() {
-    local source="$CONFIG/$1" target="$2"
-    if [[ "$(readlink "$target" || true)" != "$source" ]]; then
-        return
-    fi
-    rm "$target"
-    if [[ -e "$target.before-glyphack" ]]; then
-        mv "$target.before-glyphack" "$target"
+    (
+        # shellcheck source=guest-env.sh
+        source "$CONFIG/scripts/guest-env.sh"
+        export MISE_TRUSTED_CONFIG_PATHS="$CONFIG"
+        # One at a time, because mise does none of them when it refuses one.
+        for target in "${targets[@]}"; do
+            mise -C "$CONFIG" dot "$@" --yes "$target" || echo "Kept $target as it is."
+        done
+    )
+    if [[ -d /Applications/Hammerspoon.app ]]; then
+        restart_hammerspoon
     fi
 }
 
@@ -108,25 +95,10 @@ karabiner() {
     "$ROOT/bin/nvim" -l "$CONFIG/karabiner/guest.lua" "$1"
 }
 
-setup_mac() {
-    link_config wezterm "$HOME/.config/wezterm"
-    if [[ -d /Applications/Hammerspoon.app ]]; then
-        link_config hammerspoon "$HOME/.hammerspoon"
-        restart_hammerspoon
-    else
-        echo "Skipped the Hammerspoon shortcuts, the app is not installed."
-    fi
-    karabiner add
-}
-
 remove() {
     if [[ "$(uname -s)" == Darwin ]]; then
         karabiner remove
-        unlink_config wezterm "$HOME/.config/wezterm"
-        if [[ "$(readlink "$HOME/.hammerspoon" || true)" == "$CONFIG/hammerspoon" ]]; then
-            unlink_config hammerspoon "$HOME/.hammerspoon"
-            restart_hammerspoon
-        fi
+        mac_links unapply
     fi
     # Go makes its downloads read only.
     chmod -R u+w "$ROOT"
@@ -149,7 +121,8 @@ main() {
         nvim --headless +qa >"$ROOT/nvim-install.log" 2>&1 || echo "This failed, see $ROOT/nvim-install.log"
     )
     if [[ "$(uname -s)" == Darwin ]]; then
-        setup_mac
+        mac_links apply --force
+        karabiner add
     fi
     echo "Done. Start the shell with ~/.glyphack/bin/fish, undo with ~/.glyphack/bin/guest remove"
     if [[ -t 1 ]] && (exec </dev/tty) 2>/dev/null; then
