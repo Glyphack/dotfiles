@@ -23,14 +23,6 @@ run_local_setup() {
     "$LOCAL_SETUP"
 }
 
-# Links the configs listed in mise.toml and mise.personal.toml, replacing what
-# is there.
-link() {
-    run_local_setup
-    mise trust --quiet "$DOTFILES"
-    MISE_ENV=personal mise dot apply --force --yes
-}
-
 # Installs the tools listed in the mise config and puts them on PATH.
 install_tools() {
     mise install
@@ -61,7 +53,8 @@ install_vault_plugin() {
 cd "$DOTFILES"
 install_packages
 bash scripts/mac-settings.sh
-link
+run_local_setup
+MISE_ENV=personal bash scripts/link.sh
 install_tools
 build_karabiner
 install_vault_plugin

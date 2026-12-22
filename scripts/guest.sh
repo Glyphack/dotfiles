@@ -27,11 +27,6 @@ install_mise() {
     fi
 }
 
-link() {
-    "$MISE" trust --quiet "$DOTFILES"
-    "$MISE" -C "$DOTFILES" dot apply --force --yes
-}
-
 install_tools() {
     # My Macs have these from the Brewfile, so they are only listed here.
     local tools="$DOTFILES/mise/config.local.toml"
@@ -60,7 +55,7 @@ restart_apps() {
 main() {
     fetch_dotfiles
     install_mise
-    link
+    bash "$DOTFILES/scripts/link.sh"
     install_tools
     if [[ "$(uname -s)" == Darwin ]]; then
         restart_apps

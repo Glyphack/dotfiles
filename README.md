@@ -27,7 +27,15 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/Glyphack/dotfiles/master
 
 It needs no admin rights and links only what is in `mise.toml`, so not the git config.
 Run it again to update. Edits you made stay.
-To undo it, run `mise dot unapply` in `~/Programming/dotfiles`.
+
+Configs that it replaces are first saved in the repo, only on that computer.
+In `~/Programming/dotfiles`:
+
+```bash
+git log --stat replaced                          # what was replaced, and when
+git show replaced:.config/fish/config.fish       # one file
+mise dot unapply && git archive replaced | tar -x -C ~   # remove my links, put the saved files back
+```
 
 ## Secrets
 
