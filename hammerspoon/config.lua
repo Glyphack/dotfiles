@@ -13,8 +13,7 @@ end
 
 -- Setup
 
--- The Mac mini stays at home, so it is the one that controls the lights and
--- starts the apps.
+-- The Mac mini stays at home, so it is the one that controls the lights.
 local hardware = hs.execute("/usr/sbin/system_profiler SPHardwareDataType") or ""
 local IS_MAC_MINI = hardware:find("Model Name: Mac mini", 1, true) ~= nil
 
@@ -94,14 +93,12 @@ function SendClickableNotification(notification, link)
 	notificationObject:send()
 end
 
-if IS_MAC_MINI then
-	clay.autostart.launch({
-		"com.todoist.mac.Todoist",
-		"com.glyphack.whispertron",
-		"com.raycast.macos",
-		"app.monitorcontrol.MonitorControl",
-	})
-end
+clay.autostart.launch({
+	"com.todoist.mac.Todoist",
+	"com.glyphack.whispertron",
+	"com.raycast.macos",
+	"app.monitorcontrol.MonitorControl",
+})
 
 -- SOUND
 local sound = require("sound").new({
