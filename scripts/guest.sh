@@ -17,6 +17,10 @@ fetch_dotfiles() {
         git clone --quiet --depth 1 https://github.com/Glyphack/dotfiles.git "$DOTFILES"
         return
     fi
+    if [[ ! -f "$DOTFILES/scripts/link.sh" ]]; then
+        echo "$DOTFILES exists, but is something else or an old version of my dotfiles. Nothing was changed. Rename it and run this again." >&2
+        exit 1
+    fi
     git -C "$DOTFILES" pull --quiet --ff-only ||
         echo "Kept $DOTFILES as it is, because it has changes that do not fit the update."
 }
