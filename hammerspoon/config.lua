@@ -13,7 +13,8 @@ end
 
 -- Setup
 
--- The Mac mini stays at home, so it is the one that runs the home automation.
+-- The Mac mini stays at home, so it is the one that controls the lights and
+-- starts the apps.
 local hardware = hs.execute("/usr/sbin/system_profiler SPHardwareDataType") or ""
 local IS_MAC_MINI = hardware:find("Model Name: Mac mini", 1, true) ~= nil
 
@@ -63,23 +64,21 @@ local wordTasks = {}
 
 clay.define:addLanguage({ code = "nl", name = "Dutch", dictionary = "Nederlands|Prisma", translate = true })
 clay.define:addLanguage({ code = "fa", name = "Persian", translate = true })
-if hs.fs.attributes(ADD_HIGHLIGHT) then
-	clay.define:addAction({
-		label = "Add to words",
-		fn = function(word, done)
-			local task
-			task = hs.task.new(ADD_HIGHLIGHT, function(exitCode, _, stderr)
-				wordTasks[task] = nil
-				if exitCode ~= 0 then
-					log.w("adding " .. word .. " to words failed: " .. tostring(stderr))
-				end
-				done(exitCode == 0, exitCode == 0 and "Added" or "Failed")
-			end, { word, WORDS_TAG })
-			wordTasks[task] = true
-			task:start()
-		end,
-	})
-end
+clay.define:addAction({
+	label = "Add to words",
+	fn = function(word, done)
+		local task
+		task = hs.task.new(ADD_HIGHLIGHT, function(exitCode, _, stderr)
+			wordTasks[task] = nil
+			if exitCode ~= 0 then
+				log.w("adding " .. word .. " to words failed: " .. tostring(stderr))
+			end
+			done(exitCode == 0, exitCode == 0 and "Added" or "Failed")
+		end, { word, WORDS_TAG })
+		wordTasks[task] = true
+		task:start()
+	end,
+})
 
 pcall(require, "local")
 
@@ -255,13 +254,17 @@ local function checkHomeWifi()
 		return
 	end
 
-	HueEnableAlarms()
+	if IS_MAC_MINI then
+		HueEnableAlarms()
+	end
 end
 
 function OnWake(eventType)
 	log.i("event: " .. eventType)
 	if eventType == hs.caffeinate.watcher.screensDidUnlock or eventType == hs.caffeinate.watcher.systemDidWake then
-		HueTurnOn()
+		if IS_MAC_MINI then
+			HueTurnOn()
+		end
 		if wifiCheckTimer then
 			wifiCheckTimer:stop()
 		end
@@ -269,10 +272,8 @@ function OnWake(eventType)
 	end
 end
 
-if IS_MAC_MINI then
-	-- Global, so it is not garbage collected while Hammerspoon runs.
-	WakeWatcher = hs.caffeinate.watcher.new(OnWake):start()
-end
+-- Global, so it is not garbage collected while Hammerspoon runs.
+WakeWatcher = hs.caffeinate.watcher.new(OnWake):start()
 
 -- Pixoo
 -- local PIXOO_UPDATE_INTERVAL_SECONDS = 15 * 60

@@ -16,7 +16,7 @@ On a current Mac:
 ./scripts/setup.sh
 ```
 
-The configs are linked with [mise](https://mise.jdx.dev/dotfiles.html) from the list in `mise.toml`.
+The configs are linked with [mise](https://mise.jdx.dev/dotfiles.html) from the lists in `mise.toml` and `mise.personal.toml`.
 This replaces the files that are there.
 
 On another computer, Mac or Linux, for only the shell, Neovim and the Mac shortcuts:
@@ -25,10 +25,9 @@ On another computer, Mac or Linux, for only the shell, Neovim and the Mac shortc
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/Glyphack/dotfiles/master/scripts/guest.sh)"
 ```
 
-It needs no admin rights and leaves the git config of that computer alone.
-On a Mac it replaces the WezTerm and Hammerspoon configs.
-Start the shell with `~/.glyphack/bin/fish`, run the command again to update,
-and undo everything with `~/.glyphack/bin/guest remove`.
+It needs no admin rights and links only what is in `mise.toml`, so not the git config.
+Run it again to update. Edits you made stay.
+To undo it, run `mise dot unapply` in `~/Programming/dotfiles`.
 
 ## Secrets
 

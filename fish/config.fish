@@ -1,30 +1,87 @@
-# The repo this config lives in, also when ~/.config/fish is a link to it.
-set -gx DOTFILES_DIR (path resolve $__fish_config_dir/..)
-
-if test -f $DOTFILES_DIR/local.fish
-    source $DOTFILES_DIR/local.fish
+if test -f ~/Programming/dotfiles/local.fish
+    source ~/Programming/dotfiles/local.fish
 end
 
-set -g fish_greeting
+set -gx VIMCONFIG $HOME/.config/nvim/
+set -gx VISUAL nvim
+set -gx EDITOR nvim
 
+# Personal
+set -gx PROGRAMMING_DIR ~/Programming
+set -gx DOTFILES_DIR ~/Programming/dotfiles
+set -gx DOTFILES ~/Programming/dotfiles
+set -gx WORKTREES_DIR $PROGRAMMING_DIR/wk
+set -gx SCRATCH_DIR $PROGRAMMING_DIR/scratch
+
+# Tools
+set -gx GOPATH $HOME/go
+set -gx GOBIN $GOPATH/bin
+set -gx RUST_HOME $HOME/.cargo/bin
+set -gx VIMDATA ~/.local/share/nvim
+set -gx KUBECONFIG $HOME/.kube/config
+set -gx HOME_BIN $HOME/bin
+set -gx DOTFILES_BIN $DOTFILES_DIR/bin
+set -gx ANDROID_HOME "$HOME/Library/Android/sdk"
+set -gx NDK_HOME "$ANDROID_HOME/ndk/30.0.14904198"
+if test -d "$HOME/flutter"
+    set -gx FLUTTER_PATH $HOME/flutter/bin
+else
+    set -gx FLUTTER_PATH /Users/Shared/flutter/bin
+end
+set -gx BREWFILE_PATH "$HOME/Programming/dotfiles/Brewfile"
+
+set -U fish_greeting
+fish_add_path -g "$HOME/.rd/bin" \
+    "/opt/homebrew/bin" \
+    "$HOME_BIN" \
+    "$DOTFILES_BIN" \
+    "$PYENV_ROOT/bin" \
+    "$GOBIN" \
+    "$RUST_HOME" \
+    "$FLUTTER_PATH" \
+    "$HOME/.local/bin" \
+    "$HOME_BIN/maelstrom" \
+    "/opt/homebrew/opt/llvm/bin" \
+    "$HOME/flutter/flutter/bin" \
+    "$HOME/.gem/bin" \
+    "/usr/local/opt/fzf/bin" \
+    "/Applications/WezTerm.app/Contents/MacOS" \
+    "/usr/local/go/bin" \
+    "/usr/local/bin" \
+    "/usr/bin" \
+    "/bin" \
+    "/usr/sbin" \
+    "/sbin" \
+    "/Applications/Obsidian.app/Contents/MacOS" \
+    "$ANDROID_HOME/emulator" \
+    "$ANDROID_HOME/platform-tools"
+
+# Every executable in the dotfiles bin folder can be run by its name without
+# the file extension, so bin/hue-on.sh runs as hue-on.
+for script in $DOTFILES_BIN/*
+    if not test -f $script; or not test -x $script
+        continue
+    end
+    function (path change-extension '' (path basename $script)) --inherit-variable script
+        $script $argv
+    end
+end
+
+# I can quickly jump to my useful directories
 set -gx FZF_DEFAULT_COMMAND "fd --hidden"
 set -gx FZF_CTRL_T_COMMAND "$FZF_DEFAULT_COMMAND"
-set -gx FZF_ALT_C_COMMAND "fd -t d . $HOME -d 2"
+set -gx FZF_ALT_C_COMMAND "begin; \
+fd -t d . $PROGRAMMING_DIR -d 1 -E wk; \
+fd -t d . $HOME/Work -d 1 2>/dev/null; \
+fd -t d . $WORKTREES_DIR -d 1 2>/dev/null; \
+echo $HOME/Downloads\n$HOME/Documents\n$HOME/Movies\n$HOME/Work\n$HOME/Programming\n$vault/; end"
 
-# scripts/guest-env.sh sets DOTFILES_GUEST on a computer without my full setup.
-if set -q DOTFILES_GUEST
-    fish_add_path --path --move $DOTFILES_GUEST/bin
-else
-    source "$__fish_config_dir/personal.fish"
-end
-
-if type -q nvim; or not set -q DOTFILES_GUEST
-    set -gx VIMCONFIG $HOME/.config/nvim/
-    set -gx VISUAL nvim
-    set -gx EDITOR nvim
-    source "$__fish_config_dir/aliases.fish"
-end
+source "$__fish_config_dir/aliases.fish"
 
 if status is-interactive
     bind -M insert \cf accept-autosuggestion
+end
+
+if test -x /opt/homebrew/bin/brew
+    eval "$(/opt/homebrew/bin/brew shellenv fish)"
 end

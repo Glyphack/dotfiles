@@ -1,133 +1,71 @@
 #!/usr/bin/env bash
 #
-# Sets up my shell, editor and Mac shortcuts on a computer without my full
-# setup. Run it again to update:
+# Sets up my shell, Neovim and Mac shortcuts on another computer, Mac or Linux:
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/Glyphack/dotfiles/master/scripts/guest.sh)"
 #
-# Everything is in ~/.glyphack, which needs no admin rights. On a Mac, links to
-# my configs in there replace those of WezTerm and Hammerspoon, and Karabiner
-# gets a profile of its own.
-#
-# Start the shell:  ~/.glyphack/bin/fish
-# Undo everything:  ~/.glyphack/bin/guest remove
-#
-# DOTFILES_SRC takes the configs from a local folder, to test changes.
+# Unlike setup.sh it needs no admin rights, installs no Mac apps and leaves the
+# git config and the login shell alone. My other configs replace what is there.
+# Run it again to update.
 
 set -euo pipefail
 
-ROOT="$HOME/.glyphack"
-CONFIG="$ROOT/config"
-CONFIGS=(fish nvim mise mise.toml wezterm hammerspoon karabiner scripts)
-MISE=v2026.12.14
-FISH=aqua:fish-shell/fish-shell@4.10.0
-NVIM=aqua:neovim/neovim@0.13.0
+DOTFILES="$HOME/Programming/dotfiles"
+MISE="$HOME/.local/bin/mise"
 
-fetch_configs() {
-    local new="$ROOT/config.new" host="${XDG_CONFIG_HOME:-$HOME/.config}" name
-    rm -rf "$new"
-    mkdir -p "$new"
-    if [[ -n "${DOTFILES_SRC:-}" ]]; then
-        (cd "$DOTFILES_SRC" && cp -R "${CONFIGS[@]}" "$new")
-    else
-        curl -fsSL https://codeload.github.com/Glyphack/dotfiles/tar.gz/refs/heads/master |
-            tar -xzf - -C "$new" --strip-components=1 "${CONFIGS[@]/#/dotfiles-master/}"
+fetch_dotfiles() {
+    if [[ ! -d "$DOTFILES" ]]; then
+        git clone --quiet --depth 1 https://github.com/Glyphack/dotfiles.git "$DOTFILES"
+        return
     fi
-    # Neovim runs with this config folder, and git and gh in it need their own.
-    for name in git gh; do
-        ln -s "$host/$name" "$new/$name"
-    done
-    rm -rf "$CONFIG"
-    mv "$new" "$CONFIG"
+    git -C "$DOTFILES" pull --quiet --ff-only ||
+        echo "Kept $DOTFILES as it is, because it has changes that do not fit the update."
 }
 
-# Puts a program that mise installed in bin, started with my folders.
-wrap() {
-    local name="$1" tool="$2" path
-    path="$(mise where "$tool")"
-    path="$(find "$path/" -name "$name" -type f -perm -100 | head -n 1)"
-    printf '#!/bin/sh\n. "%s"\nexec "%s" "$@"\n' "$CONFIG/scripts/guest-env.sh" "$path" >"$ROOT/bin/$name"
-    chmod +x "$ROOT/bin/$name"
+install_mise() {
+    if [[ ! -x "$MISE" ]]; then
+        curl -fsSL https://mise.run | MISE_QUIET=1 MISE_INSTALL_PATH="$MISE" sh
+    fi
+}
+
+link() {
+    "$MISE" trust --quiet "$DOTFILES"
+    "$MISE" -C "$DOTFILES" dot apply --force --yes
 }
 
 install_tools() {
-    # A mise config in the folder this starts from must not count.
-    cd "$ROOT"
-    if [[ ! -x "$ROOT/bin/mise" ]]; then
-        curl -fsSL https://mise.run |
-            MISE_VERSION="$MISE" MISE_QUIET=1 MISE_INSTALL_PATH="$ROOT/bin/mise" MISE_INSTALL_HELP=0 sh
+    # My Macs have these from the Brewfile, so they are only listed here.
+    local tools="$DOTFILES/mise/config.local.toml"
+    if [[ ! -f "$tools" ]]; then
+        printf '[tools]\n"aqua:fish-shell/fish-shell" = "latest"\n"aqua:neovim/neovim" = "latest"\n' >"$tools"
     fi
     echo "Installing the tools"
-    mise install --quiet --yes "$FISH" "$NVIM"
-    mise install --quiet --yes || echo "Some tools failed to install, continuing the setup."
-    mise reshim
-    wrap fish "$FISH"
-    wrap nvim "$NVIM"
-    ln -sfn "$CONFIG/scripts/guest.sh" "$ROOT/bin/guest"
+    "$MISE" -C "$HOME" install --quiet --yes || echo "Some tools failed to install, continuing the setup."
+    echo "Installing the Neovim plugins"
+    "$MISE" -C "$HOME" exec -- nvim --headless +qa >/dev/null 2>&1 || echo "Some plugins failed to install, start nvim to see why."
 }
 
-# Links or unlinks my configs for the Mac apps, from the list in mise.toml.
-mac_links() {
-    local target targets=("$HOME/.config/wezterm")
+# Lets the Mac apps read the new configs.
+restart_apps() {
+    launchctl kickstart -k "gui/$(id -u)/org.pqrs.service.agent.Karabiner-Console-User-Server-v3" 2>/dev/null ||
+        echo "Karabiner-Elements is not running, its shortcuts work once you install and open it."
     if [[ -d /Applications/Hammerspoon.app ]]; then
-        targets+=("$HOME/.hammerspoon")
+        pkill -x Hammerspoon || true
+        sleep 1
+        open -a Hammerspoon
+    else
+        echo "Hammerspoon is not installed, its shortcuts work once you install and open it."
     fi
-    (
-        # shellcheck source=guest-env.sh
-        source "$CONFIG/scripts/guest-env.sh"
-        export MISE_TRUSTED_CONFIG_PATHS="$CONFIG"
-        # One at a time, because mise does none of them when it refuses one.
-        for target in "${targets[@]}"; do
-            mise -C "$CONFIG" dot "$@" --yes "$target" || echo "Kept $target as it is."
-        done
-    )
-    if [[ -d /Applications/Hammerspoon.app ]]; then
-        restart_hammerspoon
-    fi
-}
-
-restart_hammerspoon() {
-    pkill -x Hammerspoon || true
-    sleep 1
-    open -a Hammerspoon
-}
-
-karabiner() {
-    "$ROOT/bin/nvim" -l "$CONFIG/karabiner/guest.lua" "$1"
-}
-
-remove() {
-    if [[ "$(uname -s)" == Darwin ]]; then
-        karabiner remove
-        mac_links unapply
-    fi
-    # Go makes its downloads read only.
-    chmod -R u+w "$ROOT"
-    rm -rf "$ROOT"
-    echo "Removed $ROOT"
 }
 
 main() {
-    if [[ "${1:-}" == remove ]]; then
-        remove
-        exit
-    fi
-    mkdir -p "$ROOT/bin"
-    fetch_configs
-    (
-        # shellcheck source=guest-env.sh
-        source "$CONFIG/scripts/guest-env.sh"
-        install_tools
-        echo "Installing the Neovim plugins"
-        nvim --headless +qa >"$ROOT/nvim-install.log" 2>&1 || echo "This failed, see $ROOT/nvim-install.log"
-    )
+    fetch_dotfiles
+    install_mise
+    link
+    install_tools
     if [[ "$(uname -s)" == Darwin ]]; then
-        mac_links apply --force
-        karabiner add
+        restart_apps
     fi
-    echo "Done. Start the shell with ~/.glyphack/bin/fish, undo with ~/.glyphack/bin/guest remove"
-    if [[ -t 1 ]] && (exec </dev/tty) 2>/dev/null; then
-        exec "$ROOT/bin/fish" </dev/tty
-    fi
+    echo "Done. WezTerm opens fish. In another terminal, start it with: ~/.local/share/mise/shims/fish"
 }
 
 main "$@"

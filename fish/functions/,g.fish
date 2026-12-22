@@ -1,3 +1,5 @@
+set -g __g_branch_prefix shaygan-
+
 function __g_ts;     date '+%Y-%m-%d_%H-%M-%S'; end
 function __g_base;   git rev-parse --abbrev-ref origin/HEAD 2>/dev/null | cut -d/ -f2-; end
 function __g_cur;    git rev-parse --abbrev-ref HEAD 2>/dev/null; end
@@ -80,13 +82,13 @@ function __g_inprocess_abort --description 'abort if a git op (rebase/merge/cher
     end
 end
 
-function __g_prefix --description 'ensure a branch name carries my prefix'
+function __g_prefix --description 'ensure a branch name carries the shaygan- prefix'
     string match -q "$__g_branch_prefix*" -- $argv[1]; and echo $argv[1]; or echo "$__g_branch_prefix$argv[1]"
 end
 
 function __g_branch_mine --description 'branch carries the prefix or has my commits ahead of base'
     set -l branch $argv[1]
-    test -n "$__g_branch_prefix"; and string match -q "$__g_branch_prefix*" -- $branch; and return 0
+    string match -q "$__g_branch_prefix*" -- $branch; and return 0
     set -l email (git config user.email)
     test -n "$email"; or return 1
     set -l base (__g_base)

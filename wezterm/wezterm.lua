@@ -38,12 +38,13 @@ else
 	config.color_scheme = "Solarized Light (Gogh)"
 end
 
--- scripts/guest.sh puts fish here on a computer without my full setup.
+-- scripts/guest.sh installs fish with mise and leaves the login shell alone.
 local shell = os.getenv("SHELL")
-local guest_fish = wezterm.home_dir .. "/.glyphack/bin/fish"
-if #wezterm.glob(guest_fish) > 0 then
-	shell = guest_fish
-	config.default_prog = { guest_fish, "-l" }
+local mise_fish = wezterm.home_dir .. "/.local/share/mise/shims/fish"
+if #wezterm.glob(mise_fish) > 0 then
+	shell = mise_fish
+	config.default_prog = { shell, "-l" }
+	config.set_environment_variables = { SHELL = shell }
 end
 
 local run_child_process = function(cmd)

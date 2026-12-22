@@ -23,10 +23,12 @@ run_local_setup() {
     "$LOCAL_SETUP"
 }
 
-# Links the configs listed in mise.toml, replacing what is there.
+# Links the configs listed in mise.toml and mise.personal.toml, replacing what
+# is there.
 link() {
     run_local_setup
-    MISE_TRUSTED_CONFIG_PATHS="$DOTFILES" mise dot apply --force --yes
+    mise trust --quiet "$DOTFILES"
+    MISE_ENV=personal mise dot apply --force --yes
 }
 
 # Installs the tools listed in the mise config and puts them on PATH.

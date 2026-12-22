@@ -1,7 +1,7 @@
 min_version = "2026.11.9"
 
-# Where my configs go. scripts/setup.sh links all of them, scripts/guest.sh the
-# ones for WezTerm and Hammerspoon. See them with: mise dot status
+# Where my configs go, on every computer. mise.personal.toml has the ones that
+# only my own Macs get. See them with: mise dot status
 [dotfiles]
 "~/.config/fish" = { source = "fish" }
 "~/.config/wezterm" = { source = "wezterm" }
@@ -10,15 +10,9 @@ min_version = "2026.11.9"
 "~/.config/karabiner" = { source = "karabiner/config" }
 "~/.config/fd/ignore" = { source = "fd/ignore" }
 "~/.hammerspoon" = { source = "hammerspoon" }
-"~/.gitconfig" = { source = "gitconf/.gitconfig" }
-"~/.gitignore_global" = { source = "gitconf/.gitignore_global" }
-"~/.gitmessage" = { source = "gitconf/.gitmessage" }
 "~/.ripgreprc" = { source = "ripgrep/.ripgreprc" }
-"~/.zprofile" = { source = "zsh/.zprofile" }
-# Linked file by file, because the apps keep files of their own in there
+# Linked file by file, because Neovim keeps its lazy-lock.json in there
 "~/.config/nvim" = { source = "nvim", mode = "symlink-each" }
-"~/.qutebrowser" = { source = "qutebrowser", mode = "symlink-each" }
-"~/Library/Application Support/harper-ls" = { source = "harper-ls", mode = "symlink-each" }
 
 [tasks.sync-kobo]
 description = "Copy the KOReader plugins to the Kobo plugged in over USB"
