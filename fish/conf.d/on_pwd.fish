@@ -4,7 +4,7 @@ function on_pwd --on-variable PWD --description "Auto-activate virtualenvs and p
     # Set WezTerm tab title to current directory name
     printf "\e]1;%s\a" (basename $PWD)
 
-    if test -d "$PWD/.venv"
+    if test -f "$PWD/.venv/bin/activate.fish"
         if test "$VIRTUAL_ENV" != "$PWD/.venv"
             source "$PWD/.venv/bin/activate.fish"
         end

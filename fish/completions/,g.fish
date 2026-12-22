@@ -19,7 +19,7 @@ complete -c ,g -n "not __fish_seen_subcommand_from $subcmds" -a pr         -d "P
 complete -c ,g -n "not __fish_seen_subcommand_from $subcmds" -a status     -d "One-screen branch + worktree + base status"
 complete -c ,g -n "not __fish_seen_subcommand_from $subcmds" -a stash      -d "Manual stash with ,g name"
 complete -c ,g -n "not __fish_seen_subcommand_from $subcmds" -a unstash    -d "Pop a ,g stash (falls back to any)"
-complete -c ,g -n "not __fish_seen_subcommand_from $subcmds" -a clean      -d "Delete merged shaygan- branches (--all to prune all)"
+complete -c ,g -n "not __fish_seen_subcommand_from $subcmds" -a clean      -d "Delete my merged branches (--all to prune all)"
 complete -c ,g -n "not __fish_seen_subcommand_from $subcmds" -a coauthored -d "Co-authored-by trailer for a GitHub user"
 
 # Flags

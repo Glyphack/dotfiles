@@ -36,7 +36,6 @@ vim.o.tabstop = 2
 
 -- Save undo history
 vim.o.undofile = true
-vim.o.undodir = "~/.vim/undodir"
 vim.o.updatecount = 500
 vim.o.swapfile = false
 
@@ -392,7 +391,13 @@ if not vim.uv.fs_stat(lazypath) then
 	vim.fn.system({ "git", "clone", "--filter=blob:none", "--branch=stable", lazyrepo, lazypath })
 end
 vim.opt.rtp:prepend(lazypath)
-require("lazy").setup({
+-- Without network on the first start there is no lazy.nvim, so only the settings
+-- and keymaps outside the plugin list apply.
+local has_lazy, lazy = pcall(require, "lazy")
+local setup_plugins = has_lazy and lazy.setup or function()
+	vim.notify("Starting without plugins: could not download lazy.nvim", vim.log.levels.WARN)
+end
+setup_plugins({
 	-- LANGUAGE SUPPORT: lsp, formatting, completion, treesitter
 	{
 		-- Every server config lives in after/lsp/<name>.lua. Names without a file
@@ -617,6 +622,11 @@ require("lazy").setup({
 		build = ":TSUpdate",
 		branch = "main",
 		config = function()
+			-- Parsers are compiled on this machine. Without these tools every start
+			-- would download all of them again and then fail.
+			if vim.fn.executable("tree-sitter") == 0 or vim.fn.executable("cc") == 0 then
+				return
+			end
 			require("nvim-treesitter")
 				.install({
 					"c",
@@ -814,7 +824,7 @@ require("lazy").setup({
 			end
 			local function open_if_binary(path)
 				local stat = vim.uv.fs_stat(path)
-				if not stat or stat.type ~= "file" or stat.size == 0 then
+				if not stat or stat.type ~= "file" or stat.size == 0 or vim.fn.executable("file") == 0 then
 					return false
 				end
 				local out = vim.system({ "file", "--brief", "--mime-encoding", path }, { text = true }):wait()
@@ -1330,6 +1340,7 @@ require("lazy").setup({
 	{
 		"obsidian-nvim/obsidian.nvim",
 		version = "*",
+		cond = vim.fn.isdirectory(vim.fn.expand("$vault")) == 1,
 		ft = "markdown",
 		cmd = "Obsidian",
 		config = function()
@@ -1498,11 +1509,11 @@ vim.api.nvim_create_autocmd("ColorScheme", {
 	end,
 })
 
-vim.cmd.colorscheme("flexoki")
+pcall(vim.cmd.colorscheme, "flexoki")
 
 vim.api.nvim_create_autocmd("OptionSet", {
 	pattern = "background",
 	callback = function()
-		vim.cmd.colorscheme("flexoki")
+		pcall(vim.cmd.colorscheme, "flexoki")
 	end,
 })

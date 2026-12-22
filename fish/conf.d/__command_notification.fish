@@ -1,5 +1,5 @@
 function __command_notification --on-event fish_postexec
-    if not test $CMD_DURATION
+    if not test $CMD_DURATION; or not type -q afplay
         return
     end
     set duration (echo "$CMD_DURATION 1000" | awk '{printf "%.3fs", $1 / $2}')
