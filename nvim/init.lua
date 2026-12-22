@@ -391,13 +391,7 @@ if not vim.uv.fs_stat(lazypath) then
 	vim.fn.system({ "git", "clone", "--filter=blob:none", "--branch=stable", lazyrepo, lazypath })
 end
 vim.opt.rtp:prepend(lazypath)
--- Without network on the first start there is no lazy.nvim, so only the settings
--- and keymaps outside the plugin list apply.
-local has_lazy, lazy = pcall(require, "lazy")
-local setup_plugins = has_lazy and lazy.setup or function()
-	vim.notify("Starting without plugins: could not download lazy.nvim", vim.log.levels.WARN)
-end
-setup_plugins({
+require("lazy").setup({
 	-- LANGUAGE SUPPORT: lsp, formatting, completion, treesitter
 	{
 		-- Every server config lives in after/lsp/<name>.lua. Names without a file
@@ -1509,11 +1503,11 @@ vim.api.nvim_create_autocmd("ColorScheme", {
 	end,
 })
 
-pcall(vim.cmd.colorscheme, "flexoki")
+vim.cmd.colorscheme("flexoki")
 
 vim.api.nvim_create_autocmd("OptionSet", {
 	pattern = "background",
 	callback = function()
-		pcall(vim.cmd.colorscheme, "flexoki")
+		vim.cmd.colorscheme("flexoki")
 	end,
 })
