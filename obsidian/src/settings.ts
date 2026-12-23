@@ -8,6 +8,8 @@ export interface DotsSettings {
 	ntfyTopic: string;
 	typewriterMode: boolean;
 	typefullySecret: string | null;
+	readingServer: string;
+	readingSecret: string | null;
 }
 
 export const DEFAULT_SETTINGS: DotsSettings = {
@@ -17,6 +19,8 @@ export const DEFAULT_SETTINGS: DotsSettings = {
 	ntfyTopic: '',
 	typewriterMode: false,
 	typefullySecret: null,
+	readingServer: '',
+	readingSecret: null,
 };
 
 export class DotsSettingTab extends PluginSettingTab {
@@ -111,6 +115,33 @@ export class DotsSettingTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.typefullySecret ?? '')
 					.onChange(async (value) => {
 						this.plugin.settings.typefullySecret = value;
+						await this.plugin.saveSettings();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName('Reading server')
+			.setDesc(
+				'Address of your server between the reading inbox and the Kobo. Leave empty to sync nothing.',
+			)
+			.addText((text) =>
+				text
+					.setPlaceholder('https://reading.example.com')
+					.setValue(this.plugin.settings.readingServer)
+					.onChange(async (value) => {
+						this.plugin.settings.readingServer = value;
+						await this.plugin.saveSettings();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName('Reading server token')
+			.setDesc('Secret that holds the token of that server. Set it on each device.')
+			.addComponent((el) =>
+				new SecretComponent(this.app, el)
+					.setValue(this.plugin.settings.readingSecret ?? '')
+					.onChange(async (value) => {
+						this.plugin.settings.readingSecret = value;
 						await this.plugin.saveSettings();
 					}),
 			);

@@ -3,24 +3,39 @@
  * with the address of the page as `source`. The folder is the status and the
  * source is the ID. Reading and highlighting never change an article.
  */
-import { App, Menu, Notice, Platform, Plugin, TFile, debounce } from 'obsidian';
+import {
+	App,
+	Component,
+	MarkdownRenderer,
+	Menu,
+	Notice,
+	Platform,
+	Plugin,
+	TAbstractFile,
+	TFile,
+	debounce,
+	getFrontMatterInfo,
+} from 'obsidian';
 import { editFile, ensureFolder, freePath } from '../vault';
 import { fetchPage } from './fetch';
 import {
 	Highlight,
 	HighlightsFile,
 	addHighlight,
+	findExactEntry,
 	newHighlightsFile,
 	parseHighlights,
 	removeHighlight,
 	setArticleNote,
 } from './highlights';
+import { cleanHtml, withPlainCode } from './html';
 import {
 	BY_HAND,
 	FOR_MAC,
 	addLink,
 	addWord,
 	cleanUrl,
+	isYouTube,
 	markLink,
 	openLinks,
 	parseUrl,
@@ -28,17 +43,22 @@ import {
 	urlsIn,
 } from './links';
 import readingBase from './reading.base';
+import type { Account } from './server';
+import { ReadingSync } from './sync';
 import { ReadingView } from './view';
 
 const ROOT = 'Reading';
 const FOLDERS = ['Later', 'Inbox', 'Archive'] as const;
 const HIGHLIGHTS = `${ROOT}/Highlights`;
+const BOOKS = 'Clippings';
 const WORDS = `${ROOT}/Words.md`;
 const LINKS = `${ROOT}/Links.md`;
 const PROGRESS = `${ROOT}/progress.json`;
 const BASE = `${ROOT}/Reading.base`;
 /** You may still be typing in Links.md. */
 const FETCH_DELAY_MS = 5000;
+const INDEX_TRIES = 120;
+const INDEX_RETRY_MS = 500;
 
 export type Folder = (typeof FOLDERS)[number];
 
@@ -47,6 +67,20 @@ export interface Position {
 	progress: number;
 	/** ISO time. */
 	at: string;
+}
+
+/** A book on the Kobo. Its file name is its ID. */
+export interface Book {
+	file: string;
+	title: string;
+	author: string;
+}
+
+/** Where the highlights of something go when they have no file yet. */
+interface NewFile {
+	folder: string;
+	name: string;
+	properties: Record<string, string>;
 }
 
 export interface InboxArticle {
@@ -64,15 +98,20 @@ export interface InboxArticle {
 export class Reading {
 	readonly app: App;
 	private readonly view: ReadingView;
+	private readonly sync: ReadingSync;
 	private queue: Promise<unknown> = Promise.resolve();
 	private isFetching = false;
 	/** Highlights files that the app may not have indexed yet. */
 	private readonly newFiles = new Map<string, TFile>();
 	private readonly fetchSoon = debounce(() => void this.fetchLinks(), FETCH_DELAY_MS, true);
 
-	constructor(private readonly plugin: Plugin) {
+	constructor(
+		private readonly plugin: Plugin,
+		account: () => Account | null,
+	) {
 		this.app = plugin.app;
 		this.view = new ReadingView(this);
+		this.sync = new ReadingSync(this, account, ROOT);
 	}
 
 	start(): void {
@@ -150,6 +189,7 @@ export class Reading {
 				if (this.urlOf(file) !== null || this.highlightsUrlOf(file) !== null) {
 					this.view.update();
 				}
+				this.onChange(file.path);
 			}),
 		);
 		this.plugin.registerEvent(
@@ -158,19 +198,53 @@ export class Reading {
 					this.try('move the article', this.onMoved(file, oldPath));
 				}
 				this.view.update();
+				this.onChange(file.path, oldPath);
 			}),
 		);
-		this.plugin.registerEvent(vault.on('delete', () => this.view.update()));
 		this.plugin.registerEvent(
-			vault.on('modify', (file) => {
-				if (file.path === LINKS) {
-					this.fetchSoon();
-				}
+			vault.on('delete', (file) => {
+				this.view.update();
+				this.onChange(file.path);
 			}),
 		);
+		const onLinks = (file: TAbstractFile) => {
+			if (file.path === LINKS) {
+				this.fetchSoon();
+			}
+		};
+		this.plugin.registerEvent(vault.on('modify', onLinks));
+		this.plugin.registerEvent(vault.on('create', onLinks));
 		this.plugin.registerDomEvent(window, 'online', () => this.fetchSoon());
 		this.view.start(this.plugin);
 		void this.fetchLinks();
+		this.sync.start(this.plugin);
+	}
+
+	/** The Kobo has the Inbox and its highlights, so a change there goes to it. */
+	private onChange(...paths: string[]): void {
+		const folders = [`${ROOT}/Inbox/`, `${HIGHLIGHTS}/`];
+		if (paths.some((path) => folders.some((folder) => path.startsWith(folder)))) {
+			this.sync.soon();
+		}
+	}
+
+	/**
+	 * Obsidian reads the properties of the notes a while after it opens. Before
+	 * that no note is an article, and the Inbox looks empty.
+	 */
+	async whenIndexed(): Promise<void> {
+		const { metadataCache, vault } = this.app;
+		const isIndexed = () =>
+			vault
+				.getMarkdownFiles()
+				.filter(({ path }) => path.startsWith(`${ROOT}/`) || path.startsWith(`${BOOKS}/`))
+				.every((file) => metadataCache.getFileCache(file) !== null);
+		for (let i = 0; !isIndexed(); i++) {
+			if (i === INDEX_TRIES) {
+				throw new Error('Obsidian has not read all notes yet.');
+			}
+			await sleep(INDEX_RETRY_MS);
+		}
 	}
 
 	/** One change at a time, so two never look at the same old state. */
@@ -282,14 +356,21 @@ export class Reading {
 	}
 
 	highlightsFile(url: string): TFile | null {
-		const known = this.newFiles.get(url);
+		return this.fileOf(url, (file) => this.highlightsUrlOf(file));
+	}
+
+	private bookFile(book: string): TFile | null {
+		return this.fileOf(book, (file) =>
+			file.path.startsWith(`${BOOKS}/`) ? this.property(file, 'file') : null,
+		);
+	}
+
+	private fileOf(id: string, idOf: (file: TFile) => unknown): TFile | null {
+		const known = this.newFiles.get(id);
 		if (known && this.app.vault.getFileByPath(known.path) === known) {
 			return known;
 		}
-		return (
-			this.app.vault.getMarkdownFiles().find((file) => this.highlightsUrlOf(file) === url) ??
-			null
-		);
+		return this.app.vault.getMarkdownFiles().find((file) => idOf(file) === id) ?? null;
 	}
 
 	async highlightsOf(url: string): Promise<HighlightsFile> {
@@ -298,49 +379,94 @@ export class Reading {
 	}
 
 	private changeHighlights(url: string, change: (text: string) => string): Promise<void> {
-		return this.inOrder(async () => {
-			const file = this.highlightsFile(url);
-			if (file) {
-				return editFile(this.app, file.path, change);
-			}
-			const article = this.article(url);
-			const properties = [`highlights_of: ${JSON.stringify(url)}`];
-			if (article) {
-				const link = this.app.metadataCache.fileToLinktext(article, HIGHLIGHTS);
-				properties.push(`article: ${JSON.stringify(`[[${link}]]`)}`);
-			}
-			const empty = newHighlightsFile(properties.join('\n'));
-			const text = change(empty);
-			if (text !== empty) {
+		return this.inOrder(() =>
+			this.changeFile(url, this.highlightsFile(url), change, () => {
+				const article = this.article(url);
 				const name = article?.basename ?? parseUrl(url)?.host ?? 'Article';
-				const path = await freePath(this.app, HIGHLIGHTS, `${name}-highlights`);
-				this.newFiles.set(url, await this.app.vault.create(path, text));
-			}
-		});
+				const link = article && this.app.metadataCache.fileToLinktext(article, HIGHLIGHTS);
+				return {
+					folder: HIGHLIGHTS,
+					name: `${name}-highlights`,
+					properties: { highlights_of: url, ...(link && { article: `[[${link}]]` }) },
+				};
+			}),
+		);
+	}
+
+	private async changeFile(
+		id: string,
+		file: TFile | null,
+		change: (text: string) => string,
+		describe: () => NewFile | Promise<NewFile>,
+	): Promise<void> {
+		if (file) {
+			return editFile(this.app, file.path, change);
+		}
+		const { folder, name, properties } = await describe();
+		const empty = newHighlightsFile(
+			Object.entries(properties)
+				.map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
+				.join('\n'),
+		);
+		const text = change(empty);
+		if (text !== empty) {
+			await ensureFolder(this.app, folder);
+			const path = await freePath(this.app, folder, name);
+			this.newFiles.set(id, await this.app.vault.create(path, text));
+		}
 	}
 
 	// For the buttons and for the sync, by the address of the article. All of
-	// these can run twice without doing anything twice. `was` is the note that
-	// the sender last knew.
+	// these can run twice without doing anything twice. `known` are the notes the
+	// sender knew: another note in the file stays.
 
-	highlight(url: string, highlight: Highlight, was?: string): Promise<void> {
-		return this.changeHighlights(cleanUrl(url), (text) => addHighlight(text, highlight, was));
+	highlight(url: string, highlight: Highlight, known?: string[]): Promise<void> {
+		return this.changeHighlights(cleanUrl(url), (text) => addHighlight(text, highlight, known));
 	}
 
-	unhighlight(url: string, highlight: Omit<Highlight, 'note'>, was?: string): Promise<void> {
-		return this.changeHighlights(cleanUrl(url), (text) => removeHighlight(text, highlight, was));
+	unhighlight(url: string, highlight: Omit<Highlight, 'note'>, known?: string[]): Promise<void> {
+		return this.changeHighlights(cleanUrl(url), (text) => removeHighlight(text, highlight, known));
 	}
 
-	setNote(url: string, note: string, was?: string): Promise<void> {
-		return this.changeHighlights(cleanUrl(url), (text) => setArticleNote(text, note, was));
+	setNote(url: string, note: string, known?: string[]): Promise<void> {
+		return this.changeHighlights(cleanUrl(url), (text) => setArticleNote(text, note, known));
 	}
 
-	/** The most recent position wins. */
-	setProgress(url: string, progress: number, at: string): Promise<void> {
-		return this.changePositions((positions) => {
+	highlightBook(book: Book, highlight: Highlight, known?: string[]): Promise<void> {
+		return this.inOrder(() =>
+			this.changeFile(
+				book.file,
+				this.bookFile(book.file),
+				// The Kobo is the only one that writes here, and always the same way.
+				(text) => addHighlight(text, highlight, known, findExactEntry),
+				async () => {
+					const { fileNameOf } = await import('./page');
+					const { title, author, file } = book;
+					return {
+						folder: BOOKS,
+						name: fileNameOf(title || file),
+						properties: { book: title, author, file },
+					};
+				},
+			),
+		);
+	}
+
+	/** The most recent position wins. An archived article has none. */
+	async setProgress(url: string, progress: number, at: string): Promise<void> {
+		// A clock that is ahead would win from every later position.
+		const time = Math.min(Date.parse(at), Date.now());
+		const article = this.article(cleanUrl(url));
+		if (Number.isNaN(time) || (article && this.folderOf(article) === 'Archive')) {
+			return;
+		}
+		await this.changePositions((positions) => {
 			const known = positions[cleanUrl(url)];
-			if (!known || known.at < at) {
-				positions[cleanUrl(url)] = { progress: Math.round(progress * 10000) / 10000, at };
+			if (!known || !(Date.parse(known.at) >= time)) {
+				positions[cleanUrl(url)] = {
+					progress: Math.round(progress * 10000) / 10000,
+					at: new Date(time).toISOString(),
+				};
 			}
 		});
 	}
@@ -358,22 +484,35 @@ export class Reading {
 	}
 
 	async saveLink(text: string): Promise<void> {
+		await this.addLink(text);
+		new Notice('Link saved.');
+	}
+
+	/** Puts the web address in a text on the list and starts to fetch it, unless it is saved. */
+	async addLink(text: string): Promise<void> {
 		const url = urlsIn(text)[0];
 		if (!url) {
 			throw new Error('There is no web address in it.');
 		}
+		if (await this.isSaved(cleanUrl(url))) {
+			return;
+		}
 		await this.inOrder(() => editFile(this.app, LINKS, (list) => addLink(list, url)));
-		new Notice('Link saved.');
 		void this.fetchLinks();
 	}
 
-	/** Everything the Kobo needs to know about the articles you are reading. */
+	/** Everything the Kobo needs to know about the articles you are reading, except videos. */
 	async inbox(): Promise<InboxArticle[]> {
 		const positions = await this.positions();
 		const articles: InboxArticle[] = [];
 		for (const file of this.app.vault.getMarkdownFiles()) {
 			const url = this.urlOf(file);
-			if (url === null || this.folderOf(file) !== 'Inbox') {
+			if (
+				url === null ||
+				isYouTube(url) ||
+				this.folderOf(file) !== 'Inbox' ||
+				this.article(url) !== file
+			) {
 				continue;
 			}
 			const { note, entries } = await this.highlightsOf(url);
@@ -389,6 +528,22 @@ export class Reading {
 			});
 		}
 		return articles;
+	}
+
+	/** The text of an article for the Kobo. Empty when there is none. */
+	async html(file: TFile): Promise<string> {
+		const note = await this.app.vault.cachedRead(file);
+		const text = withPlainCode(note.slice(getFrontMatterInfo(note).contentStart));
+		const el = createDiv();
+		const component = new Component();
+		component.load();
+		try {
+			// Without its path, so nothing of Dots or another plugin is put in it.
+			await MarkdownRenderer.render(this.app, text, el, '', component);
+			return cleanHtml(el);
+		} finally {
+			component.unload();
+		}
 	}
 
 	/** A property as plain text, with a list in one line and links as their name. */
@@ -411,8 +566,10 @@ export class Reading {
 		return (await adapter.exists(PROGRESS)) ? parsePositions(await adapter.read(PROGRESS)) : {};
 	}
 
-	private changePositions(change: (positions: Record<string, Position>) => void): Promise<void> {
-		return this.inOrder(() =>
+	private async changePositions(
+		change: (positions: Record<string, Position>) => void,
+	): Promise<void> {
+		await this.inOrder(() =>
 			editFile(this.app, PROGRESS, (text) => {
 				const positions = parsePositions(text);
 				const before = JSON.stringify(positions);
@@ -422,6 +579,7 @@ export class Reading {
 					: `${JSON.stringify(positions, null, '\t')}\n`;
 			}),
 		);
+		this.sync.positionChanged();
 	}
 
 	// Links
