@@ -73,7 +73,7 @@ A reading list for articles, in the vault. An article is a note with the address
 Everything is made the first time the plugin runs. `Reading/Reading.base` shows the three lists with their pictures. Delete it to get a new one.
 
 To save the page you are on, import the files in `clipper/` as templates in Web Clipper.
-To save only a link, use `Read later` in the menu of a link, share it with Obsidian on the phone, run `bin/add-bookmark.sh` from Raycast, or write it in `Reading/Links.md`.
+To save only a link, use `Read later` in the menu of a link, share it with Obsidian on the phone, or write it in `Reading/Links.md`.
 Dots downloads the article and then removes the link.
 A page that only works with JavaScript has to wait for the Mac.
 A link that does not work at all stays in the list with `clip by hand` behind it.
@@ -116,7 +116,7 @@ The icon after a passage opens its entry, and `Show in article` goes back.
 
 ### Kobo
 
-`Reading/Inbox` can be on a Kobo too, through a small server of your own. Set the address of the server and its token in Dots settings. The token is in Obsidian's secret storage, which does not sync, so set it on each device. Without both nothing is synced.
+`Reading/Inbox` can be on a Kobo too, see [read-later](../read-later/README.md). With the API: set the address of the server and its token in Dots settings. The token is in Obsidian's secret storage, which does not sync, so set it on each device. Without both nothing is synced.
 
 It syncs when you open Obsidian or come back to it, and with the command `Sync reading`. When you leave or quit Obsidian it sends the Inbox if that changed. Nothing is sent while you read. The server takes 1.9 MB: when the Inbox is larger, the largest articles stay out.
 Articles in the Inbox go to the Kobo with their highlights, notes and position. Videos and articles over 1.9 MB do not.
