@@ -66,8 +66,7 @@ A link that does not work at all stays in the list with `clip by hand` behind it
 
 Move an article with the commands `Read now`, `Move to Later` and `Archive`, or drag the file. Add the commands to the mobile toolbar for the phone.
 
-Tracking is removed from the `source`, and an article that is saved twice is kept once: the older note stays and the other one goes to the trash. If the older one was in the archive it comes back.
-This happens by itself. Run `Tidy reading` to do it for notes from before the plugin.
+Tracking is removed from the `source` by itself. When you clip a page twice you have two notes with the same highlights. Dots removes nothing by itself. The command `Tidy reading` shows which notes are double and which one stays, and moves the others to the trash after you confirm.
 
 An article opens in reading mode, where you stopped. Other notes keep the mode they had.
 
