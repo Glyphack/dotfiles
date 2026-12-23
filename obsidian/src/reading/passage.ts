@@ -9,7 +9,8 @@ export const MARK_CLASS = 'dots-highlight';
 export const ICON_CLASS = 'dots-highlight-icon';
 
 const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, td, th, pre, blockquote, dt, dd, figcaption, div';
-const NOT_TEXT = [
+/** What Obsidian adds to the text of a note. */
+export const NOT_TEXT = [
 	'.mod-header',
 	'.mod-footer',
 	'.frontmatter',
@@ -26,7 +27,7 @@ const NOT_TEXT = [
 // Soft hyphens and zero width characters: in the page, never in what you read.
 const INVISIBLE = /[\u00ad\u200b-\u200d\u2060\ufeff]/g;
 const SPACE = /\s/;
-const LETTER = /[\p{L}\p{N}]/u;
+export const LETTER = /[\p{L}\p{N}]/u;
 const WORD = /^[\p{L}\p{N}\p{M}'’-]+$/u;
 const SENTENCE_END = /[.!?…。！？]+["'”’)\]]*(?:\s+|$)/g;
 
