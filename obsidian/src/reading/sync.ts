@@ -9,6 +9,7 @@ import { editFile } from '../vault';
 import { withTimeout } from './fetch';
 import type { InboxArticle, Reading } from './index';
 import { parseUrl } from './links';
+import { safeMessage } from './safe';
 import { Account, Message, ReadingServer, joinMessages, notesIn } from './server';
 
 /** Between two times that you come back to Obsidian. */
@@ -136,7 +137,7 @@ export class ReadingSync {
 
 	private async applyAll(messages: Message[]): Promise<void> {
 		let problems = 0;
-		for (const joined of joinMessages(messages)) {
+		for (const joined of joinMessages(messages.map(safeMessage))) {
 			try {
 				await this.apply(joined);
 			} catch (error) {
@@ -175,9 +176,8 @@ export class ReadingSync {
 					: missing('value');
 			}
 			case 'move': {
-				const folder = { later: 'Later', archive: 'Archive' } as const;
 				const to = needed('to');
-				return reading.move(url(), folder[to as keyof typeof folder] ?? missing('to'));
+				return reading.move(url(), to === 'later' ? 'Later' : to === 'archive' ? 'Archive' : missing('to'));
 			}
 			case 'save_link':
 				return reading.addLink(needed('url'));

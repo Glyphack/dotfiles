@@ -3,9 +3,12 @@ import Defuddle from 'defuddle/full';
 import template from '../../clipper/read-later-clipper.json';
 import { todayStamp } from '../dates';
 import { cleanUrl, domainOf, parseUrl } from './links';
+import { pageText } from './safe';
 
 /** A page with less text than this did not give its article. */
 const MIN_WORDS = 50;
+/** The app stands still while a page is read. An article is much smaller than this. */
+const MAX_HTML = 2_000_000;
 
 export interface Page {
 	url: string;
@@ -41,6 +44,9 @@ const VALUES: Record<string, (page: Page) => string | string[]> = {
  * no scripts and loads nothing. It must never be put into the app itself.
  */
 export function readPage(html: string, address: string): Page | null {
+	if (html.length > MAX_HTML) {
+		return null;
+	}
 	const doc = new DOMParser().parseFromString(html, 'text/html');
 	const url = pageUrl(doc, address);
 	hideTweetNames(doc, address);
@@ -58,7 +64,7 @@ export function readPage(html: string, address: string): Page | null {
 		published: result.published,
 		site: result.site.trim(),
 		image: parseUrl(result.image) ? showTweetNames(result.image) : '',
-		content: showTweetNames(result.content).trim(),
+		content: pageText(showTweetNames(result.content)).trim(),
 	};
 }
 

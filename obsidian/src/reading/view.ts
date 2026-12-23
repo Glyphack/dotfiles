@@ -27,6 +27,7 @@ import {
 } from '@codemirror/view';
 import type { Reading } from './index';
 import { Entry, Highlight, findEntry, parseHighlights } from './highlights';
+import { keepWebLinks } from './html';
 import { MARK_CLASS, PageText, markOf, paint } from './passage';
 import { NoteModal, SelectionBar } from './selection';
 
@@ -238,6 +239,7 @@ export class ReadingView {
 	private onRender(el: HTMLElement, context: MarkdownPostProcessorContext): void {
 		const file = this.app.vault.getFileByPath(context.sourcePath);
 		if (file && this.reading.urlOf(file) !== null) {
+			keepWebLinks(el);
 			this.painted = new WeakMap();
 			this.paintSoon();
 			return;
