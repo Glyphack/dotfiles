@@ -5,6 +5,8 @@
  *     highlights_of: https://example.com/article
  *     ---
  *
+ *     ![[A drawing on the article.excalidraw]]
+ *
  *     A note about the whole article.
  *
  *     ***
@@ -28,6 +30,8 @@ const QUOTE_LINE = /^ {0,3}>/;
 const CONTEXT_LINE = /^Context:(.*)$/;
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})/;
 const FRONT_MATTER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/;
+/** Right under the properties. They are not part of the note about the article. */
+const DRAWINGS = /^(?:\s*!\[\[[^\]\r\n]*\.excalidraw(?:[|#][^\]\r\n]*)?\]\][ \t]*(?:\r?\n|$))+/;
 
 export interface Highlight {
 	/** The passage, with an empty line between paragraphs. */
@@ -74,8 +78,22 @@ export function newHighlightsFile(frontMatter: string): string {
 	return `---\n${frontMatter.trim()}\n---\n\n${RULE}\n`;
 }
 
+/** Shows a drawing, once. `link` is its name in a link. */
+export function addDrawing(file: string, link: string): string {
+	const start = bodyStartOf(file);
+	if (file.slice(0, start).includes(`![[${link}`)) {
+		return file;
+	}
+	return `${file.slice(0, start).trimEnd()}\n\n![[${link}]]\n\n${file.slice(start).replace(/^\s+/, '')}`;
+}
+
+function bodyStartOf(file: string): number {
+	const start = FRONT_MATTER.exec(file)?.[0].length ?? 0;
+	return start + (DRAWINGS.exec(file.slice(start))?.[0].length ?? 0);
+}
+
 export function parseHighlights(file: string): HighlightsFile {
-	const bodyStart = FRONT_MATTER.exec(file)?.[0].length ?? 0;
+	const bodyStart = bodyStartOf(file);
 	const lines = splitLines(file);
 	const first = lines.findIndex((line) => line.start >= bodyStart);
 	const entries: Entry[] = [];

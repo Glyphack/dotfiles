@@ -1128,7 +1128,10 @@ function Epub.koreader_zip()
             if not w:open(path, "epub") then
                 return nil, w.err or "cannot open"
             end
-            local mtime, mode, failed = os.time(), nil, nil
+            -- Always the same time, so an article that comes back is the same
+            -- file, and what other plugins keep about it by its checksum
+            -- still fits.
+            local mtime, mode, failed = 946684800, nil, nil
             return {
                 add = function(_, name, bytes, store)
                     local want = store and "store" or "deflate"

@@ -49,14 +49,14 @@ export async function pair(kobo, { type = (code) => [code], base } = {}) {
 	return { ...result, code: started.code, said: window.said };
 }
 
-/** KOReader with the computer side, not paired yet. */
-export async function startKobo() {
+/** KOReader with the computer side, not paired yet. `also`: folders of other plugins. */
+export async function startKobo(also) {
 	const kobo = await Kobo.start((folder) => {
 		work = folder;
 		fs.mkdirSync(path.join(folder, 'run/out'), { recursive: true });
 		fs.writeFileSync(path.join(folder, 'vault.txt'), VAULT);
 		fs.writeFileSync(path.join(folder, 'run/out/computer.txt'), '');
-	});
+	}, also);
 	/** Asks the stand-in of the bench, not the server. */
 	kobo.ask = async (method, where, body) => {
 		const answer = await fetch(kobo.address + where, { method, body: body && JSON.stringify(body) });

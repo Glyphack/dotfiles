@@ -15,12 +15,15 @@ export class Kobo {
 	/** Where the server is, for Obsidian. New each time KOReader starts. */
 	address = '';
 	deaths = 0;
+	/** Folders of other plugins next to this one. */
+	also = [];
 	/** How often each thing was done, and in how many ms. */
 	spent = {};
 
 	/** `setup` gets the folder of the run, before anything starts in it. */
-	static async start(setup) {
+	static async start(setup, also = []) {
 		const kobo = new Kobo();
+		kobo.also = also;
 		fs.rmSync(WORK, { recursive: true, force: true });
 		execFileSync(path.join(import.meta.dirname, 'kobo/prepare.sh'), [WORK]);
 		setup?.(WORK);
@@ -38,7 +41,7 @@ export class Kobo {
 		const hello = new Promise((resolve) => (this.onHello = resolve));
 		this.process = spawn(
 			path.join(bench, 'run.sh'),
-			['--quiet', '--home', path.join(WORK, 'run'), path.join(bench, 'scenarios/hand.lua')],
+			['--quiet', '--home', path.join(WORK, 'run'), ...this.also.flatMap((folder) => ['--also', folder]), path.join(bench, 'scenarios/hand.lua')],
 			{ env: { ...process.env, BENCH_WORKER_DIR: path.join(WORK, 'worker') }, stdio: ['ignore', 'pipe', 'pipe'] },
 		);
 		let said = '';

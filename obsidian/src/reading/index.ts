@@ -19,10 +19,12 @@ import {
 } from 'obsidian';
 import { editFile, ensureFolder, freePath } from '../vault';
 import { Double, TidyModal } from './tidy';
+import { drawingKey } from './drawings';
 import { fetchPage } from './fetch';
 import {
 	Highlight,
 	HighlightsFile,
+	addDrawing,
 	addHighlight,
 	findExactEntry,
 	newHighlightsFile,
@@ -53,6 +55,8 @@ const ROOT = 'Reading';
 const FOLDERS = ['Later', 'Inbox', 'Archive'] as const;
 const HIGHLIGHTS = `${ROOT}/Highlights`;
 const BOOKS = 'Clippings';
+/** The time of each drawing that Dots has shown, on this device. */
+const DRAWINGS_SEEN = 'dots-drawings-seen';
 const WORDS = `${ROOT}/Words.md`;
 const LINKS = `${ROOT}/Links.md`;
 const PROGRESS = `${ROOT}/progress.json`;
@@ -198,6 +202,9 @@ export class Reading {
 				if (this.urlOf(file) !== null) {
 					this.try('clean the source', this.inOrder(() => this.cleanSource(file)));
 				}
+				if (this.drawingOf(file) !== null) {
+					this.try('show the drawing', this.showDrawing(file));
+				}
 				if (this.urlOf(file) !== null || this.highlightsUrlOf(file) !== null) {
 					this.view.update();
 				}
@@ -225,6 +232,7 @@ export class Reading {
 		this.view.start(this.plugin);
 		void this.fetchLinks();
 		this.sync.start(this.plugin);
+		this.try('show the drawings', this.showDrawings());
 	}
 
 	/**
@@ -466,6 +474,52 @@ export class Reading {
 				},
 			),
 		);
+	}
+
+	// Drawings. kobo-draw writes one file for each book on the Kobo, with the
+	// title of the book in a link. An article is a book there.
+
+	/** What a drawing is about. Null when the file is not a drawing of a book. */
+	private drawingOf(file: TFile): string | null {
+		const book = this.property(file, 'kobodraw-id') ? this.property(file, 'book') : null;
+		return typeof book === 'string' ? drawingKey(book) : null;
+	}
+
+	/** The drawing on an article, to open it. */
+	drawing(article: TFile): TFile | null {
+		const key = drawingKey(this.text(article, 'title') || article.basename);
+		return this.app.vault.getMarkdownFiles().find((file) => this.drawingOf(file) === key) ?? null;
+	}
+
+	/** Those that changed while Obsidian was closed. */
+	private async showDrawings(): Promise<void> {
+		await this.whenIndexed();
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			await this.showDrawing(file);
+		}
+	}
+
+	/**
+	 * Puts a drawing at the top of the highlights of its article or book, once
+	 * for each change. One you take out of the highlights stays out until then.
+	 */
+	private async showDrawing(drawing: TFile): Promise<void> {
+		const key = this.drawingOf(drawing);
+		const seen = (this.app.loadLocalStorage(DRAWINGS_SEEN) ?? {}) as Record<string, number>;
+		if (!key || seen[drawing.path] === drawing.stat.mtime) {
+			return;
+		}
+		this.app.saveLocalStorage(DRAWINGS_SEEN, { ...seen, [drawing.path]: drawing.stat.mtime });
+		const show = (folder: string) => (text: string) =>
+			addDrawing(text, this.app.metadataCache.fileToLinktext(drawing, folder));
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			const url = this.urlOf(file);
+			if (url !== null && drawingKey(this.text(file, 'title') || file.basename) === key) {
+				await this.changeHighlights(url, show(HIGHLIGHTS));
+			} else if (file.path.startsWith(`${BOOKS}/`) && drawingKey(this.text(file, 'book')) === key) {
+				await this.inOrder(() => editFile(this.app, file.path, show(BOOKS)));
+			}
+		}
 	}
 
 	/** The most recent position wins. An archived article has none. */

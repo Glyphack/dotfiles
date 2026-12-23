@@ -78,6 +78,9 @@ export class ReadingView {
 	/** The highlight to go to when its article is on screen. */
 	private target: { file: TFile; passage: Passage } | null = null;
 
+	/** The buttons that open the drawing on an article. */
+	private readonly buttons = new Map<MarkdownView, HTMLElement>();
+
 	/** The highlights that are colored now, to leave alone what is right already. */
 	private painted = new WeakMap<MarkdownView, string>();
 
@@ -109,6 +112,7 @@ export class ReadingView {
 			{ capture: true, passive: true },
 		);
 		plugin.register(() => void this.savePositions());
+		plugin.register(() => this.buttons.forEach((button) => button.remove()));
 
 		plugin.registerMarkdownPostProcessor((el, context) => this.onRender(el, context));
 		plugin.registerEditorExtension(this.backLinks());
@@ -131,6 +135,7 @@ export class ReadingView {
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			leaves.add(leaf);
 			this.updateTab(leaf);
+			this.updateButton(leaf);
 		});
 		for (const leaf of this.tabs.keys()) {
 			if (!leaves.has(leaf)) {
@@ -169,6 +174,22 @@ export class ReadingView {
 			article: { url, progress: 0, isPlaced: false, scrolledAt: null },
 		});
 		void this.openAtPosition(leaf, view, file, url);
+	}
+
+	private updateButton(leaf: WorkspaceLeaf): void {
+		const tab = this.tabs.get(leaf);
+		const { view } = leaf;
+		if (!tab || !(view instanceof MarkdownView)) {
+			return;
+		}
+		const drawing = tab.article && this.reading.drawing(tab.file);
+		this.buttons.get(view)?.remove();
+		this.buttons.delete(view);
+		if (drawing) {
+			const open = (event: MouseEvent) =>
+				void this.app.workspace.getLeaf(Keymap.isModEvent(event) || 'tab').openFile(drawing);
+			this.buttons.set(view, view.addAction('pencil-line', 'Open drawing', open));
+		}
 	}
 
 	private async openAtPosition(

@@ -123,6 +123,10 @@ function Kodoc.is_open(ui, file)
     return false
 end
 
+-- What kobo-draw writes as the note of a highlight it made a drawing on. It
+-- says nothing to Obsidian, where the drawing itself is.
+local DRAWING_NOTE = "Drawing in Draw"
+
 -- The highlights of an annotations list, as read() returns them.
 local function highlight_list(annotations)
     local out = {}
@@ -133,7 +137,7 @@ local function highlight_list(annotations)
                 readlater_id = item.readlater_id,
                 context = item.readlater_context,
                 text = item.text,
-                note = item.note,
+                note = not (item.kobodraw_drawing and item.note == DRAWING_NOTE) and item.note or nil,
                 datetime = item.datetime,
                 datetime_updated = item.datetime_updated,
                 pos0 = item.pos0,

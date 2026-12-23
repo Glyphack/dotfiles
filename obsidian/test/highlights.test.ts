@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { drawingKey } from '../src/reading/drawings';
 import {
+	addDrawing,
 	addHighlight,
 	findExactEntry,
 	mergeNote,
@@ -222,5 +224,37 @@ describe('mergeNote', () => {
 	])('%s', (_, current, next, known, expected) => {
 		expect(mergeNote(current, next, known)).toBe(expected);
 		expect(mergeNote(expected, next, known)).toBe(expected);
+	});
+});
+
+describe('a drawing', () => {
+	it('is at the top, once, and not in the note about the article', () => {
+		const file = addDrawing(PLAN, 'Title.excalidraw');
+		expect(file).toBe(PLAN.replace('---\n\nA note', '---\n\n![[Title.excalidraw]]\n\nA note'));
+		expect(addDrawing(file, 'Title.excalidraw')).toBe(file);
+		expect(parseHighlights(file).note).toBe(parseHighlights(PLAN).note);
+		expect(parseHighlights(file).entries.map(({ text }) => text)).toEqual(
+			parseHighlights(PLAN).entries.map(({ text }) => text),
+		);
+	});
+
+	it('stays when the first highlight and a note come after it', () => {
+		const drawn = addDrawing(addDrawing(EMPTY, 'A.excalidraw'), 'B (book-1).excalidraw');
+		expect(parseHighlights(drawn)).toMatchObject({ note: '', entries: [] });
+		const file = setArticleNote(addHighlight(drawn, WORD), 'About it.');
+		expect(file).toContain('![[A.excalidraw]]\n\n![[B (book-1).excalidraw]]\n\nAbout it.\n\n***\n\n> set');
+		expect(parseHighlights(file)).toMatchObject({ note: 'About it.', entries: [{ text: 'set' }] });
+		expect(setArticleNote(file, '', ['About it.'])).toContain('![[A.excalidraw]]');
+	});
+
+	it('keeps the size you gave it', () => {
+		const file = addDrawing(EMPTY, 'A.excalidraw').replace(']]\n\n***', '|400]]\n\n***');
+		expect(file).toContain('![[A.excalidraw|400]]');
+		expect(addDrawing(file, 'A.excalidraw')).toBe(file);
+	});
+
+	it('is found by the title that kobo-draw writes', () => {
+		expect(drawingKey('[[What Why a set matters]]')).toBe(drawingKey('What? Why a "set" matters'));
+		expect(drawingKey('[[Dune Messiah]]')).toBe(drawingKey('Dune: Messiah'));
 	});
 });

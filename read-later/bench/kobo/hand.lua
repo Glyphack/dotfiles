@@ -252,6 +252,49 @@ function DO.find_on() Pair.TARGETS = { "127.0.0.1" } end
 -- What the menu says and offers for the side in use.
 function DO.settings_rows() return { rows = L.texts(Menu.settings(plugin())) } end
 
+-- kobo-draw next to this plugin (../drawing.mjs).
+function DO.draw_pair(a)
+    local draw = B.plugin("kobodraw")
+    draw.shared.settings:set("hub_host", "127.0.0.1")
+    draw.shared.settings:set("hub_port", a.port)
+    draw:start_pairing({ host = "127.0.0.1", port = a.port })
+    return { code = draw.shared.pair_run.dialog.text:match("%w%w%w%w[ -]%w%w%w%w[ -]%w%w%w%w[ -]%w%w%w%w") }
+end
+function DO.draw_paired()
+    local macs = B.plugin("kobodraw").shared.macs
+    for _ = 1, 50 do
+        if not macs:is_empty() then break end
+        B.sleep(0.1)
+    end
+    B.close_dialogs()
+    return { yes = not macs:is_empty() }
+end
+-- "Draw note" on a highlight, and a stroke. The highlight is made when there
+-- is none with this text yet.
+function DO.draw(a)
+    local ui = B.ui()
+    local index
+    for i, item in ipairs(ui.annotation.annotations) do
+        if item.drawer and item.text == a.text then index = i end
+    end
+    if not index then index = index_of(ui, L.owner_highlight(ui, a.text).pos0) end
+    ui.kobodraw:draw_note_for_selection(ui.highlight, index)
+    B.sleep(1)
+    local canvas = require("kobodraw.canvas_widget").current()
+    B.check(canvas, "the drawing is open")
+    local xs, ys, ps = {}, {}, {}
+    for i = 1, 40 do
+        xs[i], ys[i], ps[i] = 100 + i * 15, a.y + (i % 2) * 90, 0.5
+    end
+    canvas.note:apply(require("kobodraw.ink").change({}, {
+        require("kobodraw.excalidraw").freedraw(a.id, "#1e1e1e", 5, xs, ys, ps, 1, canvas.note:now_ms()) }))
+    canvas:after_change()
+    canvas:onClose()
+    B.sleep(1)
+    B.close_dialogs()
+    return { note = ui.annotation.annotations[index].note or "" }
+end
+
 local last = { hello = B.worker_control_url }
 while true do
     local code, next_one = B.request("POST", hand, last)
