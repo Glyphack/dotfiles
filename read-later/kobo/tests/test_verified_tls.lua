@@ -1,0 +1,32 @@
+local T = require("helper")
+local VerifiedTls = require("readlater.verified_tls")
+
+T.case("certificate names cover a host exactly or by one wildcard label", function()
+    T.truthy(VerifiedTls.name_matches("api.books.com", "api.books.com"))
+    T.truthy(VerifiedTls.name_matches("API.Books.com.", "api.books.com"))
+    T.truthy(VerifiedTls.name_matches("api.books.com", "*.books.com"))
+    T.falsy(VerifiedTls.name_matches("books.com", "*.books.com"))
+    T.falsy(VerifiedTls.name_matches("a.api.books.com", "*.books.com"))
+    T.falsy(VerifiedTls.name_matches("api.books.com", "*.com"))
+    T.falsy(VerifiedTls.name_matches("api.books.com", "smtp*.books.com"))
+    T.falsy(VerifiedTls.name_matches("api.books.com", "*.*.com"))
+    T.falsy(VerifiedTls.name_matches("api.books.com.evil.net", "api.books.com"))
+    T.falsy(VerifiedTls.name_matches("api.books.com", ""))
+    T.truthy(VerifiedTls.host_matches("api.books.com", { "www.other.com", "api.books.com" }))
+    T.falsy(VerifiedTls.host_matches("api.books.com", { "www.other.com" }))
+    T.falsy(VerifiedTls.host_matches("api.books.com", nil))
+    T.truthy(VerifiedTls.host_matches("192.0.2.7", { "192.0.2.7" }, { "192.0.2.7" }))
+    T.falsy(VerifiedTls.host_matches("192.0.2.7", { "192.0.2.7" }, {}), "an IP host needs an IP name")
+end)
+
+T.case("the CA bundle is KOReader's, else the first one found", function()
+    T.eq(VerifiedTls.find_cafile({ get_system_ca = function() return "data/ca-bundle.crt" end }), "data/ca-bundle.crt")
+    local asked = {}
+    local found = VerifiedTls.find_cafile({}, function(p)
+        asked[#asked + 1] = p
+        return p == "/etc/ssl/certs/ca-certificates.crt"
+    end)
+    T.eq(found, "/etc/ssl/certs/ca-certificates.crt")
+    T.eq(asked[1], "data/ca-bundle.crt")
+    T.eq(VerifiedTls.find_cafile({ get_system_ca = function() return nil end }, function() return false end), nil)
+end)
