@@ -44,8 +44,62 @@ Scripts outside Obsidian use these links. They only pass the arguments and the p
 - `obsidian://dots-log?message=...&place=...&from=...` works like `Log`.
 - `obsidian://dots-track-time?category=...&duration=...&message=...` works like `Track time`.
 - `obsidian://dots-continue-focus` starts the last focus session of today again.
+- `obsidian://dots-read-later?url=...` works like `Read later`, see Reading.
 
 Add `background=1` to hide Obsidian again when it is done.
+
+## Reading
+
+A reading list for articles, in the vault. An article is a note with the address of the page as `source`:
+
+- `Reading/Later`: saved to read some day.
+- `Reading/Inbox`: reading now.
+- `Reading/Archive`: done.
+
+Everything is made the first time the plugin runs. `Reading/Reading.base` shows the three lists with their pictures. Delete it to get a new one.
+
+To save the page you are on, import the files in `clipper/` as templates in Web Clipper.
+To save only a link, use `Read later` in the menu of a link, share it with Obsidian on the phone, run `bin/add-bookmark.sh` from Raycast, or write it in `Reading/Links.md`.
+Dots downloads the article and then removes the link.
+A page that only works with JavaScript has to wait for the Mac.
+A link that does not work at all stays in the list with `clip by hand` behind it.
+
+Move an article with the commands `Read now`, `Move to Later` and `Archive`, or drag the file. Add the commands to the mobile toolbar for the phone.
+
+Tracking is removed from the `source`, and an article that is saved twice is kept once: the older note stays and the other one goes to the trash. If the older one was in the archive it comes back.
+This happens by itself. Run `Tidy reading` to do it for notes from before the plugin.
+
+An article opens in reading mode, where you stopped. Other notes keep the mode they had.
+
+Select text in an article to get three buttons:
+
+- `Highlight`: save the passage.
+- `Add note`: save it with a note.
+- `Save word`: add the word to `Reading/Words.md`.
+
+The article itself is never changed. Highlights are in `Reading/Highlights/<article>-highlights.md`, and the article is colored from that file:
+
+```
+---
+highlights_of: "https://example.com/article"
+article: "[[Article]]"
+---
+
+A note about the whole article.
+
+***
+
+> The passage.
+
+Context: The sentence around it, when the passage is only a part of one.
+
+A note about the passage.
+
+***
+```
+
+Edit it like any other note. Remove an entry to remove the highlight.
+The icon after a passage opens its entry, and `Show in article` goes back.
 
 ## Sync to Blog
 
@@ -111,6 +165,18 @@ Two commands clean images without publishing:
 Run the `Post to X` command to send the selection, or the note without its front matter, to Typefully.
 Typefully makes a draft for X. Review it there and post it.
 Set the Typefully API key in Dots settings first. It is kept in Obsidian's secret storage.
+
+## Install
+
+Set `vault` to the folder of your vault, build and copy the plugin, then turn on Dots in the community plugins:
+
+```bash
+vault=~/my-vault npm run install-vault
+```
+
+The phone gets the plugin with the vault, when the sync includes the `.obsidian` folder.
+
+`npm test` runs the tests. `npm run test:pages` also downloads the pages in `test/pages.txt` and makes notes of them.
 
 ## Todo
 
