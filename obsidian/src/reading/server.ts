@@ -1,6 +1,6 @@
 /** The mailbox between Obsidian and the Kobo. It holds the Inbox and what the Kobo did. */
 import type { RequestUrlParam, RequestUrlResponse } from 'obsidian';
-import { Highlight, letters } from './highlights';
+import { letters } from './highlights';
 import { parseUrl } from './links';
 import { comparable } from './passage';
 
@@ -19,20 +19,6 @@ export interface Message {
 	article: string;
 	body: Record<string, unknown>;
 	at: string;
-}
-
-/** An article as the server lists it, without its text. */
-export interface Row {
-	url: string;
-	title: string;
-	author: string;
-	site: string;
-	note: string;
-	highlights: Highlight[];
-	progress: number;
-	/** ISO time, or empty. */
-	progress_at: string;
-	updated_at: string;
 }
 
 /**
@@ -73,9 +59,6 @@ export function notesIn(messages: Message[]): string[] {
 		.filter((note) => typeof note === 'string');
 }
 
-/** The server does not take this one article. The others can go on. */
-export class Refused extends Error {}
-
 export class ReadingServer {
 	private readonly address: string;
 
@@ -91,58 +74,41 @@ export class ReadingServer {
 		this.address = url.origin + url.pathname.replace(/\/+$/, '');
 	}
 
-	/** What waits for Obsidian, the oldest first. More can wait behind it. */
-	messages(): Promise<Message[]> {
-		return this.list<Message>('messages');
+	/** Everything that waits for Obsidian, the oldest first, and the version of the Inbox that is there. */
+	async messages(): Promise<{ version: string; messages: Message[] }> {
+		const { version, messages } = await this.ask('GET', '/messages');
+		return typeof version === 'string' && Array.isArray(messages)
+			? { version, messages: messages as Message[] }
+			: notTheServer();
 	}
 
-	articles(): Promise<Row[]> {
-		return this.list<Row>('articles');
-	}
-
-	async putArticle(article: Row & { html: string }): Promise<void> {
-		await this.change('PUT', '/article', article);
-	}
-
-	async deleteArticle(url: string): Promise<void> {
-		await this.change('DELETE', `/article?url=${encodeURIComponent(url)}`);
-	}
-
-	async deleteMessages(ids: number[]): Promise<void> {
-		await this.change('DELETE', '/messages', { ids });
-	}
-
-	private async list<T>(name: string): Promise<T[]> {
-		const list = (await this.ask('GET', `/${name}`))[name];
-		return Array.isArray(list) ? (list as T[]) : notTheServer();
-	}
-
-	private async change(method: string, path: string, body?: object): Promise<void> {
-		if ((await this.ask(method, path, body)).ok !== true) {
+	/**
+	 * Replaces the Inbox there with this JSON list of articles. In the same step
+	 * the messages up to `applied` are deleted: what they say is in it.
+	 */
+	async putInbox(articles: string, version: string, applied: number): Promise<void> {
+		const { ok } = await this.ask('PUT', `/inbox?applied=${applied}&version=${version}`, articles);
+		if (ok !== true) {
 			notTheServer();
 		}
 	}
 
-	private async ask(method: string, path: string, body?: object): Promise<Record<string, unknown>> {
+	private async ask(method: string, path: string, body?: string): Promise<Record<string, unknown>> {
 		const response = await this.request({
 			url: this.address + path,
 			method,
 			headers: { Authorization: `Bearer ${this.account.token}` },
 			throw: false,
-			...(body && { contentType: 'application/json', body: JSON.stringify(body) }),
+			...(body !== undefined && { contentType: 'application/json', body }),
 		});
 		const { status } = response;
 		if (status === 401) {
 			throw new Error('The server does not accept the token.');
 		}
-		const answer = jsonOf(response);
-		if (status === 400 || status === 413) {
-			throw new Refused(typeof answer?.error === 'string' ? answer.error : `Error ${status}`);
-		}
 		if (status >= 300) {
 			throw new Error(`The server answers with error ${status}.`);
 		}
-		return answer ?? notTheServer();
+		return jsonOf(response) ?? notTheServer();
 	}
 }
 

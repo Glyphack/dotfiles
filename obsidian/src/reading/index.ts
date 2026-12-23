@@ -84,8 +84,8 @@ interface NewFile {
 	properties: Record<string, string>;
 }
 
+/** An article as the Kobo gets it, except that its text is still Markdown. */
 export interface InboxArticle {
-	file: TFile;
 	url: string;
 	title: string;
 	author: string;
@@ -93,7 +93,11 @@ export interface InboxArticle {
 	/** The note about the whole article. */
 	note: string;
 	highlights: Highlight[];
-	position: Position | null;
+	progress: number;
+	/** ISO time, or empty. */
+	progress_at: string;
+	/** Markdown. */
+	text: string;
 }
 
 export class Reading {
@@ -196,7 +200,6 @@ export class Reading {
 				if (this.urlOf(file) !== null || this.highlightsUrlOf(file) !== null) {
 					this.view.update();
 				}
-				this.onChange(file.path);
 			}),
 		);
 		this.plugin.registerEvent(
@@ -205,14 +208,10 @@ export class Reading {
 					this.try('move the article', this.onMoved(file, oldPath));
 				}
 				this.view.update();
-				this.onChange(file.path, oldPath);
 			}),
 		);
 		this.plugin.registerEvent(
-			vault.on('delete', (file) => {
-				this.view.update();
-				this.onChange(file.path);
-			}),
+			vault.on('delete', () => this.view.update()),
 		);
 		const onLinks = (file: TAbstractFile) => {
 			if (file.path === LINKS) {
@@ -225,14 +224,6 @@ export class Reading {
 		this.view.start(this.plugin);
 		void this.fetchLinks();
 		this.sync.start(this.plugin);
-	}
-
-	/** The Kobo has the Inbox and its highlights, so a change there goes to it. */
-	private onChange(...paths: string[]): void {
-		const folders = [`${ROOT}/Inbox/`, `${HIGHLIGHTS}/`];
-		if (paths.some((path) => folders.some((folder) => path.startsWith(folder)))) {
-			this.sync.soon();
-		}
 	}
 
 	/**
@@ -520,6 +511,7 @@ export class Reading {
 
 	/** Everything the Kobo needs to know about the articles you are reading, except videos. */
 	async inbox(): Promise<InboxArticle[]> {
+		await this.whenIndexed();
 		const positions = await this.positions();
 		const articles: InboxArticle[] = [];
 		for (const file of this.app.vault.getMarkdownFiles()) {
@@ -533,24 +525,26 @@ export class Reading {
 				continue;
 			}
 			const { note, entries } = await this.highlightsOf(url);
+			const { progress = 0, at = '' } = positions[url] ?? {};
+			const content = await this.app.vault.cachedRead(file);
 			articles.push({
-				file,
 				url,
 				title: this.text(file, 'title') || file.basename,
 				author: this.text(file, 'author'),
 				site: this.text(file, 'site'),
 				note,
 				highlights: entries.map(({ text, context, note }) => ({ text, context, note })),
-				position: positions[url] ?? null,
+				progress,
+				progress_at: at,
+				text: content.slice(getFrontMatterInfo(content).contentStart),
 			});
 		}
-		return articles;
+		return articles.sort((a, b) => (a.url < b.url ? -1 : 1));
 	}
 
 	/** The text of an article for the Kobo. Empty when there is none. */
-	async html(file: TFile): Promise<string> {
-		const note = await this.app.vault.cachedRead(file);
-		const text = withPlainCode(note.slice(getFrontMatterInfo(note).contentStart));
+	async html(markdown: string): Promise<string> {
+		const text = withPlainCode(markdown);
 		const el = createDiv();
 		const component = new Component();
 		component.load();
@@ -578,6 +572,12 @@ export class Reading {
 		return (await this.positions())[url] ?? null;
 	}
 
+	/** Also those of the last seconds. */
+	async savePositions(): Promise<void> {
+		await this.view.savePositions();
+		await this.queue;
+	}
+
 	private async positions(): Promise<Record<string, Position>> {
 		const { adapter } = this.app.vault;
 		return (await adapter.exists(PROGRESS)) ? parsePositions(await adapter.read(PROGRESS)) : {};
@@ -596,7 +596,6 @@ export class Reading {
 					: `${JSON.stringify(positions, null, '\t')}\n`;
 			}),
 		);
-		this.sync.positionChanged();
 	}
 
 	// Links

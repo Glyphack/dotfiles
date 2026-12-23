@@ -1,51 +1,37 @@
 /**
- * Keeps the Inbox and the Kobo the same, through the server. It can stop
- * anywhere and start again: a message is only deleted when what it says is in
- * the vault and on the server, and applying it a second time changes nothing.
+ * Keeps the Inbox and the Kobo the same, through the server. The vault is the
+ * source: the server gets the whole Inbox each time. It can stop anywhere and
+ * start again: a message is deleted in the same step that brings the Inbox
+ * with what it says, and applying it a second time changes nothing.
  */
-import { App, Notice, Plugin, debounce, requestUrl } from 'obsidian';
+import { App, Notice, Plugin, requestUrl } from 'obsidian';
 import { editFile } from '../vault';
 import { withTimeout } from './fetch';
 import type { InboxArticle, Reading } from './index';
 import { parseUrl } from './links';
-import {
-	Account,
-	Message,
-	ReadingServer,
-	Refused,
-	Row,
-	joinMessages,
-	notesIn,
-} from './server';
+import { Account, Message, ReadingServer, joinMessages, notesIn } from './server';
 
-const SOON_MS = 10000;
-/** An article goes as a whole, so not every time you stop scrolling. */
-const AFTER_READING_MS = 60000;
-/** Between two times that Obsidian comes to the front. */
+/** Between two times that you come back to Obsidian. */
 const PAUSE_MS = 60000;
-/** How late the files of another device can be. */
-const LATE_MS = 60 * 60000;
+/** What the server takes. */
+const MAX_BYTES = 1900000;
 const LOCAL = 'dots-reading-sync';
 
 /** What only this device knows. */
 interface Local {
-	/** The articles on the server, with since when they are not in this Inbox. 0 when they were. */
-	missing: Record<string, number>;
-	/** The articles the server refused, with the version it refused. */
-	refused: Record<string, string>;
+	/** The articles that did not fit, to say it once. */
+	tooLarge: string[];
 	/** The failure that was shown last, until it works again. */
 	failure: string;
 }
 
 export class ReadingSync {
 	private readonly app: App;
-	private running: Promise<void> | null = null;
-	private isAskedAgain = false;
+	private queue: Promise<unknown> = Promise.resolve();
+	/** The version of the Inbox on the server, as far as is known. */
+	private there = '';
 	private startedAt = 0;
 	private readonly problemsPath: string;
-	/** After a change in the Inbox. */
-	readonly soon = debounce(() => void this.auto(), SOON_MS, true);
-	private readonly afterReading = debounce(() => void this.auto(), AFTER_READING_MS, true);
 
 	constructor(
 		private readonly reading: Reading,
@@ -72,44 +58,46 @@ export class ReadingSync {
 				return account !== null;
 			},
 		});
-		const onFront = () => {
+		const onBack = () => {
 			if (Date.now() - this.startedAt > PAUSE_MS) {
-				void this.auto();
+				void this.auto((account) => this.sync(account));
 			}
 		};
-		plugin.registerDomEvent(window, 'focus', onFront);
-		plugin.registerDomEvent(document, 'visibilitychange', () => {
-			if (!document.hidden) {
-				onFront();
-				return;
+		plugin.registerDomEvent(window, 'focus', onBack);
+		// The computer tells of another app in front with blur, the phone with hidden.
+		plugin.registerDomEvent(window, 'blur', () => {
+			if (!document.hasFocus()) {
+				void this.leave();
 			}
-			// The phone stops the app soon after this.
-			this.soon.run();
-			this.afterReading.run();
 		});
-		plugin.register(() => {
-			this.soon.cancel();
-			this.afterReading.cancel();
+		plugin.registerDomEvent(document, 'visibilitychange', () => {
+			if (document.hidden) {
+				void this.leave();
+			} else {
+				onBack();
+			}
 		});
-		void this.auto();
+		// Obsidian waits for this, but not longer than three seconds.
+		plugin.registerEvent(
+			this.app.workspace.on('quit', (tasks) => tasks.addPromise(this.leave())),
+		);
+		onBack();
 	}
 
-	positionChanged(): void {
-		if (document.hidden) {
-			void this.auto();
-		} else {
-			this.afterReading();
-		}
+	/** There is little time, so one request: only the Inbox, and only when it changed. */
+	private async leave(): Promise<void> {
+		await this.reading.savePositions();
+		await this.auto((account) => this.inOrder(() => this.upload(this.server(account))));
 	}
 
 	/** Without you asking: silent when it works, and the same failure is shown once. */
-	private async auto(): Promise<void> {
+	private async auto(work: (account: Account) => Promise<void>): Promise<void> {
 		const account = this.account();
 		if (!account || !navigator.onLine) {
 			return;
 		}
 		try {
-			await this.sync(account);
+			await work(account);
 		} catch (error) {
 			const failure = error instanceof Error ? error.message : String(error);
 			if (this.local().failure !== failure) {
@@ -119,42 +107,28 @@ export class ReadingSync {
 		}
 	}
 
-	/** One at a time. Asked for while it runs, it runs again a little later. */
 	private sync(account: Account): Promise<void> {
-		if (this.running) {
-			this.isAskedAgain = true;
-			return this.running;
-		}
 		this.startedAt = Date.now();
-		this.running = this.run(account).finally(() => {
-			this.running = null;
-			if (this.isAskedAgain) {
-				this.isAskedAgain = false;
-				this.soon();
-			}
-		});
-		return this.running;
+		return this.inOrder(() => this.run(account));
+	}
+
+	/** Never two at the same time. */
+	private inOrder(work: () => Promise<void>): Promise<void> {
+		const result = this.queue.then(work);
+		this.queue = result.catch(() => undefined);
+		return result;
+	}
+
+	private server(account: Account): ReadingServer {
+		return new ReadingServer(account, (request) => withTimeout(requestUrl(request)));
 	}
 
 	private async run(account: Account): Promise<void> {
-		const server = new ReadingServer(account, (request) => withTimeout(requestUrl(request)));
-		await this.reading.whenIndexed();
-		for (let last = 0; ; ) {
-			const messages = await server.messages();
-			await this.applyAll(messages);
-			// Before the messages go: the Kobo takes the server's copy of an
-			// article as the newest as soon as no message about it waits.
-			await this.upload(server);
-			const id = messages[messages.length - 1]?.id;
-			if (id === undefined) {
-				break;
-			}
-			if (id <= last) {
-				throw new Error('The server does not delete its messages.');
-			}
-			last = id;
-			await server.deleteMessages(messages.map((message) => message.id));
-		}
+		const server = this.server(account);
+		const { version, messages } = await server.messages();
+		this.there = version;
+		await this.applyAll(messages);
+		await this.upload(server, messages[messages.length - 1]?.id);
 		this.setLocal({ failure: '' });
 	}
 
@@ -229,83 +203,47 @@ export class ReadingSync {
 
 	// To the server
 
-	private async upload(server: ReadingServer): Promise<void> {
-		const rows = new Map((await server.articles()).map((row) => [row.url, row]));
-		const before = this.local();
-		const missing: Local['missing'] = {};
-		const refused: Local['refused'] = {};
-		for (const article of await this.reading.inbox()) {
-			const row = rows.get(article.url);
-			rows.delete(article.url);
-			missing[article.url] = 0;
-			const next = await this.rowOf(article, row);
-			if (before.refused[article.url] === next.updated_at) {
-				refused[article.url] = next.updated_at;
-				continue;
-			}
-			if (row && isSame(row, next)) {
-				continue;
-			}
-			const html = await this.reading.html(article.file);
-			if (!html) {
-				continue;
-			}
-			try {
-				await server.putArticle({ ...next, html });
-			} catch (error) {
-				if (!(error instanceof Refused)) {
-					throw error;
-				}
-				refused[article.url] = next.updated_at;
-				this.setLocal({ refused: { ...before.refused, ...refused } });
-				new Notice(`"${article.title}" does not go to the Kobo. ${error.message}`, 0);
-				// The copy from before would look like the newest to the Kobo.
-				if (row) {
-					await server.deleteArticle(article.url);
-				}
-			}
+	/** The whole Inbox. Nothing is sent when no messages were applied and the server has this version. */
+	private async upload(server: ReadingServer, applied = 0): Promise<void> {
+		const inbox = await this.reading.inbox();
+		const version = versionOf(JSON.stringify(inbox));
+		if (applied || version !== this.there) {
+			await server.putInbox(await this.articles(inbox), version, applied);
+			this.there = version;
 		}
-		// An article that this device never had in its Inbox may be from another
-		// one, and its file still on the way.
-		for (const url of rows.keys()) {
-			const since = before.missing[url] ?? Date.now();
-			if (Date.now() - since >= LATE_MS) {
-				await server.deleteArticle(url);
-			} else {
-				missing[url] = since;
-			}
-		}
-		this.setLocal({ missing, refused });
 	}
 
-	private async rowOf(article: InboxArticle, row: Row | undefined): Promise<Row> {
-		const { url, title, author, site, note, highlights, file } = article;
-		let { position } = article;
-		// Another device can have sent a newer position than the one in this vault.
-		if (row && Date.parse(row.progress_at) > (position ? Date.parse(position.at) : 0)) {
-			position = { progress: row.progress, at: row.progress_at };
-			await this.reading.setProgress(url, position.progress, position.at);
+	/** As JSON. When it is too much for the server, the largest articles stay out. */
+	private async articles(inbox: InboxArticle[]): Promise<string> {
+		const articles = [];
+		for (const { text, ...article } of inbox) {
+			const html = await this.reading.html(text);
+			if (html) {
+				const json = JSON.stringify({ ...article, html });
+				articles.push({ article, json, bytes: new TextEncoder().encode(json).length + 1 });
+			}
 		}
-		return {
-			url,
-			title,
-			author,
-			site,
-			note,
-			highlights,
-			progress: position?.progress ?? 0,
-			progress_at: position?.at ?? '',
-			// Tells whether the text on the server is the text of this note. In
-			// seconds, because not every disk and sync keeps more.
-			updated_at: new Date(Math.floor(file.stat.mtime / 1000) * 1000).toISOString(),
-		};
+		let total = articles.reduce((sum, { bytes }) => sum + bytes, 0) + 1;
+		const tooLarge = new Set<string>();
+		for (const { article, bytes } of [...articles].sort((a, b) => b.bytes - a.bytes)) {
+			if (total <= MAX_BYTES) {
+				break;
+			}
+			total -= bytes;
+			tooLarge.add(article.url);
+			if (!this.local().tooLarge.includes(article.url)) {
+				new Notice(`"${article.title}" does not go to the Kobo: the Inbox is over 1.9 MB.`, 0);
+			}
+		}
+		this.setLocal({ tooLarge: [...tooLarge] });
+		return `[${articles.filter(({ article }) => !tooLarge.has(article.url)).map(({ json }) => json).join()}]`;
 	}
 
 	// On this device
 
 	private local(): Local {
 		const local = this.app.loadLocalStorage(LOCAL) as Partial<Local> | null;
-		return { missing: {}, refused: {}, failure: '', ...local };
+		return { tooLarge: [], failure: '', ...local };
 	}
 
 	private setLocal(change: Partial<Local>): void {
@@ -317,8 +255,11 @@ function missing(name: string): never {
 	throw new Error(`There is no good "${name}" in it.`);
 }
 
-function isSame(a: Row, b: Row): boolean {
-	return (Object.keys(b) as (keyof Row)[]).every(
-		(name) => JSON.stringify(a[name]) === JSON.stringify(b[name]),
-	);
+/** A short name for a text: another text has another one. */
+function versionOf(text: string): string {
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < text.length; i++) {
+		hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+	}
+	return `${(hash >>> 0).toString(36)}-${text.length}`;
 }
