@@ -43,6 +43,7 @@ import { typewriterScroll } from './typewriter';
 import { Typefully } from './typefully';
 import { toXText } from './x-post';
 import { ZenMode } from './zen';
+import { Reading } from './reading';
 
 const DAILY_FOLDER = 'Daily';
 
@@ -54,6 +55,7 @@ export default class DotsPlugin extends Plugin {
 	private exiftool: ExifTool | null = null;
 	private typewriterExtension: Extension[] = [];
 	private zenMode!: ZenMode;
+	private reading!: Reading;
 
 	async onload() {
 		this.settings = Object.assign(
@@ -73,6 +75,8 @@ export default class DotsPlugin extends Plugin {
 		);
 		this.weeklyNote = new WeeklyNote(this.app);
 		this.zenMode = new ZenMode(this.app.workspace);
+		this.reading = new Reading(this);
+		this.reading.start();
 		this.addSettingTab(new DotsSettingTab(this.app, this));
 
 		this.addCommand({
@@ -108,6 +112,9 @@ export default class DotsPlugin extends Plugin {
 		);
 		this.registerAction('dots-stop-focus', 'log the early stop', (params) =>
 			this.stopFocus(parseFocusChange(params)),
+		);
+		this.registerAction('dots-read-later', 'save the link', (params) =>
+			this.reading.saveLink(params.url ?? ''),
 		);
 		this.addCommand({
 			id: 'log',
