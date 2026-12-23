@@ -18,6 +18,7 @@ import {
 	getFrontMatterInfo,
 } from 'obsidian';
 import { editFile, ensureFolder, freePath } from '../vault';
+import { Double, TidyModal } from './tidy';
 import { fetchPage } from './fetch';
 import {
 	Highlight,
@@ -133,7 +134,7 @@ export class Reading {
 			id: 'tidy-reading',
 			name: 'Tidy reading',
 			icon: 'brush-cleaning',
-			callback: () => this.try('tidy', this.tidyAll()),
+			callback: () => this.try('tidy', this.tidy()),
 		});
 		const addItem = (menu: Menu, text: string) => {
 			const url = urlsIn(text)[0];
@@ -195,7 +196,7 @@ export class Reading {
 		this.plugin.registerEvent(
 			metadataCache.on('changed', (file) => {
 				if (this.urlOf(file) !== null) {
-					this.try('tidy', this.inOrder(() => this.tidy(file)));
+					this.try('clean the source', this.inOrder(() => this.cleanSource(file)));
 				}
 				if (this.urlOf(file) !== null || this.highlightsUrlOf(file) !== null) {
 					this.view.update();
@@ -263,16 +264,15 @@ export class Reading {
 		return folderOfPath(file.path);
 	}
 
+	/** With more than one note of an article: the one you are reading, else the one to read, the oldest first. */
 	article(url: string): TFile | null {
-		return this.articles(url)[0] ?? null;
-	}
-
-	/** The notes of one article, the oldest first. More than one is a duplicate. */
-	private articles(url: string): TFile[] {
-		return this.app.vault
-			.getMarkdownFiles()
-			.filter((file) => this.urlOf(file) === url)
-			.sort((a, b) => a.stat.ctime - b.stat.ctime || (a.path < b.path ? -1 : 1));
+		const files = this.app.vault.getMarkdownFiles().filter((file) => this.urlOf(file) === url);
+		const place = (file: TFile) => ['Inbox', 'Later', 'Archive'].indexOf(this.folderOf(file)!);
+		files.sort(
+			(a, b) =>
+				place(a) - place(b) || a.stat.ctime - b.stat.ctime || (a.path < b.path ? -1 : 1),
+		);
+		return files[0] ?? null;
 	}
 
 	private property(file: TFile, name: string): unknown {
@@ -288,40 +288,49 @@ export class Reading {
 		return typeof value === 'string' && parseUrl(value) ? cleanUrl(value) : null;
 	}
 
-	/**
-	 * Cleans the source and keeps one note of each article, the oldest. Both the
-	 * Mac and the phone do this on the same files, so it gives the same result
-	 * every time and writes nothing when there is nothing to do.
-	 */
-	private async tidy(file: TFile): Promise<void> {
+	/** Takes the tracking out of the source. Writes nothing when it is clean. */
+	private async cleanSource(file: TFile): Promise<void> {
 		const url = this.urlOf(file);
-		if (url === null || this.app.vault.getFileByPath(file.path) !== file) {
-			return;
-		}
-		const [kept, ...copies] = this.articles(url);
-		for (const copy of kept ? copies : []) {
-			const folder = this.folderOf(copy);
-			for (const leaf of this.leavesOf(copy)) {
-				await leaf.openFile(kept!);
-			}
-			await this.app.fileManager.trashFile(copy);
-			if (this.folderOf(kept!) === 'Archive' && folder) {
-				await this.moveFile(kept!, folder);
-			}
-			new Notice(`Already saved: ${kept!.basename}`);
-		}
-		if (kept && this.property(kept, 'source') !== url) {
-			await this.app.fileManager.processFrontMatter(kept, (properties) => {
+		if (
+			url !== null &&
+			this.property(file, 'source') !== url &&
+			this.app.vault.getFileByPath(file.path) === file
+		) {
+			await this.app.fileManager.processFrontMatter(file, (properties) => {
 				(properties as Record<string, unknown>).source = url;
 			});
 		}
 	}
 
-	private async tidyAll(): Promise<void> {
-		for (const file of this.app.vault.getMarkdownFiles()) {
-			await this.inOrder(() => this.tidy(file));
+	/** Only this command removes notes, and only the ones you saw and confirmed. */
+	private async tidy(): Promise<void> {
+		await this.whenIndexed();
+		const doubles: Double[] = [];
+		for (const copy of this.app.vault.getMarkdownFiles()) {
+			const url = this.urlOf(copy);
+			const kept = url !== null && this.article(url);
+			if (kept && kept !== copy) {
+				doubles.push({ kept, copy });
+			}
 		}
-		new Notice('Reading is tidy.');
+		if (doubles.length === 0) {
+			new Notice('No article is saved twice.');
+			return;
+		}
+		new TidyModal(this.app, doubles, () => this.try('tidy', this.removeDoubles(doubles))).open();
+	}
+
+	private async removeDoubles(doubles: Double[]): Promise<void> {
+		const { adapter } = this.app.vault;
+		let removed = 0;
+		for (const { kept, copy } of doubles) {
+			// Another device may have moved or removed one since.
+			if ((await adapter.exists(kept.path)) && (await adapter.exists(copy.path))) {
+				await this.app.fileManager.trashFile(copy);
+				removed++;
+			}
+		}
+		new Notice(`${removed} moved to the trash.`);
 	}
 
 	private leavesOf(file: TFile) {
@@ -347,7 +356,6 @@ export class Reading {
 			this.leavesOf(file).forEach((leaf) => leaf.detach());
 			await this.changePositions((positions) => delete positions[url]);
 		}
-		await this.inOrder(() => this.tidy(file));
 	}
 
 	// Highlights
