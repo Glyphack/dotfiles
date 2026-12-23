@@ -625,10 +625,13 @@ export class Reading {
 					break;
 				}
 				tried.add(url);
-				const change = (await this.fetchArticle(url))
-					? (list: string) => removeLink(list, url)
-					: (list: string) => markLink(list, url, Platform.isDesktop ? BY_HAND : FOR_MAC);
-				await this.inOrder(() => editFile(this.app, LINKS, change));
+				const edit = (change: (list: string) => string) =>
+					this.inOrder(() => editFile(this.app, LINKS, change));
+				// Before the page is read: when the app gets stuck on it, that happens once.
+				let marked: Promise<void> | undefined;
+				const mark = () =>
+					(marked ??= edit((list) => markLink(list, url, Platform.isDesktop ? BY_HAND : FOR_MAC)));
+				await ((await this.fetchArticle(url, mark)) ? edit((list) => removeLink(list, url)) : mark());
 			}
 		} catch (error) {
 			this.try('fetch the links', Promise.reject(error as Error));
@@ -643,11 +646,11 @@ export class Reading {
 	}
 
 	/** True when the link is an article now, or already was. */
-	private async fetchArticle(link: string): Promise<boolean> {
+	private async fetchArticle(link: string, beforeRead: () => Promise<void>): Promise<boolean> {
 		if (await this.isSaved(cleanUrl(link))) {
 			return true;
 		}
-		const page = await fetchPage(link);
+		const page = await fetchPage(link, beforeRead);
 		if (!page) {
 			return false;
 		}
