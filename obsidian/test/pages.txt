@@ -1,0 +1,16 @@
+# One address per line. Add pages you save, then run: npm run test:pages
+https://www.paulgraham.com/greatwork.html
+https://en.wikipedia.org/wiki/Marginalia
+https://ja.wikipedia.org/wiki/栞
+https://danluu.com/look-stupid/
+https://jvns.ca/blog/2023/02/08/why-does-0-1-plus-0-2-equal-0-30000000000000004/
+https://simonwillison.net/2024/Dec/31/llms-in-2024/?utm_source=newsletter&utm_medium=email
+https://blog.rust-lang.org/2015/05/15/Rust-1.0/
+https://stratechery.com/2015/aggregation-theory/
+https://www.joelonsoftware.com/2000/08/09/the-joel-test-12-steps-to-better-code/
+https://martinfowler.com/articles/feature-toggles.html
+https://ciechanow.ski/gps/
+https://www.astralcodexten.com/p/heuristics-that-almost-always-work?utm_campaign=post&fbclid=abc
+http://www.catb.org/~esr/writings/cathedral-bazaar/cathedral-bazaar/ar01s02.html
+https://blog.cloudflare.com/how-we-built-pingora-the-proxy-that-connects-cloudflare-to-the-internet/
+https://slatestarcodex.com/2014/07/30/meditations-on-moloch/

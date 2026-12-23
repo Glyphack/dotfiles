@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "0.1.0",
+  "name": "Already read",
+  "behavior": "create",
+  "noteNameFormat": "{{title}}",
+  "path": "Reading/Archive",
+  "noteContentFormat": "{{content}}",
+  "properties": [
+    {
+      "name": "created",
+      "value": "{{date}}",
+      "type": "date"
+    },
+    {
+      "name": "title",
+      "value": "{{title}}",
+      "type": "text"
+    },
+    {
+      "name": "source",
+      "value": "{{url}}",
+      "type": "text"
+    },
+    {
+      "name": "author",
+      "value": "{{author|split:\", \"|wikilink|join}}",
+      "type": "multitext"
+    },
+    {
+      "name": "published",
+      "value": "{{published}}",
+      "type": "date"
+    },
+    {
+      "name": "site",
+      "value": "{{site}}",
+      "type": "text"
+    },
+    {
+      "name": "domain",
+      "value": "{{url|split:\"/\"|slice:2,3|replace:\"/^www\\./\":\"\"}}",
+      "type": "text"
+    },
+    {
+      "name": "image",
+      "value": "{{image}}",
+      "type": "text"
+    },
+    {
+      "name": "tags",
+      "value": "",
+      "type": "multitext"
+    }
+  ],
+  "triggers": []
+}
