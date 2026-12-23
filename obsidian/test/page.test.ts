@@ -26,6 +26,11 @@ describe('noteOf', () => {
 		expect(names).toEqual(template.properties.map(({ name }) => name));
 	});
 
+	it('writes only text and links to the web', () => {
+		const content = '[a](obsidian://new?file=x)\n\n```dataviewjs\nx\n```';
+		expect(noteOf({ ...page, content })).not.toMatch(/\]\(obsidian|dataviewjs/);
+	});
+
 	it('writes them like Web Clipper', () => {
 		expect(noteOf(page).replace(/created: .*/, 'created: DAY')).toBe(`---
 created: DAY
