@@ -115,6 +115,22 @@ A note about the passage.
 Edit it like any other note. Remove an entry to remove the highlight.
 The icon after a passage opens its entry, and `Show in article` goes back.
 
+### Kobo
+
+`Reading/Inbox` can be on a Kobo too, through a small server of your own. Set the address of the server and its token in Dots settings. The token is in Obsidian's secret storage, which does not sync, so set it on each device. Without both nothing is synced.
+
+It syncs when you open Obsidian or come back to it, a few seconds after a change in the Inbox, and with the command `Sync reading`.
+Articles in the Inbox go to the Kobo with their highlights, notes and position. Videos and articles over 1.9 MB do not.
+
+What you do on the Kobo comes back:
+
+- Highlights and notes are added to the highlights file. A note that you changed on both sides keeps both texts.
+- Highlights in books go to `Clippings/<book>.md`.
+- The position, moving to Later or Archive, and saved links work like in Obsidian.
+
+Something from the Kobo that cannot be applied is kept in `Reading/Sync problems.md`.
+You only hear about a sync when it fails, once.
+
 ## Sync to Blog
 
 I build my blog using a static site generator.
