@@ -134,6 +134,13 @@ describe('addHighlight', () => {
 		expect(parseHighlights(addHighlight(file, other, [], findExactEntry)).entries).toHaveLength(2);
 	});
 
+	it('knows a Persian word with or without its half spaces, and keeps them', () => {
+		const half = { text: 'مصاحبه\u200cای', context: 'در مصاحبه\u200cای گفت.', note: '' };
+		const file = addHighlight(EMPTY, half);
+		expect(file).toContain('> مصاحبه\u200cای\n\nContext: در مصاحبه\u200cای گفت.');
+		expect(addHighlight(file, { ...half, text: 'مصاحبهای', context: 'در مصاحبهای گفت.' })).toBe(file);
+	});
+
 	it('keeps everything typed by hand, byte for byte', () => {
 		const typed = `${HEAD}\n\n  My  thoughts\t\n\n> quoted\n***\n> set\nright under it  \n\n- a\n   - b\n\n\n***\nloose text\n\n\n> A whole sentence.\n\n\n\n![[drawing.excalidraw]]\n\n#tag   \n`;
 		const added = addHighlight(typed, PARAGRAPHS);

@@ -20,7 +20,7 @@
  * You also type in it by hand, so a change touches only the text it is about
  * and everything else stays as it is, byte for byte.
  */
-import { LETTER, collapse } from './passage';
+import { LETTER, collapse, comparable } from './passage';
 
 const RULE = '***';
 const RULE_LINE = /^\*\*\*\s*$/;
@@ -303,18 +303,18 @@ function cleanNote(note: string): string {
 }
 
 function same(a: string, b: string): boolean {
-	return collapse(a) === collapse(b);
+	return comparable(a) === comparable(b);
 }
 
 /** To compare sentences: quotes, dashes and spaces are not the same everywhere. */
 export function letters(text: string): string {
-	return Array.from(collapse(text).toLowerCase())
+	return Array.from(comparable(text).toLowerCase())
 		.filter((char) => LETTER.test(char))
 		.join('');
 }
 
 function contains(text: string, part: string): boolean {
-	return collapse(text).includes(collapse(part));
+	return comparable(text).includes(comparable(part));
 }
 
 function quoteText(lines: Line[]): string {

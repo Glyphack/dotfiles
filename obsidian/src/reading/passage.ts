@@ -24,8 +24,11 @@ export const NOT_TEXT = [
 	'style',
 	'script',
 ].join(', ');
-// Soft hyphens and zero width characters: in the page, never in what you read.
-const INVISIBLE = /[\u00ad\u200b-\u200d\u2060\ufeff]/g;
+// Soft hyphens and zero width spaces: in the page, never in what you read.
+const INVISIBLE = /[\u00ad\u200b\u2060\ufeff]/g;
+// The half space of Persian and what holds an emoji together. They are part of
+// how a word is written, but not every device keeps them.
+const JOINERS = /[\u200c\u200d]/g;
 const SPACE = /\s/;
 export const LETTER = /[\p{L}\p{N}]/u;
 const WORD = /^[\p{L}\p{N}\p{M}'’-]+$/u;
@@ -47,9 +50,16 @@ export function collapse(text: string): string {
 	return text.replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
 }
 
-/** The text of the rendered blocks, and the way back from it to the page. */
+/** Only to compare: two texts that look the same are the same. */
+export function comparable(text: string): string {
+	return collapse(text).replace(JOINERS, '');
+}
+
+/** The text of the rendered blocks, to compare, and the way back from it to the page. */
 export class PageText {
 	text = '';
+	/** The same characters, each with the joiners after it. */
+	private readonly written: string[] = [];
 	private readonly nodes: { node: Text; start: number; offsets: number[] }[] = [];
 	private readonly blocks: Span[] = [];
 
@@ -60,6 +70,7 @@ export class PageText {
 		let lastBlock: Element | null = null;
 		const push = (char: string) => {
 			parts.push(char);
+			this.written.push(char);
 			length++;
 			spaced = char === ' ';
 		};
@@ -87,6 +98,12 @@ export class PageText {
 				const offsets: number[] = [];
 				for (let i = 0; i < node.data.length; i++) {
 					const char = node.data.charAt(i);
+					if (char.search(JOINERS) === 0) {
+						if (length > 0) {
+							this.written[length - 1] += char;
+						}
+						continue;
+					}
 					const isSpace = SPACE.test(char);
 					if ((isSpace && spaced) || char.search(INVISIBLE) === 0) {
 						continue;
@@ -128,9 +145,7 @@ export class PageText {
 	passage(span: Span): string {
 		return this.blocks
 			.map((block) =>
-				this.text
-					.slice(Math.max(block.start, span.start), Math.min(block.end, span.end))
-					.trim(),
+				this.write(Math.max(block.start, span.start), Math.min(block.end, span.end)).trim(),
 			)
 			.filter((part) => part !== '')
 			.join('\n\n');
@@ -144,10 +159,15 @@ export class PageText {
 		if (!block) {
 			return '';
 		}
-		return sentenceAround(this.text.slice(block.start, block.end), {
-			start: span.start - block.start,
-			end: span.end - block.start,
+		const start = this.write(block.start, span.start).length;
+		return sentenceAround(this.write(block.start, block.end), {
+			start,
+			end: start + this.write(span.start, span.end).length,
 		});
+	}
+
+	private write(start: number, end: number): string {
+		return this.written.slice(start, end).join('');
 	}
 
 	pieces(span: Span): Piece[] {
@@ -225,7 +245,7 @@ function sentences(text: string): Span[] {
  * place, so a context that is found nowhere gives null.
  */
 export function findPassage(text: string, passage: string, context: string): Span | null {
-	const wanted = collapse(passage);
+	const wanted = comparable(passage);
 	if (!wanted) {
 		return null;
 	}
@@ -236,7 +256,7 @@ export function findPassage(text: string, passage: string, context: string): Spa
 		// that this is the place.
 		places = words.length > 0 || !context ? words : places;
 	}
-	const around = surroundings(collapse(context), wanted);
+	const around = surroundings(comparable(context), wanted);
 	let best = places[0];
 	if (best === undefined) {
 		return null;
