@@ -1,0 +1,24 @@
+{
+  "name": "reading-mailbox",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "start": "node --import tsx sqlite/server.ts",
+    "check": "tsc && tsc -p test && tsc -p sqlite",
+    "test": "vitest run",
+    "db:local": "wrangler d1 migrations apply reading-mailbox --local",
+    "db:remote": "wrangler d1 migrations apply reading-mailbox --remote",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.8.0",
+    "@cloudflare/workers-types": "^4.20250327.0",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^20.19.43",
+    "better-sqlite3": "^12.11.1",
+    "tsx": "^4.23.16",
+    "typescript": "^5.7.0",
+    "vitest": "~3.0.0",
+    "wrangler": "^4.0.0"
+  }
+}

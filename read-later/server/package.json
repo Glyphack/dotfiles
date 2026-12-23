@@ -1,0 +1,20 @@
+{
+  "name": "reading-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node --test test/*.test.mjs",
+    "start": "node reading-server.mjs"
+  },
+  "dependencies": {
+    "linkedom": "^0.18.15",
+    "markdown-it": "^14.1.0",
+    "markdown-it-footnote": "^4.0.0",
+    "markdown-it-mark": "^4.0.0",
+    "yaml": "^2.8.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}
