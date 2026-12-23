@@ -418,7 +418,7 @@ export class ReadingView {
 		const known = findEntry<Entry>((await this.reading.highlightsOf(url)).entries, passage);
 		const was = known?.note ?? '';
 		new NoteModal(this.app, passage.text, was, (note) => {
-			this.reading.try('save the note', this.reading.highlight(url, { ...passage, note }, was));
+			this.reading.try('save the note', this.reading.highlight(url, { ...passage, note }, [was]));
 		}).open();
 	}
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	addHighlight,
+	findExactEntry,
 	mergeNote,
 	newHighlightsFile,
 	parseHighlights,
@@ -124,6 +125,15 @@ describe('addHighlight', () => {
 		expect(parseHighlights(file).entries).toHaveLength(2);
 	});
 
+	it('knows a sentence that starts or ends somewhere else on the Kobo', () => {
+		const long = '"Set?" they said, and left. ';
+		const file = addHighlight(EMPTY, { ...WORD, context: long });
+		expect(addHighlight(file, { ...WORD, context: 'they said, and left' })).toBe(file);
+		expect(addHighlight(file, { ...WORD, context: `He asked: “Set?” they said, and left…` })).toBe(file);
+		const other = { ...WORD, context: 'They said' };
+		expect(parseHighlights(addHighlight(file, other, [], findExactEntry)).entries).toHaveLength(2);
+	});
+
 	it('keeps everything typed by hand, byte for byte', () => {
 		const typed = `${HEAD}\n\n  My  thoughts\t\n\n> quoted\n***\n> set\nright under it  \n\n- a\n   - b\n\n\n***\nloose text\n\n\n> A whole sentence.\n\n\n\n![[drawing.excalidraw]]\n\n#tag   \n`;
 		const added = addHighlight(typed, PARAGRAPHS);
@@ -136,9 +146,9 @@ describe('addHighlight', () => {
 
 	it('changes only the note of the entry it is about', () => {
 		const file = [WORD, SENTENCE, PARAGRAPHS].reduce((text, entry) => addHighlight(text, entry), EMPTY);
-		const changed = addHighlight(file, { ...SENTENCE, note: 'Better.' }, 'Mine.');
+		const changed = addHighlight(file, { ...SENTENCE, note: 'Better.' }, ['Mine.']);
 		expect(changed).toBe(file.replace('Mine.', 'Better.'));
-		expect(addHighlight(changed, { ...SENTENCE, note: '' }, 'Better.')).toBe(
+		expect(addHighlight(changed, { ...SENTENCE, note: '' }, ['Better.'])).toBe(
 			file.replace('\n\nMine.', ''),
 		);
 	});
@@ -157,11 +167,17 @@ describe('removeHighlight', () => {
 		expect(removeHighlight(file, SENTENCE)).toBe(file);
 	});
 
+	it('does not take another place with the same word when it is gone already', () => {
+		const file = addHighlight(EMPTY, { ...WORD, note: '' });
+		expect(removeHighlight(file, { ...WORD, context: '' })).toBe(file);
+		expect(removeHighlight(file, { ...WORD, context: 'A set of rules.' })).toBe(file);
+	});
+
 	it('keeps an entry with a note the sender does not know', () => {
 		const file = addHighlight(EMPTY, SENTENCE);
 		expect(removeHighlight(file, SENTENCE)).toBe(file);
-		expect(removeHighlight(file, SENTENCE, 'Old.')).toBe(file);
-		expect(removeHighlight(file, SENTENCE, 'Mine.')).toBe(EMPTY);
+		expect(removeHighlight(file, SENTENCE, ['Old.'])).toBe(file);
+		expect(removeHighlight(file, SENTENCE, ['Mine.'])).toBe(EMPTY);
 	});
 });
 
@@ -180,7 +196,7 @@ describe('setArticleNote', () => {
 	});
 
 	it('keeps both notes when the old one was not known', () => {
-		expect(parseHighlights(setArticleNote(PLAN, 'From the Kobo.', 'x')).note).toBe(
+		expect(parseHighlights(setArticleNote(PLAN, 'From the Kobo.', ['x'])).note).toBe(
 			'A note about the whole article.\n\nFrom the Kobo.',
 		);
 	});
@@ -188,15 +204,16 @@ describe('setArticleNote', () => {
 
 describe('mergeNote', () => {
 	it.each([
-		['replaces the note the sender knew', 'old', 'new', 'old', 'new'],
+		['replaces the note the sender knew', 'old', 'new', ['old'], 'new'],
 		['fills an empty note', '', 'new', undefined, 'new'],
 		['takes a longer version', 'one', 'one two', undefined, 'one two'],
 		['keeps a longer version', 'one two', 'one', undefined, 'one two'],
-		['keeps both otherwise', 'mine', 'theirs', 'other', 'mine\n\ntheirs'],
-		['removes a note the sender knew', 'old', '', 'old', ''],
-		['does not remove a note the sender did not know', 'mine', '', 'old', 'mine'],
-	])('%s', (_, current, next, was, expected) => {
-		expect(mergeNote(current, next, was)).toBe(expected);
-		expect(mergeNote(expected, next, was)).toBe(expected);
+		['replaces any note the sender knew', 'old', 'new', ['', 'old', 'older'], 'new'],
+		['keeps both otherwise', 'mine', 'theirs', ['other'], 'mine\n\ntheirs'],
+		['removes a note the sender knew', 'old', '', ['old'], ''],
+		['does not remove a note the sender did not know', 'mine', '', ['old'], 'mine'],
+	])('%s', (_, current, next, known, expected) => {
+		expect(mergeNote(current, next, known)).toBe(expected);
+		expect(mergeNote(expected, next, known)).toBe(expected);
 	});
 });

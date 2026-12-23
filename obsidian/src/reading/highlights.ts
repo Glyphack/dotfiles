@@ -20,7 +20,7 @@
  * You also type in it by hand, so a change touches only the text it is about
  * and everything else stays as it is, byte for byte.
  */
-import { collapse } from './passage';
+import { LETTER, collapse } from './passage';
 
 const RULE = '***';
 const RULE_LINE = /^\*\*\*\s*$/;
@@ -162,11 +162,22 @@ function quotesBetween(lines: Line[], from: number, to: number): Quote[] {
 	return quotes;
 }
 
-/** Adds a highlight, or its note when the passage is already there. */
-export function addHighlight(file: string, highlight: Highlight, was?: string): string {
-	const entry = findEntry(parseHighlights(file).entries, highlight);
+// `known` are the notes that the sender of a change knew. Only those are
+// replaced or removed.
+
+/**
+ * Adds a highlight, or its note when the passage is already there. `find` tells
+ * which entry is the same one.
+ */
+export function addHighlight(
+	file: string,
+	highlight: Highlight,
+	known: string[] = [],
+	find = findEntry<Entry>,
+): string {
+	const entry = find(parseHighlights(file).entries, highlight);
 	if (entry) {
-		return setNote(file, entry, mergeNote(entry.note, highlight.note, was));
+		return setNote(file, entry, mergeNote(entry.note, highlight.note, known));
 	}
 	const parts = [
 		highlight.text
@@ -187,9 +198,14 @@ export function addHighlight(file: string, highlight: Highlight, was?: string): 
 }
 
 /** Removes a highlight, unless it has a note that the sender did not know. */
-export function removeHighlight(file: string, highlight: Omit<Highlight, 'note'>, was = ''): string {
-	const entry = findEntry(parseHighlights(file).entries, highlight);
-	if (!entry || (entry.note && !same(entry.note, was))) {
+export function removeHighlight(
+	file: string,
+	highlight: Omit<Highlight, 'note'>,
+	known: string[] = [],
+): string {
+	// Only this one, and not another place with the same word.
+	const entry = findExactEntry(parseHighlights(file).entries, highlight);
+	if (!entry || (entry.note && !known.some((was) => same(entry.note, was)))) {
 		return file;
 	}
 	const after = file.slice(entry.end).replace(/^\r?\n/, '');
@@ -197,9 +213,9 @@ export function removeHighlight(file: string, highlight: Omit<Highlight, 'note'>
 	return after ? before + after : before.replace(/\n\r?\n$/, '\n');
 }
 
-export function setArticleNote(file: string, text: string, was?: string): string {
+export function setArticleNote(file: string, text: string, known: string[] = []): string {
 	const { note, noteStart, noteEnd } = parseHighlights(file);
-	const next = mergeNote(note, text, was);
+	const next = mergeNote(note, text, known);
 	if (next === note) {
 		return file;
 	}
@@ -216,25 +232,44 @@ export function setArticleNote(file: string, text: string, was?: string): string
  * knew the old one or it says the same. Otherwise both stay, because nothing
  * you wrote may get lost.
  */
-export function mergeNote(current: string, next: string, was?: string): string {
+export function mergeNote(current: string, next: string, known: string[] = []): string {
 	const note = cleanNote(next);
 	if (same(current, note)) {
 		return current;
 	}
-	if ((was !== undefined && same(current, was)) || contains(note, current)) {
+	if (known.some((was) => same(current, was)) || contains(note, current)) {
 		return note;
 	}
 	return contains(current, note) ? current : `${current}\n\n${note}`;
 }
 
+/**
+ * The entry of a passage. The Kobo can see the end of a sentence in another
+ * place, so a context inside the other is the same one. An empty one says nothing.
+ */
 export function findEntry<T extends Omit<Highlight, 'note'>>(
 	entries: T[],
 	highlight: Omit<Highlight, 'note'>,
 ): T | undefined {
-	const samePassage = entries.filter((entry) => same(entry.text, highlight.text));
+	const wanted = letters(highlight.context);
+	const places = entries
+		.filter((entry) => same(entry.text, highlight.text))
+		.map((entry) => ({ entry, context: letters(entry.context) }));
+	const isAlike = (context: string) => context.includes(wanted) || wanted.includes(context);
 	return (
-		samePassage.find((entry) => same(entry.context, highlight.context)) ??
-		samePassage.find((entry) => !entry.context || !collapse(highlight.context))
+		places.find(({ context }) => context === wanted) ??
+		places.find(({ context }) => context && isAlike(context)) ??
+		places.find(({ context }) => isAlike(context))
+	)?.entry;
+}
+
+export function findExactEntry<T extends Omit<Highlight, 'note'>>(
+	entries: T[],
+	highlight: Omit<Highlight, 'note'>,
+): T | undefined {
+	return entries.find(
+		({ text, context }) =>
+			same(text, highlight.text) && letters(context) === letters(highlight.context),
 	);
 }
 
@@ -269,6 +304,13 @@ function cleanNote(note: string): string {
 
 function same(a: string, b: string): boolean {
 	return collapse(a) === collapse(b);
+}
+
+/** To compare sentences: quotes, dashes and spaces are not the same everywhere. */
+export function letters(text: string): string {
+	return Array.from(collapse(text).toLowerCase())
+		.filter((char) => LETTER.test(char))
+		.join('');
 }
 
 function contains(text: string, part: string): boolean {

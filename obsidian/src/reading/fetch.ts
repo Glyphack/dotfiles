@@ -124,11 +124,11 @@ async function inHiddenPage(
 	}
 }
 
-function withTimeout<T>(promise: Promise<T>): Promise<T> {
+export function withTimeout<T>(promise: Promise<T>): Promise<T> {
 	return Promise.race([
 		promise,
 		sleep(TIMEOUT_MS).then((): never => {
-			throw new Error('The page takes too long.');
+			throw new Error('There is no answer.');
 		}),
 	]);
 }
