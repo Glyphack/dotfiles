@@ -1,0 +1,46 @@
+filters:
+  and:
+    - file.ext == "md"
+    - source
+properties:
+  note.title:
+    displayName: Title
+  note.site:
+    displayName: Site
+views:
+  - type: cards
+    name: Later
+    filters:
+      and:
+        - file.inFolder("Reading/Later")
+    order:
+      - note.title
+      - note.site
+    sort:
+      - property: file.ctime
+        direction: DESC
+    image: note.image
+  - type: cards
+    name: Inbox
+    filters:
+      and:
+        - file.inFolder("Reading/Inbox")
+    order:
+      - note.title
+      - note.site
+    sort:
+      - property: file.ctime
+        direction: DESC
+    image: note.image
+  - type: cards
+    name: Archive
+    filters:
+      and:
+        - file.inFolder("Reading/Archive")
+    order:
+      - note.title
+      - note.site
+    sort:
+      - property: file.ctime
+        direction: DESC
+    image: note.image
