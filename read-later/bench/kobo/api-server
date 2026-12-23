@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# What the Kobo bench finds in place of wrangler. Its worker_server.py calls
+# "wrangler d1 ..." and then "wrangler dev --ip <address> --port <port> ...".
+# This starts the server with SQLite with the token the bench made.
+[ "$1" = dev ] || exit 0
+. ./.dev.vars
+export TOKEN ADDRESS="$3" PORT="$5" DATABASE_FILE="$PWD/mailbox.sqlite"
+cd "$(dirname "$(realpath "$0")")/../../api"
+exec node --import tsx sqlite/server.ts

@@ -1,0 +1,30 @@
+<div id="readability-page-1" class="page"><div>
+<h1>The Craft of Small Tools</h1>
+<p>A small tool does one thing, and it does that thing where you already are. It does not ask you to move your work into it; it comes to the work.</p>
+<p>The trick, as <a href="https://en.wikipedia.org/wiki/Douglas_McIlroy">Doug McIlroy</a> put it, is to <em>write programs that work together</em> and expect the output of every program to become the input to another.</p>
+<figure><picture><source srcset="{BASE}/img/pipes-1200x600.png 2x" media="(min-width: 800px)"/><img src="{BASE}/img/pipes-600x300.png" alt="Pipes joining three boxes"/></picture><figcaption>Three programs, one pipeline.</figcaption></figure>
+<h2>Start with the boring part</h2>
+<p>Measure before you cut. Most tools fail not because they are wrong but because they answer a question nobody asked.</p>
+<p>In C++ a container is declared as <code>std::vector&lt;T&gt;</code>, and in a shell you chain commands with <code>a &amp;&amp; b</code>; both read the same once you know them.</p>
+<pre><code>for f in *.txt; do
+    wc -l "$f" &amp;&amp; echo "done: $f"
+done
+</code></pre>
+<p>Write the help text first. Users will try the obvious flag, then the second most obvious, and then nobody reads the manual.</p>
+<p>So the defaults matter more than the options. A default is a decision you make once for everyone.</p>
+<img src="{BASE}/img/defaults-480x320.png" srcset="{BASE}/img/defaults-480x320.png 1x, {BASE}/img/defaults-960x640.png 2x" alt="A switch set to on"/>
+<h2>What to leave out</h2>
+<ul>
+<li>Configuration files that nobody can find.</li>
+<li>A second way to do the same thing.</li>
+<li>Output that is pretty but cannot be parsed.</li>
+</ul>
+<blockquote><p>Perfection is achieved not when there is nothing more to add, but when there is nothing left to take away.</p></blockquote>
+<p>When in doubt, cut the feature and wait for someone to ask for it. Measure before you cut. Then cut.</p>
+<ol>
+<li>Make it work.</li>
+<li>Make it right.</li>
+<li>Make it fast, if anyone still cares.</li>
+</ol>
+<p>The best small tools are the ones you forget you are using.</p>
+</div></div>
