@@ -82,6 +82,40 @@ describe('readPage', () => {
 		]);
 	});
 
+	describe('with the picture of the image property', () => {
+		const read = (body: string, image = 'https://a.com/i/bread.jpg') =>
+			readPage(
+				html(`<meta property="og:image" content="${image}">`, `<article>${body}</article>`),
+				'https://a.com/bread',
+			)!;
+		const picturesIn = (content: string) => content.match(/!\[[^)]*\)/g) ?? [];
+		const bread = '<p><img src="i/bread.jpg" alt="Bread"></p>';
+
+		it('keeps it at its place in the text', () => {
+			const page = read(`<p>Before. ${TEXT}</p>${bread}<p>After. ${TEXT}</p>`);
+			expect(page.image).toBe('https://a.com/i/bread.jpg');
+			expect(page.content).toMatch(/^Before\.[^!]*\n\n!\[Bread\]\(https:\/\/a\.com\/i\/bread\.jpg\)\n\nAfter\./);
+		});
+
+		it('still finds the largest size for the property', () => {
+			const sizes = '<img src="i/bread.jpg" srcset="/s.jpg 300w, /l.jpg 2000w" alt="Bread">';
+			const page = read(`<p>${TEXT}</p><p>${sizes}</p><p>${TEXT}</p>`);
+			expect(page.image).toBe('https://a.com/l.jpg');
+			expect(picturesIn(page.content)).toHaveLength(1);
+		});
+
+		it('has it once when the page has it twice', () => {
+			const page = read(`${bread}<p>${TEXT}</p>${bread}<p>${TEXT}</p>`);
+			expect(picturesIn(page.content)).toHaveLength(1);
+		});
+
+		it('does not add one that is not in the text', () => {
+			const page = read(`<p>${TEXT}</p>`, 'https://a.com/card.png');
+			expect(page.image).toBe('https://a.com/card.png');
+			expect(picturesIn(page.content)).toEqual([]);
+		});
+	});
+
 	it('gives nothing for a page without its text', () => {
 		expect(readPage(html('', '<p>Turn on JavaScript.</p>'), 'https://a.com/x')).toBeNull();
 	});
