@@ -119,13 +119,20 @@ export function noteOf(page: Page): string {
 	return `---\n${lines.join('\n')}\n---\n${page.content}\n`;
 }
 
+/** A file name is at most 255 bytes, and "-highlights.md" can come behind it. */
+const MAX_NAME_BYTES = 200;
+
 /** The file name Web Clipper would give the note. */
 export function fileNameOf(title: string): string {
 	const name = title
 		.replace(/[#|^[\]<>:"/\\?*\p{Cc}]/gu, '')
 		.replace(/^\.+/, '')
 		.trim();
-	return Array.from(name).slice(0, 200).join('').trim() || 'Untitled';
+	const letters = Array.from(name).slice(0, MAX_NAME_BYTES);
+	while (new TextEncoder().encode(letters.join('')).length > MAX_NAME_BYTES) {
+		letters.pop();
+	}
+	return letters.join('').trim() || 'Untitled';
 }
 
 /** Empty when it is not a date: this goes into the properties without quotes. */

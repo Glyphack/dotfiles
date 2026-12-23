@@ -109,3 +109,9 @@ it.each([
 ])('makes a file name of %s', (title, name) => {
 	expect(fileNameOf(title)).toBe(name);
 });
+
+it('gives a file name that fits on the disk, also with letters of more than one byte', () => {
+	const name = fileNameOf('سلام '.repeat(60));
+	expect(new TextEncoder().encode(`${name}-highlights.md`).length).toBeLessThanOrEqual(255);
+	expect(name.startsWith('سلام سلام')).toBe(true);
+});
