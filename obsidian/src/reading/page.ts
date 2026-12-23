@@ -64,7 +64,7 @@ export function readPage(html: string, address: string): Page | null {
 		published: result.published,
 		site: result.site.trim(),
 		image: parseUrl(result.image) ? showTweetNames(result.image) : '',
-		content: pageText(showTweetNames(result.content)).trim(),
+		content: showTweetNames(result.content).trim(),
 	};
 }
 
@@ -144,7 +144,7 @@ export function noteOf(page: Page): string {
 		const isPlain = type === 'date' || filled === '';
 		return `${name}: ${isPlain ? filled : JSON.stringify(filled)}`.trimEnd();
 	});
-	return `---\n${lines.join('\n')}\n---\n${page.content}\n`;
+	return `---\n${lines.join('\n')}\n---\n${pageText(page.content)}\n`;
 }
 
 /** A file name is at most 255 bytes, and "-highlights.md" can come behind it. */
