@@ -214,7 +214,7 @@ export class ReadingView {
 		}
 	}
 
-	private async savePositions(): Promise<void> {
+	async savePositions(): Promise<void> {
 		for (const { file, article } of this.tabs.values()) {
 			if (!article?.scrolledAt) {
 				continue;

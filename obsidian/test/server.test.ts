@@ -1,6 +1,6 @@
 import type { RequestUrlParam, RequestUrlResponse } from 'obsidian';
 import { describe, expect, it } from 'vitest';
-import { Message, ReadingServer, Refused, joinMessages, notesIn } from '../src/reading/server';
+import { Message, ReadingServer, joinMessages, notesIn } from '../src/reading/server';
 
 const TOKEN = 'a made up token';
 
@@ -27,14 +27,12 @@ describe('ReadingServer', () => {
 	});
 
 	it('asks what the contract says', async () => {
-		const { requests, server: reading } = server(200, '{"ok":true,"messages":[]}');
-		expect(await reading.messages()).toEqual([]);
-		await reading.deleteArticle('https://b.com/?a=1&b=é');
-		await reading.deleteMessages([1, 2]);
+		const { requests, server: reading } = server(200, '{"ok":true,"version":"v","messages":[]}');
+		expect(await reading.messages()).toEqual({ version: 'v', messages: [] });
+		await reading.putInbox('[{"title":"é"}]', 'a1-2', 12);
 		expect(requests.map(({ method, url, body }) => [method, url, body])).toEqual([
 			['GET', 'https://a.com/reading/messages', undefined],
-			['DELETE', 'https://a.com/reading/article?url=https%3A%2F%2Fb.com%2F%3Fa%3D1%26b%3D%C3%A9', undefined],
-			['DELETE', 'https://a.com/reading/messages', '{"ids":[1,2]}'],
+			['PUT', 'https://a.com/reading/inbox?applied=12&version=a1-2', '[{"title":"é"}]'],
 		]);
 		expect(requests[0]!.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
 	});
@@ -43,22 +41,14 @@ describe('ReadingServer', () => {
 		['a wrong token', 401, '{"error":"x"}', 'token'],
 		['a sign-in page', 200, '<html>Welcome</html>', 'Something else'],
 		['another server', 200, '{"hello":1}', 'Something else'],
-		['a list that is not one', 200, '{"messages":{}}', 'Something else'],
+		['a list that is not one', 200, '{"version":"v","messages":{}}', 'Something else'],
 		['null', 200, 'null', 'Something else'],
 		['a server in trouble', 500, '{"error":"x"}', 'error 500'],
 		['a page of a proxy', 502, '<html>', 'error 502'],
 	])('fails on %s', async (_, status, body, message) => {
 		const { server: reading } = server(status, body);
 		await expect(reading.messages()).rejects.toThrow(message);
-		await expect(reading.deleteMessages([1])).rejects.toThrow(message);
-	});
-
-	it('tells a refused article from a failure', async () => {
-		const article = { url: 'https://b.com' } as never;
-		await expect(server(413, '{"error":"Too large."}').server.putArticle(article)).rejects.toThrow(
-			new Refused('Too large.'),
-		);
-		await expect(server(500, '{}').server.putArticle(article)).rejects.not.toBeInstanceOf(Refused);
+		await expect(reading.putInbox('[]', '', 0)).rejects.toThrow(message);
 	});
 });
 
