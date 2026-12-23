@@ -6,6 +6,7 @@
 import {
 	App,
 	Component,
+	FrontMatterCache,
 	MarkdownRenderer,
 	Menu,
 	Notice,
@@ -101,6 +102,12 @@ export class Reading {
 	private readonly sync: ReadingSync;
 	private queue: Promise<unknown> = Promise.resolve();
 	private isFetching = false;
+	/**
+	 * The properties of each note as they were last. After every change the app
+	 * has none until it has read the note again, and then an article or its
+	 * highlights would seem to be gone.
+	 */
+	private readonly properties = new WeakMap<TFile, FrontMatterCache | undefined>();
 	/** Highlights files that the app may not have indexed yet. */
 	private readonly newFiles = new Map<string, TFile>();
 	private readonly fetchSoon = debounce(() => void this.fetchLinks(), FETCH_DELAY_MS, true);
@@ -278,7 +285,11 @@ export class Reading {
 	}
 
 	private property(file: TFile, name: string): unknown {
-		return this.app.metadataCache.getFileCache(file)?.frontmatter?.[name];
+		const cache = this.app.metadataCache.getFileCache(file);
+		if (cache) {
+			this.properties.set(file, cache.frontmatter);
+		}
+		return this.properties.get(file)?.[name];
 	}
 
 	private address(file: TFile, property: string): string | null {
@@ -380,7 +391,7 @@ export class Reading {
 
 	private changeHighlights(url: string, change: (text: string) => string): Promise<void> {
 		return this.inOrder(() =>
-			this.changeFile(url, this.highlightsFile(url), change, () => {
+			this.changeFile(url, () => this.highlightsFile(url), change, () => {
 				const article = this.article(url);
 				const name = article?.basename ?? parseUrl(url)?.host ?? 'Article';
 				const link = article && this.app.metadataCache.fileToLinktext(article, HIGHLIGHTS);
@@ -395,10 +406,16 @@ export class Reading {
 
 	private async changeFile(
 		id: string,
-		file: TFile | null,
+		find: () => TFile | null,
 		change: (text: string) => string,
 		describe: () => NewFile | Promise<NewFile>,
 	): Promise<void> {
+		let file = find();
+		if (!file) {
+			// Right after the app opens, or when iCloud just brought the file.
+			await this.whenIndexed();
+			file = find();
+		}
 		if (file) {
 			return editFile(this.app, file.path, change);
 		}
@@ -436,7 +453,7 @@ export class Reading {
 		return this.inOrder(() =>
 			this.changeFile(
 				book.file,
-				this.bookFile(book.file),
+				() => this.bookFile(book.file),
 				// The Kobo is the only one that writes here, and always the same way.
 				(text) => addHighlight(text, highlight, known, findExactEntry),
 				async () => {
