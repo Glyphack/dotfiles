@@ -1,0 +1,202 @@
+import { describe, expect, it } from 'vitest';
+import {
+	addHighlight,
+	mergeNote,
+	newHighlightsFile,
+	parseHighlights,
+	removeHighlight,
+	setArticleNote,
+} from '../src/reading/highlights';
+
+const HEAD = '---\nhighlights_of: https://example.com/article\narticle: "[[Title]]"\n---\n';
+const EMPTY = newHighlightsFile('highlights_of: https://example.com/article\narticle: "[[Title]]"');
+const WORD = { text: 'set', context: 'The committee set a new date for the vote.', note: '' };
+const SENTENCE = { text: 'A whole sentence.', context: '', note: 'Mine.' };
+const PARAGRAPHS = { text: 'First one.\n\nSecond one.', context: '', note: '' };
+
+/** The example in the plan. */
+const PLAN = `${HEAD}
+A note about the whole article.
+
+***
+
+> set
+
+Context: The committee set a new date for the vote.
+
+My note, a link or a drawing.
+
+***
+`;
+
+describe('parseHighlights', () => {
+	it('reads the example of the plan', () => {
+		const { note, entries } = parseHighlights(PLAN);
+		expect(note).toBe('A note about the whole article.');
+		expect(entries).toHaveLength(1);
+		expect(entries[0]).toMatchObject({ ...WORD, note: 'My note, a link or a drawing.', line: 9 });
+	});
+
+	it('reads what it wrote', () => {
+		const file = [WORD, SENTENCE, PARAGRAPHS].reduce((text, entry) => addHighlight(text, entry), EMPTY);
+		expect(parseHighlights(file).note).toBe('');
+		expect(parseHighlights(file).entries.map(({ text, context, note }) => ({ text, context, note }))).toEqual([
+			WORD,
+			SENTENCE,
+			PARAGRAPHS,
+		]);
+		expect(file).toBe(`${HEAD}
+***
+
+> set
+
+Context: The committee set a new date for the vote.
+
+***
+
+> A whole sentence.
+
+Mine.
+
+***
+
+> First one.
+>
+> Second one.
+
+***
+`);
+	});
+
+	it('keeps quotes in a note with the note', () => {
+		const file = `${HEAD}\n***\n\n> set\n\nLike she said:\n\n> not a highlight\n\nand more\n\n***\n\n> other\n\n***\n`;
+		const { entries } = parseHighlights(file);
+		expect(entries.map(({ text }) => text)).toEqual(['set', 'other']);
+		expect(entries[0]?.note).toBe('Like she said:\n\n> not a highlight\n\nand more');
+	});
+
+	it('keeps quotes in the note about the article with that note', () => {
+		const file = `${HEAD}\nThoughts\n\n> a famous line\n\n***\n\n> set\n\n***\n`;
+		const { note, entries } = parseHighlights(file);
+		expect(note).toBe('Thoughts\n\n> a famous line');
+		expect(entries.map(({ text }) => text)).toEqual(['set']);
+	});
+
+	it('reads the last entry when its *** is missing', () => {
+		const { entries } = parseHighlights(`${HEAD}\n***\n\n> set\n\nmy note`);
+		expect(entries).toMatchObject([{ text: 'set', note: 'my note' }]);
+	});
+
+	it('reads both entries when the *** between them is missing', () => {
+		const { entries } = parseHighlights(
+			`${HEAD}\n***\n\n> one\n\nnote\n\n> set\n\nContext: They set it.\n\n***\n`,
+		);
+		expect(entries).toMatchObject([
+			{ text: 'one', note: 'note' },
+			{ text: 'set', context: 'They set it.' },
+		]);
+	});
+
+	it('takes text you typed between the first *** and the first passage as the article note', () => {
+		const { note, entries } = parseHighlights(`${HEAD}\n***\n\nTyped here\n\n> set\n\n***\n`);
+		expect(note).toBe('Typed here');
+		expect(entries).toMatchObject([{ text: 'set' }]);
+	});
+
+	it('is not confused by a file without front matter, by Windows line ends or by nothing', () => {
+		expect(parseHighlights('')).toMatchObject({ note: '', entries: [] });
+		expect(parseHighlights('> set\r\n\r\nnote\r\n\r\n***\r\n').entries).toMatchObject([
+			{ text: 'set', note: 'note' },
+		]);
+	});
+});
+
+describe('addHighlight', () => {
+	it('adds the same passage once', () => {
+		const once = addHighlight(EMPTY, WORD);
+		expect(addHighlight(once, WORD)).toBe(once);
+		expect(addHighlight(once, { ...WORD, text: ' set\n' })).toBe(once);
+		expect(addHighlight(once, { ...WORD, context: '' })).toBe(once);
+	});
+
+	it('adds the same word in another sentence', () => {
+		const file = addHighlight(addHighlight(EMPTY, WORD), { ...WORD, context: 'A set of rules.' });
+		expect(parseHighlights(file).entries).toHaveLength(2);
+	});
+
+	it('keeps everything typed by hand, byte for byte', () => {
+		const typed = `${HEAD}\n\n  My  thoughts\t\n\n> quoted\n***\n> set\nright under it  \n\n- a\n   - b\n\n\n***\nloose text\n\n\n> A whole sentence.\n\n\n\n![[drawing.excalidraw]]\n\n#tag   \n`;
+		const added = addHighlight(typed, PARAGRAPHS);
+		expect(added.startsWith(typed)).toBe(true);
+		const changed = addHighlight(added, { ...PARAGRAPHS, note: 'New.' });
+		expect(changed.startsWith(typed)).toBe(true);
+		expect(changed.replace('\n\nNew.', '')).toBe(added);
+		expect(removeHighlight(added, PARAGRAPHS).startsWith(typed)).toBe(true);
+	});
+
+	it('changes only the note of the entry it is about', () => {
+		const file = [WORD, SENTENCE, PARAGRAPHS].reduce((text, entry) => addHighlight(text, entry), EMPTY);
+		const changed = addHighlight(file, { ...SENTENCE, note: 'Better.' }, 'Mine.');
+		expect(changed).toBe(file.replace('Mine.', 'Better.'));
+		expect(addHighlight(changed, { ...SENTENCE, note: '' }, 'Better.')).toBe(
+			file.replace('\n\nMine.', ''),
+		);
+	});
+
+	it('does not let a *** in a note end the entry', () => {
+		const file = addHighlight(EMPTY, { ...SENTENCE, note: 'a\n***\nb' });
+		expect(parseHighlights(file).entries).toMatchObject([{ note: 'a\n* * *\nb' }]);
+		expect(addHighlight(file, { ...SENTENCE, note: 'a\n***\nb' })).toBe(file);
+	});
+});
+
+describe('removeHighlight', () => {
+	it('removes only that entry', () => {
+		const file = addHighlight(addHighlight(EMPTY, WORD), PARAGRAPHS);
+		expect(removeHighlight(file, WORD)).toBe(addHighlight(EMPTY, PARAGRAPHS));
+		expect(removeHighlight(file, SENTENCE)).toBe(file);
+	});
+
+	it('keeps an entry with a note the sender does not know', () => {
+		const file = addHighlight(EMPTY, SENTENCE);
+		expect(removeHighlight(file, SENTENCE)).toBe(file);
+		expect(removeHighlight(file, SENTENCE, 'Old.')).toBe(file);
+		expect(removeHighlight(file, SENTENCE, 'Mine.')).toBe(EMPTY);
+	});
+});
+
+describe('setArticleNote', () => {
+	it('puts the note at the top, once', () => {
+		const file = addHighlight(EMPTY, WORD);
+		const noted = setArticleNote(file, 'About it all.');
+		expect(noted).toBe(file.replace('---\n\n***', '---\n\nAbout it all.\n\n***'));
+		expect(setArticleNote(noted, 'About it all.')).toBe(noted);
+		expect(parseHighlights(noted)).toMatchObject({ note: 'About it all.', entries: [WORD] });
+	});
+
+	it('adds the *** when the first passage comes right after the front matter', () => {
+		const noted = setArticleNote(`${HEAD}\n> set\n\n***\n`, 'All.');
+		expect(parseHighlights(noted)).toMatchObject({ note: 'All.', entries: [{ text: 'set' }] });
+	});
+
+	it('keeps both notes when the old one was not known', () => {
+		expect(parseHighlights(setArticleNote(PLAN, 'From the Kobo.', 'x')).note).toBe(
+			'A note about the whole article.\n\nFrom the Kobo.',
+		);
+	});
+});
+
+describe('mergeNote', () => {
+	it.each([
+		['replaces the note the sender knew', 'old', 'new', 'old', 'new'],
+		['fills an empty note', '', 'new', undefined, 'new'],
+		['takes a longer version', 'one', 'one two', undefined, 'one two'],
+		['keeps a longer version', 'one two', 'one', undefined, 'one two'],
+		['keeps both otherwise', 'mine', 'theirs', 'other', 'mine\n\ntheirs'],
+		['removes a note the sender knew', 'old', '', 'old', ''],
+		['does not remove a note the sender did not know', 'mine', '', 'old', 'mine'],
+	])('%s', (_, current, next, was, expected) => {
+		expect(mergeNote(current, next, was)).toBe(expected);
+		expect(mergeNote(expected, next, was)).toBe(expected);
+	});
+});
