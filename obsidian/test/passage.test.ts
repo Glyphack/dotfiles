@@ -52,6 +52,16 @@ describe('PageText', () => {
 		expect(page.context(span)).toBe('');
 	});
 
+	it('keeps the half spaces of Persian in the passage and its sentence', () => {
+		const blocks = show('<p>\u200cاول. در مصاحبه\u200cای <b>می\u200cگوید</b> که نه. آخر.</p>');
+		const page = new PageText(blocks);
+		expect(page.text).toBe('اول. در مصاحبهای میگوید که نه. آخر.');
+		const word = blocks[0]!.querySelector('b')!.firstChild!;
+		const span = page.spanOf(select(word, 0, word, 7))!;
+		expect(page.passage(span)).toBe('می\u200cگوید');
+		expect(page.context(span)).toBe('در مصاحبه\u200cای می\u200cگوید که نه.');
+	});
+
 	it('gives nothing for a selection outside the text', () => {
 		const blocks = show('<p>Text</p>');
 		const other = document.body.appendChild(document.createElement('p'));
@@ -111,6 +121,14 @@ describe('findPassage', () => {
 	it('still finds the place when the sentence is cut in another way', () => {
 		const at = findPassage(text, 'set', 'Before. Person 4 will set table 4.')!.start;
 		expect(at).toBe(text.indexOf('Person 4') + 'Person 4 will '.length);
+	});
+
+	it('finds Persian with or without its half spaces', () => {
+		const [block] = show('<p>در مصاحبه\u200cای گفت.</p>');
+		const page = new PageText([block!]).text;
+		const at = findPassage(page, 'مصاحبه\u200cای', '');
+		expect(at).not.toBeNull();
+		expect(findPassage(page, 'مصاحبهای', '')).toEqual(at);
 	});
 
 	it('ignores line breaks and paragraphs', () => {

@@ -2,7 +2,7 @@
 import type { RequestUrlParam, RequestUrlResponse } from 'obsidian';
 import { Highlight, letters } from './highlights';
 import { parseUrl } from './links';
-import { collapse } from './passage';
+import { comparable } from './passage';
 
 type SendRequest = (request: RequestUrlParam) => Promise<RequestUrlResponse>;
 
@@ -52,7 +52,7 @@ export function joinMessages(messages: Message[]): Message[][] {
 function thingOf({ id, kind, article, body }: Message): string {
 	const { text, context, file } = body ?? {};
 	const plain = (value: unknown) => (typeof value === 'string' ? value : '');
-	const passage = [collapse(plain(text)), letters(plain(context))];
+	const passage = [comparable(plain(text)), letters(plain(context))];
 	switch (kind) {
 		case 'highlight':
 		case 'unhighlight':
