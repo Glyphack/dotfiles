@@ -45,7 +45,9 @@ export function readPage(html: string, address: string): Page | null {
 	const url = pageUrl(doc, address);
 	hideTweetNames(doc, address);
 	// parse() and not parseAsync(), which would ask other servers for the text.
-	const result = new Defuddle(doc, { url, markdown: true }).parse();
+	const defuddle = new Defuddle(doc, { url, markdown: true });
+	keepCoverImage(defuddle);
+	const result = defuddle.parse();
 	if (result.wordCount < MIN_WORDS) {
 		return null;
 	}
@@ -57,6 +59,26 @@ export function readPage(html: string, address: string): Page | null {
 		site: result.site.trim(),
 		image: parseUrl(result.image) ? showTweetNames(result.image) : '',
 		content: showTweetNames(result.content).trim(),
+	};
+}
+
+/** The part of Defuddle that takes the picture of the `image` property out of the text. */
+interface Inside {
+	defuddle: { _removeCoverImage(body: Element, image: string): string | undefined };
+}
+
+/**
+ * Defuddle does that to any picture without a caption, also to a diagram halfway
+ * the text, and has no option for it. So it does it to a copy, which still tells
+ * the address of the largest size. With the same picture twice, one is enough.
+ */
+function keepCoverImage(reader: Defuddle): void {
+	const { defuddle } = reader as unknown as Inside;
+	const remove = defuddle._removeCoverImage.bind(defuddle);
+	defuddle._removeCoverImage = (body, image) => {
+		const copy = body.cloneNode(true) as Element;
+		const largest = remove(copy, image);
+		return remove(copy, image) ? remove(body, image) : largest;
 	};
 }
 

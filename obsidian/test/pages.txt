@@ -1,4 +1,5 @@
 # One address per line. Add pages you save, then run: npm run test:pages
+https://stephango.com/baguette?__readwiseLocation=
 https://www.paulgraham.com/greatwork.html
 https://en.wikipedia.org/wiki/Marginalia
 https://ja.wikipedia.org/wiki/栞
