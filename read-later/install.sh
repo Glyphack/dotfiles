@@ -45,7 +45,8 @@ fi
 plugins="$KOBO/.adds/koreader/plugins"
 if [[ -d "$plugins" ]]; then
     echo "Installing the plugin on the Kobo"
-    rsync -rt --delete --exclude .DS_Store "$folder/kobo/readlater.koplugin/" "$plugins/readlater.koplugin/"
+    rm -rf "$plugins/readlater.koplugin"
+    cp -R "$folder/kobo/readlater.koplugin" "$plugins/"
 else
     echo "No Kobo with KOReader at $KOBO, so the plugin is not installed there. Connect it and run this again."
 fi
