@@ -7,8 +7,14 @@ local CHROME_PROFILE_DIR = os.getenv("HOME") .. "/Library/Application Support/Go
 
 local log = hs.logger.new("clay.windowChooser", "info")
 
+-- App icons made so far, by bundle id.
+local icons = {}
+
 local function bundleIcon(bundleId)
-	return hs.image.imageFromAppBundle(bundleId)
+	if not icons[bundleId] then
+		icons[bundleId] = hs.image.imageFromAppBundle(bundleId)
+	end
+	return icons[bundleId]
 end
 
 local function appIcon(app)
@@ -17,6 +23,10 @@ local function appIcon(app)
 		return nil
 	end
 	return bundleIcon(bundleId)
+end
+
+local function isRunning(bundleId)
+	return hs.application.applicationsForBundleID(bundleId)[1] ~= nil
 end
 
 local function elapsedMs(start)
@@ -54,6 +64,12 @@ end
 -- A macOS helper that runs the menu bar. Its untitled windows are not app windows.
 local MENU_BAR_AGENT_BUNDLE_ID = "com.apple.MenuBarAgent"
 
+-- True for a window that a helper program inside an app draws, such as the area
+-- Microsoft Teams shows its notifications in. Real windows belong to the app.
+local function isHelperWindow(win, app)
+	return (app:path() or ""):match("%.xpc/?$") ~= nil and not win:isStandard()
+end
+
 local WindowSource = {}
 WindowSource.__index = WindowSource
 
@@ -76,7 +92,8 @@ function WindowSource:load(done)
 		local id = win:id()
 		local app = win:application()
 		-- Menu bar icons, like the audio and video indicator, show up as windows with id 0.
-		if id and id ~= 0 and app and app:bundleID() ~= MENU_BAR_AGENT_BUNDLE_ID then
+		local isListed = id and id ~= 0 and app and app:bundleID() ~= MENU_BAR_AGENT_BUNDLE_ID
+		if isListed and not isHelperWindow(win, app) then
 			local appName = app:name()
 			local title = win:title()
 			if title == "" then
@@ -88,8 +105,10 @@ function WindowSource:load(done)
 				subText = "Window · " .. appName,
 				image = appIcon(app),
 				windowId = id,
+				appPath = app:path(),
+				isCurrent = id == focusedId,
 			}
-			if id == focusedId then
+			if choice.isCurrent then
 				choice.subText = "Current window · " .. appName
 				current = choice
 			else
@@ -141,11 +160,14 @@ function ChromiumTabSource:choicesFrom(tabs)
 		end
 	end
 	self.favicons:setImages(choices)
+	for _, choice in ipairs(choices) do
+		choice.pageIcon = choice.image ~= icon
+	end
 	return choices
 end
 
 function ChromiumTabSource:load(done)
-	if not hs.application.get(self.bundleId) then
+	if not isRunning(self.bundleId) then
 		done({})
 		return
 	end
@@ -194,8 +216,8 @@ end
 -- json output, an empty table when it prints nothing, or nil when it fails.
 function WezTermSource:cli(args, done)
 	local wezterm = hs.application.pathForBundleID(self.bundleId) .. "/Contents/MacOS/wezterm"
-	table.insert(args, 1, "cli")
-	runTask(wezterm, args, function(output)
+	local command = { "-u", "WEZTERM_UNIX_SOCKET", wezterm, "cli", table.unpack(args) }
+	runTask("/usr/bin/env", command, function(output)
 		if not output then
 			done(nil)
 			return
@@ -246,8 +268,10 @@ function WezTermSource:choicesFrom(panes)
 		if tab.paneCount > 1 then
 			subText = subText .. " · " .. tab.paneCount .. " panes"
 		end
+		local tabTitle = tab.activePane.tab_title or ""
 		table.insert(choices, {
 			text = tab.workspace .. " - " .. tab.activePane.title,
+			title = tabTitle ~= "" and tabTitle or tab.activePane.title,
 			subText = subText,
 			image = icon,
 			workspace = tab.workspace,
@@ -259,7 +283,7 @@ function WezTermSource:choicesFrom(panes)
 end
 
 function WezTermSource:load(done)
-	if not hs.application.get(self.bundleId) then
+	if not isRunning(self.bundleId) then
 		done({})
 		return
 	end

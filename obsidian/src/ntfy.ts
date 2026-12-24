@@ -6,23 +6,46 @@ export interface NtfyConfig {
 }
 
 export interface ScheduledNotification {
+	id: string;
 	title: string;
 	body: string;
-	delay: string;
+	// Seconds since the epoch.
+	at: number;
 }
+
+// The shortest delay ntfy accepts.
+const MIN_DELAY_SEC = 10;
 
 export async function sendScheduledNotification(
 	config: NtfyConfig,
 	notification: ScheduledNotification,
 ): Promise<void> {
-	const server = config.server.trim().replace(/\/+$/, '');
+	if (notification.at - Date.now() / 1000 < MIN_DELAY_SEC) {
+		return;
+	}
 	await requestUrl({
-		url: `${server}/${encodeURIComponent(config.topic)}`,
+		url: topicUrl(config),
 		method: 'POST',
 		body: notification.body,
 		headers: {
 			Title: notification.title,
-			In: notification.delay,
+			At: String(notification.at),
+			'X-Sequence-ID': notification.id,
 		},
 	});
+}
+
+export async function cancelScheduledNotification(
+	config: NtfyConfig,
+	id: string,
+): Promise<void> {
+	await requestUrl({
+		url: `${topicUrl(config)}/${id}`,
+		method: 'DELETE',
+	});
+}
+
+function topicUrl(config: NtfyConfig): string {
+	const server = config.server.trim().replace(/\/+$/, '');
+	return `${server}/${encodeURIComponent(config.topic)}`;
 }

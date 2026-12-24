@@ -9,19 +9,29 @@ import {
 	requestUrl,
 } from 'obsidian';
 import { Extension } from '@codemirror/state';
-import { LogEntry, LogInput } from './log';
+import { LogInput, LogLine, WeeklyLog } from './log';
 import { LogModal } from './log-modal';
 import {
+	CONTINUE_TIMER_URL,
 	DURATION_ERROR,
-	TrackTimeInput,
-	TrackTimeSession,
+	FocusStretch,
+	focusTitle,
 	parseDuration,
+	reminderId,
 } from './track-time';
 import { TrackTimeModal } from './track-time-modal';
 import { WeeklyNote } from './weekly-note';
-import { lastFocusSession } from './continue-focus';
-import { returnToPreviousApp } from './focus';
-import { sendScheduledNotification } from './ntfy';
+import {
+	FocusChange,
+	FocusLog,
+	parseFocusChange,
+	parseFocusLabel,
+} from './focus-log';
+import {
+	NtfyConfig,
+	cancelScheduledNotification,
+	sendScheduledNotification,
+} from './ntfy';
 import { dayHeader, todayStamp } from './dates';
 import { ensureFolder, ensureNote } from './vault';
 import { DEFAULT_SETTINGS, DotsSettings, DotsSettingTab } from './settings';
@@ -85,14 +95,19 @@ export default class DotsPlugin extends Plugin {
 			if (duration === null) {
 				throw new Error(DURATION_ERROR);
 			}
-			await this.trackTime({
-				category: params.category ?? '',
-				duration,
-				message: params.message ?? '',
-			});
+			await this.trackTime(focusTitle(params.category ?? '', params.message ?? ''), duration);
 		});
 		this.registerAction('dots-continue-focus', 'continue focus', () =>
 			this.continueFocus(),
+		);
+		this.registerAction('dots-pause-focus', 'log the pause', (params) =>
+			this.pauseFocus(parseFocusChange(params)),
+		);
+		this.registerAction('dots-resume-focus', 'log the resume', (params) =>
+			this.resumeFocus(parseFocusChange(params)),
+		);
+		this.registerAction('dots-stop-focus', 'log the early stop', (params) =>
+			this.stopFocus(parseFocusChange(params)),
 		);
 		this.addCommand({
 			id: 'log',
@@ -109,8 +124,8 @@ export default class DotsPlugin extends Plugin {
 			id: 'track-time',
 			name: 'Track time',
 			callback: () => {
-				new TrackTimeModal(this.app, (input) => {
-					this.trackTime(input).catch((error) => {
+				new TrackTimeModal(this.app, (title, minutes) => {
+					this.trackTime(title, minutes).catch((error) => {
 						new Notice(`Failed to track time: ${message(error)}`);
 					});
 				}).open();
@@ -340,22 +355,20 @@ export default class DotsPlugin extends Plugin {
 	}
 
 	async log(input: LogInput) {
-		const entry = LogEntry.fromInput(input, new Date());
+		const entry = LogLine.fromInput(input, new Date());
 		await this.weeklyNote.append(entry);
 		new Notice('Logged to weekly note.');
 	}
 
-	async trackTime(input: TrackTimeInput) {
-		const session = new TrackTimeSession(
-			input.category,
-			input.duration,
-			input.message,
-			new Date(),
-		);
-		await this.weeklyNote.append(session.logEntry());
-		new Notice(`Tracking ${session.goal} for ${session.durationMin} min.`);
-		this.startFocusSession(session);
-		await this.scheduleReminder(session);
+	async trackTime(title: string, minutes: number) {
+		const stretch = FocusStretch.fromNow(title, minutes);
+		await this.weeklyNote.append(stretch.logEntry());
+		new Notice(`Tracking ${parseFocusLabel(title).goal} for ${minutes} min.`);
+		if (Platform.isDesktopApp) {
+			openLink(stretch.timerUrl(minutes, this.app.vault.getName()));
+			openLink(`one-thing:?text=${encodeURIComponent(title)}`);
+		}
+		await this.scheduleReminder(stretch);
 	}
 
 	private async continueFocus() {
@@ -364,12 +377,51 @@ export default class DotsPlugin extends Plugin {
 			new Notice('No weekly note found.');
 			return;
 		}
-		const session = lastFocusSession(content, dayHeader(new Date()));
+		const session = new FocusLog(new WeeklyLog(content), dayHeader(new Date())).last();
 		if (session === null) {
 			new Notice('No focus session found today.');
 			return;
 		}
-		await this.trackTime(session);
+		if (!session.isPaused) {
+			await this.trackTime(session.title, session.minutes);
+			return;
+		}
+		if (!Platform.isDesktopApp) {
+			new Notice('This session is paused. Resume it on your computer.');
+			return;
+		}
+		openLink(CONTINUE_TIMER_URL);
+	}
+
+	private async pauseFocus(change: FocusChange) {
+		const logged = await this.weeklyNote.updateDay(change.start, (log, header) =>
+			new FocusLog(log, header).pause(change),
+		);
+		if (!logged) {
+			new Notice('Pause not logged, the focus session is not in the weekly note.');
+		}
+		await this.cancelReminder(change.start);
+	}
+
+	private async resumeFocus(change: FocusChange) {
+		await this.weeklyNote.updateDay(change.at, (log, header) =>
+			new FocusLog(log, header).endPause(change.at),
+		);
+		const stretch = new FocusStretch(change.title, change.at, change.end);
+		await this.weeklyNote.append(stretch.logEntry());
+		await this.scheduleReminder(stretch);
+	}
+
+	private async stopFocus(change: FocusChange) {
+		const logged = await this.weeklyNote.updateDay(change.start, (log, header) =>
+			new FocusLog(log, header).stop(change),
+		);
+		if (!logged) {
+			new Notice('Stop not logged, the focus session is not in the weekly note.');
+		}
+		if (change.pausedAt === null) {
+			await this.cancelReminder(change.start);
+		}
 	}
 
 	private registerAction(
@@ -386,37 +438,32 @@ export default class DotsPlugin extends Plugin {
 		});
 	}
 
+	// Hides Obsidian when the link asked for it.
 	private returnFocus(params: ObsidianProtocolData): void {
-		if (params.background === '1') {
-			returnToPreviousApp();
-		}
-	}
-
-	private startFocusSession(session: TrackTimeSession) {
-		if (!Platform.isDesktopApp) {
+		if (params.background !== '1' || !Platform.isMacOS || !Platform.isDesktopApp) {
 			return;
 		}
-		const { shell } = require('electron') as {
-			shell: {
-				openExternal(url: string, options?: { activate?: boolean }): Promise<void>;
-			};
-		};
-		void shell.openExternal(session.raycastUrl());
-		void shell.openExternal(session.oneThingUrl(), { activate: false });
+		const { remote } = require('electron') as { remote: { app: { hide(): void } } };
+		remote.app.hide();
 	}
 
-	private async scheduleReminder(session: TrackTimeSession) {
+	private scheduleReminder(stretch: FocusStretch) {
+		return this.remind((config) => sendScheduledNotification(config, stretch.reminder()));
+	}
+
+	private cancelReminder(start: Date) {
+		return this.remind((config) => cancelScheduledNotification(config, reminderId(start)));
+	}
+
+	private async remind(send: (config: NtfyConfig) => Promise<void>) {
 		const topic = this.settings.ntfyTopic.trim();
 		if (!topic) {
 			return;
 		}
 		try {
-			await sendScheduledNotification(
-				{ server: this.settings.ntfyServer, topic },
-				session.reminder(),
-			);
+			await send({ server: this.settings.ntfyServer, topic });
 		} catch (error) {
-			new Notice(`Failed to schedule reminder: ${message(error)}`);
+			new Notice(`Failed to update the reminder: ${message(error)}`);
 		}
 	}
 
@@ -424,6 +471,16 @@ export default class DotsPlugin extends Plugin {
 		await ensureFolder(this.app, DAILY_FOLDER);
 		await ensureNote(this.app, `${DAILY_FOLDER}/${todayStamp(new Date())}.md`);
 	}
+}
+
+// Opens a link to another app without bringing that app to the front.
+function openLink(url: string): void {
+	const { shell } = require('electron') as {
+		shell: {
+			openExternal(url: string, options?: { activate?: boolean }): Promise<void>;
+		};
+	};
+	void shell.openExternal(url, { activate: false });
 }
 
 function message(error: unknown): string {

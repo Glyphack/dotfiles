@@ -1,0 +1,26 @@
+{
+  "main": {
+    "id": "main",
+    "type": "split",
+    "direction": "vertical",
+    "children": [
+      {
+        "id": "tabs",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "note",
+            "type": "leaf",
+            "state": {
+              "type": "markdown",
+              "state": { "file": "quick/Quick note.md", "mode": "source", "source": false }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "left": { "id": "left", "type": "split", "children": [], "direction": "horizontal", "width": 200, "collapsed": true },
+  "right": { "id": "right", "type": "split", "children": [], "direction": "horizontal", "width": 200, "collapsed": true },
+  "active": "note"
+}

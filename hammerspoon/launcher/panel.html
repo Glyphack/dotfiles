@@ -1,0 +1,958 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline' file:; script-src 'unsafe-inline' file:">
+<title>Launcher</title>
+<link rel="stylesheet" href="../ui/panel.css">
+<style>
+  :root {
+    --key-edge: rgba(28, 28, 40, 0.06);
+    --field: rgba(255, 255, 255, 0.75);
+    --field-edge: rgba(28, 28, 40, 0.16);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --key-edge: rgba(255, 255, 255, 0.05);
+      --field: rgba(0, 0, 0, 0.22);
+      --field-edge: rgba(255, 255, 255, 0.15);
+    }
+  }
+
+  .list { position: absolute; inset: 0; padding: 6px 0 8px 8px; scroll-padding: 8px; }
+
+  .section {
+    padding: 11px 12px 7px 12px;
+    font-size: 11.5px; font-weight: 600; letter-spacing: 0.005em;
+    color: var(--faint);
+  }
+  .section:first-child { padding-top: 7px; }
+
+  .row { padding: 0 10px 0 12px; }
+
+  .icon { width: 24px; height: 24px; margin-right: 12px; }
+  /* app icons have an empty edge, so they are drawn larger than their box */
+  .icon img { width: 28px; height: 28px; margin: -2px; object-fit: contain; }
+  /* icons of web pages fill their whole square */
+  .row.page .icon img { width: 18px; height: 18px; margin: 0; border-radius: 4px; }
+  .icon .blank { width: 20px; height: 20px; border-radius: 5px; background: var(--blank); }
+  .icon .glyph {
+    display: grid; place-items: center;
+    width: 22px; height: 22px; border-radius: 6px;
+    background: var(--blank); color: var(--muted);
+  }
+  .icon .glyph svg { width: 13px; height: 13px; }
+  .icon .emoji { font-size: 20px; }
+
+  .title, .detail, .label { line-height: 1.4; white-space: nowrap; }
+  .title { flex: 0 1 auto; max-width: 68%; letter-spacing: -0.003em; }
+  .detail { flex: 1 1 0; min-width: 0; margin-left: 10px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; }
+  .detail:empty { margin-left: 0; }
+  .label { flex: none; margin-left: 16px; font-size: 12.5px; color: var(--faint); }
+  .row.selected .detail, .row.selected .label { color: var(--muted); }
+
+  .fields { flex: 0 1 auto; display: flex; gap: 6px; min-width: 0; margin-left: 12px; }
+  .field {
+    position: relative; flex: 0 1 auto; width: 170px; min-width: 56px; height: 26px; padding: 0 9px;
+    border-radius: 6px; background: var(--field);
+    box-shadow: inset 0 0 0 1px var(--field-edge);
+  }
+  .fields[data-count="2"] .field { width: 145px; }
+  .fields[data-count="3"] .field { width: 118px; }
+  .field:focus-within { box-shadow: inset 0 0 0 1.5px var(--muted); }
+  .field.missing { box-shadow: inset 0 0 0 1.5px var(--caret); }
+  /* a dot marks an empty field that has to be filled in */
+  .field.required.unfilled::after {
+    content: ""; position: absolute; top: 5px; right: 5px; width: 4px; height: 4px;
+    border-radius: 50%; background: var(--caret); pointer-events: none;
+  }
+  .field .value {
+    display: block; width: 100%; height: 26px; padding: 0; border: 0; outline: 0; resize: none;
+    font: 400 13px/26px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    color: var(--text); caret-color: var(--caret); background: none;
+    white-space: pre; overflow: hidden;
+    -webkit-user-select: text; user-select: text;
+  }
+  .field .value::placeholder { color: var(--faint); }
+  .field div.value { padding-right: 13px; text-overflow: ellipsis; -webkit-user-select: none; user-select: none; }
+  .field.unfilled div.value { color: var(--faint); }
+  .field .chevron { position: absolute; right: 9px; top: 10px; width: 8px; height: 8px; color: var(--muted); pointer-events: none; }
+  .field .chevron svg { display: block; width: 100%; height: 100%; }
+  .fields[data-count="2"] + .detail, .fields[data-count="3"] + .detail { visibility: hidden; }
+
+  .options {
+    position: absolute; z-index: 4; display: none;
+    padding: 4px; overflow-y: auto; overscroll-behavior: none;
+    border-radius: 9px; background: var(--menu);
+    box-shadow: 0 0 0 1px var(--edge), 0 8px 24px rgba(0, 0, 0, 0.22);
+  }
+  .options.shown { display: block; }
+  .options::-webkit-scrollbar { width: 0; }
+  .option {
+    height: 28px; padding: 0 9px; border-radius: 6px; font-size: 13px; line-height: 28px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .option.none { color: var(--faint); }
+  .option.active { background: var(--selected); }
+
+  kbd { box-shadow: inset 0 0 0 0.5px var(--key-edge); }
+  .hint { flex: none; width: 31px; margin-left: 12px; text-align: right; }
+  .hint kbd { min-width: 29px; padding: 0 4px; letter-spacing: 0.02em; color: var(--faint); }
+  .hint:empty { visibility: hidden; }
+  .row.selected .hint kbd, .command .hint kbd { color: var(--text); }
+
+  .empty {
+    position: absolute; inset: 0; display: none;
+    flex-direction: column; align-items: center; justify-content: center; gap: 9px;
+    padding: 0 60px 14px; text-align: center;
+  }
+  .empty.shown { display: flex; }
+  .empty svg { width: 30px; height: 30px; margin-bottom: 6px; color: var(--faint); opacity: 0.75; }
+  .empty .what { max-width: 100%; font-size: 15px; font-weight: 500; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .empty .why { font-size: 13px; line-height: 1.4; color: var(--faint); }
+
+  .footer .count { margin-right: auto; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .footer .main.off { opacity: 0.35; }
+  .footer .keys.off { display: none; }
+  .footer .divider { width: 1px; height: 14px; background: var(--line); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="g-search" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8.7" cy="8.7" r="5.7"/><path d="M13 13l4.2 4.2"/></g></symbol>
+  <symbol id="g-window" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M2 6h12"/></g></symbol>
+  <symbol id="g-script" viewBox="0 0 16 16"><path d="M3 4.2L6.8 8 3 11.8M8.4 12h4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="g-chevron" viewBox="0 0 8 8"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="panel" id="panel">
+  <div class="search">
+    <svg><use href="#g-search"/></svg>
+    <input id="input" type="text" placeholder="Switch or open" aria-label="Switch or open" role="combobox"
+      aria-expanded="true" aria-controls="list" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off">
+  </div>
+  <div class="body">
+    <div class="list" id="list" role="listbox"></div>
+    <div class="empty" id="empty">
+      <svg><use href="#g-search"/></svg>
+      <div class="what" id="what"></div>
+      <div class="why">Try fewer letters, or part of an address.</div>
+    </div>
+  </div>
+  <div class="footer">
+    <div class="count" id="count"></div>
+    <div class="keys main" id="main"><span id="action">Open</span><kbd>↵</kbd></div>
+    <div class="divider"></div>
+    <div class="keys off" id="fieldKeys"><span>Fields</span><kbd>⇥</kbd></div>
+    <div class="keys"><span>Move</span><kbd>↑</kbd><kbd>↓</kbd></div>
+    <div class="keys"><span id="escape">Close</span><kbd>esc</kbd></div>
+  </div>
+  <div class="options" id="options" role="listbox"></div>
+</div>
+
+<script src="../ui/panel.js"></script>
+<script>
+"use strict";
+(() => {
+  const panel = byId("panel"), input = byId("input"), list = byId("list");
+  const HINTS = 9;
+  const SECTIONS = { window: "Windows", tab: "Tabs", app: "Apps", script: "Your items", bookmark: "Your items" };
+  const ACTIONS = { window: "Switch to window", tab: "Switch to tab", app: "Open app", script: "Run script", bookmark: "Open link" };
+
+  // Icons by key. A row that is drawn before its icon arrives waits for it.
+  const icons = {
+    urls: new Map(),
+    waiting: new Map(),
+
+    add(urls) {
+      for (const [key, url] of Object.entries(urls || {})) {
+        this.urls.set(key, url);
+        const images = this.waiting.get(key) || [];
+        this.waiting.delete(key);
+        images.forEach((fill) => fill(url));
+      }
+    },
+
+    whenThere(key, fill) {
+      const url = this.urls.get(key);
+      if (url) {
+        fill(url);
+        return;
+      }
+      if (!this.waiting.has(key)) {
+        this.waiting.set(key, []);
+      }
+      this.waiting.get(key).push(fill);
+    },
+  };
+
+  // Short name of an argument for its empty field, and the full one for its tooltip.
+  const nameOf = (argument) => argument.placeholder || argument.title;
+  const tipOf = (argument) => argument.title || argument.placeholder;
+
+  // A field for a text. It is a text area of one line, because an input removes
+  // line breaks from pasted text.
+  class TextField {
+    constructor(data) {
+      this.data = data;
+      this.root = element("span", "field");
+      this.input = element("textarea", "value");
+      this.input.rows = 1;
+      this.input.wrap = "off";
+      Object.assign(this.input, { placeholder: nameOf(data), title: tipOf(data), value: data.default || "", spellcheck: false, autocomplete: "off" });
+      this.input.setAttribute("autocorrect", "off");
+      this.input.setAttribute("autocapitalize", "off");
+      this.input.setAttribute("aria-label", tipOf(data));
+      this.input.addEventListener("input", () => this.drawState());
+      this.root.append(this.input);
+      this.root.classList.toggle("required", !data.optional);
+      this.drawState();
+    }
+
+    get value() {
+      return this.input.value;
+    }
+
+    drawState() {
+      this.root.classList.toggle("unfilled", this.value === "");
+      this.root.classList.remove("missing");
+    }
+
+    // place says where the caret goes: "start", "end" or "all" for all text.
+    focus(place) {
+      this.input.focus();
+      const length = this.input.value.length;
+      this.input.setSelectionRange(place === "end" ? length : 0, place === "start" ? 0 : length);
+    }
+
+    // True when the caret cannot go further in the direction of step.
+    atEdge(step) {
+      const edge = step > 0 ? this.input.value.length : 0;
+      return this.input.selectionStart === edge && this.input.selectionEnd === edge;
+    }
+  }
+
+  // The open list of a dropdown. It lies over the whole panel, so the list of
+  // rows does not cut it off, and it stays between the search box and the footer.
+  const menu = {
+    root: byId("options"),
+    owner: null,
+    MARGIN: 5,
+    MAX_HEIGHT: 204,
+
+    show(owner, options) {
+      this.owner = owner;
+      this.root.replaceChildren(...options);
+      this.root.classList.add("shown");
+      this.place();
+    },
+
+    place() {
+      if (!this.owner) {
+        return;
+      }
+      const field = this.owner.root.getBoundingClientRect();
+      const body = document.querySelector(".body").getBoundingClientRect();
+      this.root.style.maxHeight = this.MAX_HEIGHT + "px";
+      this.root.style.width = Math.max(field.width, 150) + "px";
+      const below = body.bottom - field.bottom - 2 * this.MARGIN;
+      const above = field.top - body.top - 2 * this.MARGIN;
+      const fits = this.root.offsetHeight <= below || below >= above;
+      const height = Math.min(this.root.offsetHeight, fits ? below : above);
+      this.root.style.maxHeight = height + "px";
+      this.root.style.top = (fits ? field.bottom + this.MARGIN : field.top - this.MARGIN - height) + "px";
+      this.root.style.left = Math.min(field.left, innerWidth - this.root.offsetWidth - 10) + "px";
+    },
+
+    hide(owner) {
+      if (this.owner !== owner) {
+        return;
+      }
+      this.owner = null;
+      this.root.classList.remove("shown");
+    },
+  };
+
+  // How well query fits title, best first: 0 when title starts with it, 1 when a
+  // word in title does, 2 when title has its letters in order, -1 when it has not.
+  const fitOf = (title, query) => {
+    const text = title.toLowerCase();
+    if (text.startsWith(query)) {
+      return 0;
+    }
+    if (text.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(query))) {
+      return 1;
+    }
+    let next = 0;
+    for (const letter of query) {
+      next = text.indexOf(letter, next) + 1;
+      if (next === 0) {
+        return -1;
+      }
+    }
+    return 2;
+  };
+
+  // A field that is filled in by choosing one of a few options. Typing in it
+  // leaves only the options that match.
+  class ChoiceField {
+    constructor(data) {
+      this.data = data;
+      this.options = data.optional ? [{ title: "None", value: "" }, ...data.data] : data.data;
+      this.value = this.options.some((option) => option.value === data.default) ? data.default : "";
+      // what was typed while the list is open
+      this.query = "";
+      // the options in the open list, their elements, and the index of the active one
+      this.shown = [];
+      this.items = [];
+      this.active = 0;
+      this.root = element("span", "field choice");
+      this.input = element("div", "value");
+      this.input.tabIndex = -1;
+      this.input.title = tipOf(data);
+      this.input.setAttribute("role", "combobox");
+      this.input.setAttribute("aria-label", tipOf(data));
+      const chevron = element("span", "chevron");
+      chevron.append(drawing("chevron"));
+      this.root.append(this.input, chevron);
+      this.root.classList.toggle("required", !data.optional);
+      this.input.addEventListener("blur", () => this.close());
+      this.root.addEventListener("mousedown", () => this.onMouse());
+      this.drawState();
+    }
+
+    get isOpen() {
+      return menu.owner === this;
+    }
+
+    // The field shows what was typed, or else the chosen option.
+    drawState() {
+      const chosen = this.value !== "" && this.options.find((option) => option.value === this.value);
+      this.input.textContent = this.query || (chosen ? chosen.title : nameOf(this.data));
+      this.root.classList.toggle("unfilled", !chosen && this.query === "");
+    }
+
+    focus() {
+      this.input.focus();
+      this.search("");
+    }
+
+    atEdge() {
+      return true;
+    }
+
+    onMouse() {
+      if (document.activeElement !== this.input) {
+        this.focus();
+        return;
+      }
+      if (this.isOpen) {
+        this.close();
+        return;
+      }
+      this.search("");
+    }
+
+    // Opens the list with the options that match query, best first. The first one
+    // is active, or the chosen one when query is empty.
+    search(query) {
+      this.query = query;
+      const wanted = query.trim().toLowerCase();
+      this.shown = this.options
+        .map((option) => ({ option, fit: fitOf(option.title, wanted) }))
+        .filter((match) => match.fit >= 0)
+        .sort((a, b) => a.fit - b.fit)
+        .map((match) => match.option);
+      this.active = wanted ? 0 : Math.max(0, this.shown.findIndex((option) => option.value === this.value));
+      this.items = this.shown.map((option, index) => this.itemFor(option, index));
+      const noMatch = element("div", "option none");
+      noMatch.textContent = "No match";
+      menu.show(this, this.items.length > 0 ? this.items : [noMatch]);
+      this.drawState();
+      this.drawActive();
+    }
+
+    itemFor(option, index) {
+      const item = element("div", option.value === "" ? "option none" : "option");
+      item.textContent = option.title;
+      item.setAttribute("role", "option");
+      item.addEventListener("mousemove", (event) => {
+        if (pointer.moved(event)) {
+          this.activate(index);
+        }
+      });
+      item.addEventListener("click", () => this.take(index));
+      return item;
+    }
+
+    close() {
+      menu.hide(this);
+      this.query = "";
+      this.drawState();
+    }
+
+    drawActive() {
+      this.items.forEach((item, index) => item.classList.toggle("active", index === this.active));
+      const item = this.items[this.active];
+      if (item) {
+        item.scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    activate(index) {
+      this.active = index;
+      this.drawActive();
+    }
+
+    take(index) {
+      const option = this.shown[index];
+      if (option) {
+        this.value = option.value;
+        this.root.classList.remove("missing");
+      }
+      this.close();
+    }
+
+    // Returns true when the key was for the list of options.
+    onKey(event) {
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return false;
+      }
+      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+      const isLetter = event.key.length === 1;
+      if (isLetter) {
+        this.search(this.query + event.key);
+        return true;
+      }
+      if (!this.isOpen) {
+        if (step) {
+          this.search("");
+        }
+        return step !== undefined;
+      }
+      if (step) {
+        const count = this.shown.length;
+        this.activate(count > 0 ? (this.active + step + count) % count : 0);
+        return true;
+      }
+      if (event.key === "Backspace") {
+        this.search([...this.query].slice(0, -1).join(""));
+        return true;
+      }
+      if (event.key === "Enter") {
+        if (!event.repeat) {
+          this.take(this.active);
+        }
+        return true;
+      }
+      if (event.key === "Escape") {
+        this.close();
+        return true;
+      }
+      if (event.key === "Tab") {
+        this.take(this.active);
+      }
+      return false;
+    }
+  }
+
+  // The fields of one row.
+  class Form {
+    constructor(fields) {
+      this.root = element("span", "fields");
+      this.root.dataset.count = fields.length;
+      this.fields = fields.map((data) => (data.type === "dropdown" ? new ChoiceField(data) : new TextField(data)));
+      this.root.append(...this.fields.map((field) => field.root));
+    }
+
+    get values() {
+      return this.fields.map((field) => field.value);
+    }
+
+    // Index of the field that has the keyboard, -1 when none has.
+    get focused() {
+      return this.fields.findIndex((field) => field.input === document.activeElement);
+    }
+
+    // Marks the first field that still has to be filled in and goes there.
+    // Returns true when there is none.
+    check() {
+      const missing = this.fields.find((field) => !field.data.optional && field.value === "");
+      if (!missing) {
+        return true;
+      }
+      missing.focus("all");
+      missing.root.classList.add("missing");
+      return false;
+    }
+
+    hide() {
+      this.root.remove();
+    }
+  }
+
+  // The element of one row. It stays the same for as long as the row exists,
+  // so a new list only moves and changes what is different.
+  class RowView {
+    constructor(id) {
+      this.id = id;
+      this.data = {};
+      this.root = element("div", "row");
+      this.root.setAttribute("role", "option");
+      this.icon = element("span", "icon");
+      this.title = element("span", "title");
+      this.detail = element("span", "detail");
+      this.label = element("span", "label");
+      this.hint = element("span", "hint");
+      this.root.append(this.icon, this.title, this.detail, this.label, this.hint);
+      this.root.addEventListener("click", (event) => {
+        if (!event.target.closest(".fields")) {
+          pickRow(this.id);
+        }
+      });
+      this.root.addEventListener("mousemove", (event) => pointer.moveOver(this.id, event));
+      this.form = null;
+      this.selected = false;
+    }
+
+    draw(data, index) {
+      const old = this.data;
+      this.data = data;
+      ["title", "detail", "label"].forEach((name) => { this[name].textContent = data[name]; });
+      if (old.kind !== data.kind || old.icon !== data.icon || old.emoji !== data.emoji) {
+        this.drawIcon();
+      }
+      this.drawHint(index < HINTS ? "⌘" + (index + 1) : "");
+    }
+
+    // Shows the fields while the row is selected. What was typed stays in them.
+    drawForm() {
+      if (!this.selected || !this.data.fields) {
+        return;
+      }
+      if (!this.form) {
+        this.form = new Form(this.data.fields);
+      }
+      this.title.after(this.form.root);
+    }
+
+    hideForm() {
+      if (!this.form) {
+        return;
+      }
+      if (this.form.focused >= 0) {
+        input.focus();
+      }
+      this.form.hide();
+    }
+
+    clearForm() {
+      this.hideForm();
+      this.form = null;
+    }
+
+    drawIcon() {
+      const key = this.data.icon;
+      this.root.classList.toggle("page", this.data.pageIcon === true);
+      if (!key) {
+        const box = element("span", this.data.emoji ? "emoji" : "glyph");
+        box.append(this.data.emoji || drawing(this.data.kind));
+        this.icon.replaceChildren(box);
+        return;
+      }
+      if (!this.icon.firstChild) {
+        this.icon.replaceChildren(element("span", "blank"));
+      }
+      icons.whenThere(key, (url) => {
+        if (this.data.icon !== key) {
+          return;
+        }
+        const image = new Image();
+        image.decoding = "sync";
+        image.alt = "";
+        image.src = url;
+        this.icon.replaceChildren(image);
+      });
+    }
+
+    drawHint(text) {
+      this.hint.replaceChildren();
+      if (text) {
+        const key = document.createElement("kbd");
+        key.textContent = text;
+        this.hint.append(key);
+      }
+    }
+
+    select(selected) {
+      this.selected = selected;
+      this.root.classList.toggle("selected", selected);
+      this.root.setAttribute("aria-selected", String(selected));
+      if (selected) {
+        this.drawForm();
+        return;
+      }
+      this.hideForm();
+    }
+  }
+
+  const state = {
+    rows: [],
+    selected: null,
+    // number of the last query sent, and of the one the rows are for
+    sent: 0,
+    drawn: 0,
+    // true when enter was pressed before the rows of the last query arrived
+    pickWhenDrawn: false,
+  };
+  const views = new Map();
+
+  const viewOf = (id) => {
+    if (!views.has(id)) {
+      views.set(id, new RowView(id));
+    }
+    return views.get(id);
+  };
+
+  const selectedIndex = () => state.rows.findIndex((row) => row.id === state.selected);
+
+  const selectedRow = () => state.rows[selectedIndex()];
+
+  // The fields of the selected row, or null when it has none.
+  const currentForm = () => {
+    const view = views.get(state.selected);
+    return view && view.selected ? view.form : null;
+  };
+
+  const inFields = () => {
+    const form = currentForm();
+    return form !== null && form.focused >= 0;
+  };
+
+  const select = (index) => {
+    const row = state.rows[index];
+    const old = views.get(state.selected);
+    if (old && !(row && row.id === state.selected)) {
+      old.select(false);
+    }
+    state.selected = row ? row.id : null;
+    if (row) {
+      viewOf(row.id).select(true);
+    }
+    drawAction(row);
+  };
+
+  const scrollToSelected = () => {
+    const index = selectedIndex();
+    if (index < 0) {
+      return;
+    }
+    if (index === 0) {
+      list.scrollTop = 0;
+      return;
+    }
+    viewOf(state.selected).root.scrollIntoView({ block: "nearest" });
+  };
+
+  // Selects the row under the pointer, but only when the pointer itself moved.
+  // The list can also move under it, and that sends the same events.
+  const pointer = {
+    x: null,
+    y: null,
+
+    // True when the pointer is not where it was at the last call.
+    moved(event) {
+      const moved = this.x !== null && (this.x !== event.screenX || this.y !== event.screenY);
+      this.x = event.screenX;
+      this.y = event.screenY;
+      return moved;
+    },
+
+    moveOver(id, event) {
+      if (!this.moved(event) || id === state.selected || inFields()) {
+        return;
+      }
+      select(state.rows.findIndex((row) => row.id === id));
+    },
+
+    forget() {
+      this.x = null;
+      this.y = null;
+    },
+  };
+
+  const drawAction = (row) => {
+    byId("main").classList.toggle("off", !row);
+    byId("action").textContent = row ? ACTIONS[row.kind] : "Open";
+    byId("fieldKeys").classList.toggle("off", !row || !row.fields);
+    byId("escape").textContent = inFields() ? "Back" : "Close";
+  };
+
+  const drawEmpty = () => {
+    const none = state.rows.length === 0;
+    byId("empty").classList.toggle("shown", none);
+    if (!none) {
+      return;
+    }
+    byId("what").textContent = "No results for “" + input.value.trim() + "”";
+  };
+
+  // Makes nodes the content of the list. A node that keeps its place is not
+  // taken out, so a field in it keeps the keyboard.
+  const placeNodes = (nodes) => {
+    const wanted = new Set(nodes);
+    [...list.childNodes].forEach((node) => {
+      if (!wanted.has(node)) {
+        node.remove();
+      }
+    });
+    let next = list.firstChild;
+    nodes.forEach((node) => {
+      if (node === next) {
+        next = next.nextSibling;
+        return;
+      }
+      list.insertBefore(node, next);
+    });
+  };
+
+  const drawRows = () => {
+    const nodes = [];
+    let section = null;
+    state.rows.forEach((row, index) => {
+      if (input.value === "" && SECTIONS[row.kind] !== section) {
+        section = SECTIONS[row.kind];
+        const heading = element("div", "section");
+        heading.textContent = section;
+        nodes.push(heading);
+      }
+      const view = viewOf(row.id);
+      view.draw(row, index);
+      nodes.push(view.root);
+    });
+    const top = list.scrollTop;
+    placeNodes(nodes);
+    list.scrollTop = top;
+    menu.place();
+  };
+
+  const draw = (payload) => {
+    const sameQuery = payload.seq === state.drawn;
+    const oldIndex = selectedIndex();
+    state.rows = payload.rows;
+    state.drawn = payload.seq;
+    drawRows();
+    drawEmpty();
+    byId("count").textContent = state.rows.length === 1 ? "1 item" : state.rows.length ? state.rows.length + " items" : "";
+    if (!sameQuery) {
+      select(0);
+      scrollToSelected();
+      return;
+    }
+    const index = selectedIndex();
+    if (index >= 0) {
+      drawAction(state.rows[index]);
+      return;
+    }
+    select(Math.max(0, Math.min(oldIndex, state.rows.length - 1)));
+    scrollToSelected();
+  };
+
+  // Opens the selected row. One with fields is opened with their values once
+  // all needed ones are filled in.
+  const pick = () => {
+    const row = selectedRow();
+    if (!row) {
+      return;
+    }
+    const form = currentForm();
+    if (form && !form.check()) {
+      return;
+    }
+    post({ type: "pick", id: row.id, values: form ? form.values : [] });
+  };
+
+  const pickRow = (id) => {
+    select(state.rows.findIndex((row) => row.id === id));
+    pick();
+  };
+
+  const pickSelected = () => {
+    if (state.sent !== state.drawn) {
+      state.pickWhenDrawn = true;
+      return;
+    }
+    pick();
+  };
+
+  const move = (step) => {
+    const count = state.rows.length;
+    if (count > 0) {
+      select((selectedIndex() + step + count) % count);
+      scrollToSelected();
+    }
+  };
+
+  // Moves the keyboard from the search box to the first field, on to the next
+  // one, and from the last one back to the search box.
+  const moveField = (step, place) => {
+    const form = currentForm();
+    const stops = form.fields.length + 1;
+    const stop = (form.focused + 1 + step + stops) % stops;
+    if (stop > 0) {
+      form.fields[stop - 1].focus(place);
+      return;
+    }
+    input.focus();
+    if (place === "end") {
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  };
+
+  // Handles left and right at the edge of a text. Returns true when the
+  // keyboard went to another field.
+  const crossEdge = (event) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    const form = currentForm();
+    if (!step || !form || event.shiftKey || event.metaKey || event.altKey || event.ctrlKey) {
+      return false;
+    }
+    const at = form.focused;
+    if (at < 0) {
+      const atEnd = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
+      if (step < 0 || !atEnd) {
+        return false;
+      }
+    } else if (!form.fields[at].atEdge(step) || at + step >= form.fields.length) {
+      return false;
+    }
+    moveField(step, step > 0 ? "start" : "end");
+    return true;
+  };
+
+  // Steps of the keys that move the selection, by how they are pressed.
+  const moveOf = (event) => {
+    if (event.key === "ArrowDown") return 1;
+    if (event.key === "ArrowUp") return -1;
+    if (event.key === "Tab") return event.shiftKey ? -1 : 1;
+    if (!event.ctrlKey || event.metaKey || event.altKey) return 0;
+    return { n: 1, j: 1, p: -1, k: -1 }[event.key.toLowerCase()] || 0;
+  };
+
+  const onKey = (event) => {
+    if (event.key === "Meta") {
+      panel.classList.add("command");
+    }
+    // 229 is the key that ends the composing of a letter.
+    if (event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    const form = currentForm();
+    const field = form && form.fields[form.focused];
+    if (field?.onKey?.(event)) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key === "Tab" && form) {
+      event.preventDefault();
+      moveField(event.shiftKey ? -1 : 1, "all");
+      return;
+    }
+    if (crossEdge(event)) {
+      event.preventDefault();
+      return;
+    }
+    const step = moveOf(event);
+    if (step !== 0) {
+      event.preventDefault();
+      move(step);
+      return;
+    }
+    if (event.metaKey && /^[1-9]$/.test(event.key)) {
+      event.preventDefault();
+      const row = state.rows[Number(event.key) - 1];
+      if (row) {
+        pickRow(row.id);
+      }
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (!event.repeat) {
+        pickSelected();
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (field) {
+        input.focus();
+        return;
+      }
+      post({ type: "close" });
+    }
+  };
+
+  input.addEventListener("input", () => {
+    state.sent += 1;
+    state.pickWhenDrawn = false;
+    post({ type: "query", text: input.value, seq: state.sent });
+  });
+  document.addEventListener("keydown", onKey);
+  document.addEventListener("keyup", (event) => {
+    if (event.key === "Meta") {
+      panel.classList.remove("command");
+    }
+  });
+  // Clicks beside a field leave the keyboard where it is.
+  document.addEventListener("mousedown", (event) => {
+    if (!event.target.matches("input, textarea")) {
+      event.preventDefault();
+    }
+  });
+  list.addEventListener("scroll", () => menu.place());
+  for (const name of ["focusin", "focusout"]) {
+    document.addEventListener(name, () => setTimeout(() => drawAction(selectedRow())));
+  }
+
+  window.launcher = {
+    open(payload) {
+      input.value = "";
+      panel.classList.remove("command");
+      icons.add(payload.icons);
+      state.sent = payload.seq;
+      state.drawn = -1;
+      state.pickWhenDrawn = false;
+      pointer.forget();
+      list.scrollTop = 0;
+      draw(payload);
+    },
+
+    // Forgets everything typed in fields.
+    clear() {
+      views.forEach((view) => view.clearForm());
+    },
+
+    update(payload) {
+      icons.add(payload.icons);
+      if (payload.seq !== state.sent) {
+        return;
+      }
+      draw(payload);
+      if (state.pickWhenDrawn) {
+        state.pickWhenDrawn = false;
+        pick();
+      }
+    },
+
+    addIcons(urls) {
+      icons.add(urls);
+    },
+
+    reportPaint,
+  };
+  post({ type: "ready" });
+})();
+</script>
+</body>
+</html>

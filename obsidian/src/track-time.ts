@@ -1,100 +1,71 @@
-import { LogEntry } from './log';
+import { FOCUS_TAG, parseFocusLabel } from './focus-log';
+import { LogLine } from './log';
 import type { ScheduledNotification } from './ntfy';
 
-export interface TrackTimeInput {
-	category: string;
-	duration: number;
-	message: string;
-}
-
-export interface TrackTimeCategory {
-	value: string;
-	goal: string;
-}
-
-export const TRACK_TIME_CATEGORIES: TrackTimeCategory[] = [
-	{ value: 'writing', goal: 'Writing' },
-	{ value: 'programming', goal: 'Programming' },
-	{ value: 'work', goal: 'Work' },
-	{ value: 'reading', goal: 'Reading' },
-	{ value: 'afk', goal: 'AFK' },
-	{ value: 'break', goal: 'Break' },
-	{ value: 'track', goal: 'Track' },
-];
-
-export const DEFAULT_CATEGORY = 'writing';
+export const CATEGORIES = ['Writing', 'Programming', 'Work', 'Reading', 'AFK', 'Break', 'Track'];
+const FALLBACK_CATEGORY = 'Focus';
 export const DEFAULT_DURATION_MIN = 30;
 export const DURATION_ERROR = 'Duration must be a positive whole number of minutes.';
 
-const FALLBACK_GOAL = 'Focus';
-const FOCUS_BLOCKS: Record<string, string[]> = {
-	writing: ['writing-coding'],
-	programming: ['writing-coding'],
-};
+export const CONTINUE_TIMER_URL = 'hammerspoon://focus-continue';
 
-export class TrackTimeSession {
+function epochSeconds(date: Date): number {
+	return Math.floor(date.getTime() / 1000);
+}
+
+// The id of the reminder for the stretch of focus that began at start.
+export function reminderId(start: Date): string {
+	return `focus-${epochSeconds(start)}`;
+}
+
+// The category is accepted in any letter case.
+export function focusTitle(category: string, message: string): string {
+	const wanted = category.toLowerCase();
+	const goal = CATEGORIES.find((name) => name.toLowerCase() === wanted) ?? FALLBACK_CATEGORY;
+	return message ? `${goal}: ${message}` : goal;
+}
+
+// One unbroken stretch of focus.
+export class FocusStretch {
 	constructor(
-		public readonly category: string,
-		public readonly durationMin: number,
-		public readonly message: string,
+		public readonly title: string,
 		public readonly start: Date,
+		public readonly end: Date,
 	) {}
 
-	get goal(): string {
-		const found = TRACK_TIME_CATEGORIES.find((c) => c.value === this.category);
-		return found ? found.goal : FALLBACK_GOAL;
+	static fromNow(title: string, minutes: number): FocusStretch {
+		const now = new Date();
+		return new FocusStretch(title, now, new Date(now.getTime() + minutes * 60_000));
 	}
 
-	get end(): Date {
-		return new Date(this.start.getTime() + this.durationMin * 60_000);
-	}
-
-	get durationSec(): number {
-		return this.durationMin * 60;
-	}
-
-	get title(): string {
-		return this.message ? `${this.goal}: ${this.message}` : this.goal;
-	}
-
-	logEntry(): LogEntry {
-		return new LogEntry(`#focus-session ${this.title}`, null, this.start, this.end);
+	logEntry(): LogLine {
+		return LogLine.at(`${FOCUS_TAG} ${this.title}`, this.start, this.end);
 	}
 
 	reminder(): ScheduledNotification {
+		const { goal, message } = parseFocusLabel(this.title);
 		return {
-			title: this.goal,
-			body: this.message ? `Time is up: ${this.message}` : 'Time is up',
-			delay: `${this.durationMin}min`,
+			id: reminderId(this.start),
+			title: goal,
+			body: message ? `Time is up: ${message}` : 'Time is up',
+			at: epochSeconds(this.end),
 		};
 	}
 
-	raycastUrl(): string {
-		const params = new URLSearchParams({
-			goal: this.goal,
-			duration: String(this.durationSec),
-			mode: 'block',
-		});
-		const blocks = FOCUS_BLOCKS[this.category];
-		if (blocks) {
-			params.set('categories', blocks.join(','));
-		}
-		return `raycast://focus/start?${params.toString()}`;
-	}
-
-	oneThingUrl(): string {
-		return `one-thing:?text=${encodeURIComponent(this.title)}`;
+	// The link that starts the countdown. The vault is where the timer reports
+	// pauses and early stops.
+	timerUrl(minutes: number, vault: string): string {
+		const params = [
+			`title=${encodeURIComponent(this.title)}`,
+			`minutes=${minutes}`,
+			`start=${epochSeconds(this.start)}`,
+			`vault=${encodeURIComponent(vault)}`,
+		];
+		return `hammerspoon://focus-start?${params.join('&')}`;
 	}
 }
 
 export function parseDuration(raw: string): number | null {
-	const text = raw.trim();
-	if (!text) {
-		return DEFAULT_DURATION_MIN;
-	}
-	const minutes = Number(text);
-	if (!Number.isInteger(minutes) || minutes <= 0) {
-		return null;
-	}
-	return minutes;
+	const minutes = Number(raw.trim() || DEFAULT_DURATION_MIN);
+	return Number.isInteger(minutes) && minutes > 0 ? minutes : null;
 }

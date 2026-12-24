@@ -1,0 +1,8 @@
+{
+  "file-explorer:new-file": [],
+  "file-explorer:new-file-in-current-tab": [{ "modifiers": ["Mod"], "key": "N" }],
+  "switcher:open": [{ "modifiers": ["Mod"], "key": "P" }],
+  "command-palette:open": [{ "modifiers": ["Mod", "Shift"], "key": "P" }],
+  "app:delete-file": [{ "modifiers": ["Mod"], "key": "Backspace" }],
+  "workspace:close": []
+}

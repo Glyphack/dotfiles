@@ -1,5 +1,5 @@
-import { App, TFile, normalizePath } from 'obsidian';
-import { LogEntry, WeeklyLog } from './log';
+import { App, TFile } from 'obsidian';
+import { LogLine, WeeklyLog } from './log';
 import { dayHeader, weeklyStamp } from './dates';
 import { ensureFolder, insertTemplate } from './vault';
 
@@ -11,43 +11,60 @@ export class WeeklyNote {
 
 	async ensure(): Promise<TFile> {
 		await ensureFolder(this.app, WEEKLY_FOLDER);
-		const path = normalizePath(`${WEEKLY_FOLDER}/${weeklyStamp(new Date())}.md`);
-		const existing = this.app.vault.getAbstractFileByPath(path);
-		if (existing instanceof TFile) {
+		const existing = this.find(new Date());
+		if (existing) {
 			return existing;
 		}
 
 		// The core templates plugin inserts into the active editor,
 		// so a new note must be opened before applying the template.
-		const note = await this.app.vault.create(path, '');
+		const note = await this.app.vault.create(weeklyPath(new Date()), '');
 		await this.app.workspace.getLeaf().openFile(note);
 		await insertTemplate(this.app, WEEKLY_TEMPLATE);
 		return note;
 	}
 
-	async open(): Promise<TFile> {
-		const file = await this.ensure();
-		await this.app.workspace.getLeaf().openFile(file);
-		return file;
+	async open(): Promise<void> {
+		await this.app.workspace.getLeaf().openFile(await this.ensure());
 	}
 
 	async content(): Promise<string | null> {
-		const path = normalizePath(`${WEEKLY_FOLDER}/${weeklyStamp(new Date())}.md`);
-		const file = this.app.vault.getAbstractFileByPath(path);
-		if (!(file instanceof TFile)) {
-			return null;
-		}
-		return this.app.vault.read(file);
+		const file = this.find(new Date());
+		return file && this.app.vault.read(file);
 	}
 
-	async append(entry: LogEntry): Promise<TFile> {
-		const file = await this.ensure();
-		const header = dayHeader(new Date());
+	// Changes the log of a day. Returns false, and leaves the note alone, when
+	// the note does not exist or change returns false.
+	async updateDay(
+		day: Date,
+		change: (log: WeeklyLog, header: string) => boolean,
+	): Promise<boolean> {
+		const file = this.find(day);
+		if (!file) {
+			return false;
+		}
+		let changed = false;
 		await this.app.vault.process(file, (data) => {
 			const note = new WeeklyLog(data);
-			note.insert(header, entry);
-			return note.toString();
+			changed = change(note, dayHeader(day));
+			return changed ? note.toString() : data;
 		});
-		return file;
+		return changed;
 	}
+
+	async append(entry: LogLine): Promise<void> {
+		await this.ensure();
+		await this.updateDay(new Date(), (log, header) => {
+			log.insert(header, entry);
+			return true;
+		});
+	}
+
+	private find(day: Date): TFile | null {
+		return this.app.vault.getFileByPath(weeklyPath(day));
+	}
+}
+
+function weeklyPath(day: Date): string {
+	return `${WEEKLY_FOLDER}/${weeklyStamp(day)}.md`;
 }

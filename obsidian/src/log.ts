@@ -5,8 +5,6 @@ const TIME_PATTERN = /^(\d{1,2}):?(\d{2})$/;
 const STAMP = String.raw`\d{1,2}:\d{2}(?:\s*[AP]M)?`;
 const STAMP_PARTS = /^(\d{1,2}):(\d{2})(?:\s*([AP]M))?$/i;
 
-export const STAMP_RANGE = new RegExp(`^(${STAMP})-(${STAMP})`, 'i');
-
 export interface ClockTime {
 	hour: number;
 	minute: number;
@@ -39,87 +37,148 @@ export function parseStamp(text: string): ClockTime | null {
 	return { hour: (hour % 12) + (period === 'PM' ? 12 : 0), minute };
 }
 
+// One line of the log. startText and endText keep the clock style of the line.
+export class LogLine {
+	constructor(
+		private readonly startText: string,
+		private readonly endText: string | null,
+		public readonly message: string,
+	) {}
+
+	static at(message: string, start: Date, end: Date | null): LogLine {
+		return new LogLine(formatTime(start), end && formatTime(end), message);
+	}
+
+	static fromInput(input: LogInput, now: Date): LogLine {
+		const message = input.place ? `${input.message} place: ${input.place}` : input.message;
+		if (!input.from) {
+			return LogLine.at(message, now, null);
+		}
+		const time = parseTime(input.from);
+		if (time === null) {
+			throw new Error(TIME_ERROR);
+		}
+		return LogLine.at(message, applyTime(now, time), now);
+	}
+
+	static parse(line: string): LogLine | null {
+		const match = LOG_LINE_PARTS.exec(line.trim());
+		if (!match) {
+			return null;
+		}
+		return new LogLine(match[1] ?? '', match[2] ?? null, match[3] ?? '');
+	}
+
+	get isOpen(): boolean {
+		return this.endText === null;
+	}
+
+	get minutes(): number {
+		const start = parseStamp(this.startText);
+		const end = parseStamp(this.endText ?? '');
+		if (start === null || end === null) {
+			return 0;
+		}
+		const elapsed = minutesOfDay(end) - minutesOfDay(start);
+		return elapsed < 0 ? elapsed + 24 * 60 : elapsed;
+	}
+
+	startsAt(time: ClockTime): boolean {
+		return isSameTime(parseStamp(this.startText), time);
+	}
+
+	withEnd(end: Date): LogLine {
+		return new LogLine(this.startText, formatTime(end), this.message);
+	}
+
+	withNote(note: string): LogLine {
+		return new LogLine(this.startText, this.endText, `${this.message} (${note})`);
+	}
+
+	format(): string {
+		const range = this.endText === null ? '' : `-${this.endText}`;
+		return `${this.startText}${range} > ${this.message}`;
+	}
+}
+
 export interface LogInput {
 	message: string;
 	place: string;
 	from: string;
 }
 
-export class LogEntry {
-	constructor(
-		public readonly message: string,
-		public readonly place: string | null,
-		public readonly start: Date,
-		public readonly end: Date | null,
-	) {}
-
-	static fromInput(input: LogInput, now: Date): LogEntry {
-		const place = input.place ? input.place : null;
-		if (!input.from) {
-			return new LogEntry(input.message, place, now, null);
-		}
-		const time = parseTime(input.from);
-		if (time === null) {
-			throw new Error(TIME_ERROR);
-		}
-		return new LogEntry(input.message, place, applyTime(now, time), now);
-	}
-
-	format(): string {
-		let timestamp = formatTime(this.start);
-		if (this.end) {
-			timestamp += `-${formatTime(this.end)}`;
-		}
-		let line = `${timestamp} > ${this.message}`;
-		if (this.place) {
-			line += ` place: ${this.place}`;
-		}
-		return line;
-	}
-}
-
 const LOG_SEPARATOR = '***';
-const LOG_LINE = new RegExp(`^${STAMP}(?:-${STAMP})? > `, 'i');
+const DATE_HEADER = /^# (?:\[\[)?\d{4}-\d{2}-\d{2}(?:\]\])?$/;
+const LOG_LINE_PARTS = new RegExp(`^(${STAMP})(?:-(${STAMP}))? > (.*)$`, 'i');
+
+export interface PlacedLine {
+	index: number;
+	line: LogLine;
+}
 
 export class WeeklyLog {
 	private readonly lines: string[];
 
 	constructor(content: string) {
-		this.lines = splitLines(content);
+		this.lines = content.split('\n');
+		if (this.lines[this.lines.length - 1] === '') {
+			this.lines.pop();
+		}
 	}
 
-	insert(dateHeader: string, entry: LogEntry): void {
+	insert(dateHeader: string, entry: LogLine): void {
 		const headerIdx = this.findSection(dateHeader);
 		if (headerIdx === null) {
 			this.createSection(dateHeader, entry);
 			return;
 		}
 
-		const sectionEnd = this.findNextHeader(headerIdx) ?? this.lines.length;
+		const sectionEnd = this.findSectionEnd(headerIdx);
 		let insertAt = sectionEnd;
-		while (insertAt > headerIdx + 1) {
-			const previous = this.lines[insertAt - 1];
-			if (previous === undefined || previous.trim() !== '') {
-				break;
-			}
+		while (insertAt > headerIdx + 1 && this.lines[insertAt - 1]?.trim() === '') {
 			insertAt--;
 		}
 		if (this.hasSeparator(headerIdx, sectionEnd)) {
-			const lastLog = this.findLastLog(headerIdx, sectionEnd);
-			this.lines.splice(lastLog === null ? insertAt : lastLog + 1, 0, entry.format());
+			const lastLog = this.entries(dateHeader).pop();
+			this.lines.splice(lastLog ? lastLog.index + 1 : insertAt, 0, entry.format());
 			return;
 		}
 		this.lines.splice(insertAt, 0, '', LOG_SEPARATOR, '', entry.format());
+	}
+
+	// The log lines of a day, each with its position in the note.
+	entries(dateHeader: string): PlacedLine[] {
+		const headerIdx = this.findSection(dateHeader);
+		if (headerIdx === null) {
+			return [];
+		}
+		const sectionEnd = this.findSectionEnd(headerIdx);
+		const entries: PlacedLine[] = [];
+		for (let index = headerIdx + 1; index < sectionEnd; index++) {
+			const line = LogLine.parse(this.lines[index] ?? '');
+			if (line !== null) {
+				entries.push({ index, line });
+			}
+		}
+		return entries;
+	}
+
+	replace(index: number, line: LogLine): void {
+		this.lines[index] = line.format();
+	}
+
+	remove(index: number): void {
+		this.lines.splice(index, 1);
 	}
 
 	toString(): string {
 		return this.lines.join('\n') + '\n';
 	}
 
-	private createSection(dateHeader: string, entry: LogEntry): void {
+	private createSection(dateHeader: string, entry: LogLine): void {
 		const section = [dateHeader, '', LOG_SEPARATOR, '', entry.format(), ''];
-		const firstDateIdx = this.findFirstDateHeader();
-		if (firstDateIdx === null) {
+		const firstDateIdx = this.lines.findIndex((line) => DATE_HEADER.test(line.trim()));
+		if (firstDateIdx === -1) {
 			this.lines.push('', ...section);
 			return;
 		}
@@ -141,34 +200,22 @@ export class WeeklyLog {
 			.some((line) => line.trim() === LOG_SEPARATOR);
 	}
 
-	private findLastLog(from: number, to: number): number | null {
-		for (let i = to - 1; i > from; i--) {
-			if (LOG_LINE.test(this.lines[i] ?? '')) {
-				return i;
-			}
-		}
-		return null;
+	private findSectionEnd(headerIdx: number): number {
+		const next = this.lines.findIndex((line, i) => i > headerIdx && line.startsWith('# '));
+		return next === -1 ? this.lines.length : next;
 	}
+}
 
-	private findNextHeader(after: number): number | null {
-		for (let i = after + 1; i < this.lines.length; i++) {
-			if (this.lines[i]?.startsWith('# ')) {
-				return i;
-			}
-		}
-		return null;
-	}
+export function clockTime(date: Date): ClockTime {
+	return { hour: date.getHours(), minute: date.getMinutes() };
+}
 
-	private findFirstDateHeader(): number | null {
-		const dateHeader = /^# (?:\[\[)?\d{4}-\d{2}-\d{2}(?:\]\])?$/;
-		for (let i = 0; i < this.lines.length; i++) {
-			const stripped = this.lines[i]?.trim() ?? '';
-			if (dateHeader.test(stripped)) {
-				return i;
-			}
-		}
-		return null;
-	}
+function minutesOfDay(time: ClockTime): number {
+	return time.hour * 60 + time.minute;
+}
+
+function isSameTime(a: ClockTime | null, b: ClockTime): boolean {
+	return a !== null && a.hour === b.hour && a.minute === b.minute;
 }
 
 function formatTime(date: Date): string {
@@ -181,12 +228,4 @@ function applyTime(now: Date, time: ClockTime): Date {
 	const start = new Date(now);
 	start.setHours(time.hour, time.minute, 0, 0);
 	return start;
-}
-
-function splitLines(content: string): string[] {
-	const lines = content.split('\n');
-	if (lines.length > 0 && lines[lines.length - 1] === '') {
-		lines.pop();
-	}
-	return lines;
 }

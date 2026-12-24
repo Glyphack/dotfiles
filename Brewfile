@@ -82,8 +82,6 @@ cask "obs"
 cask "obsidian"
 # Programmable solid 3D CAD modeller
 cask "openscad@snapshot"
-# Control your tools with a few keystrokes
-cask "raycast"
 # To-do list
 cask "todoist-app"
 # GPU-accelerated cross-platform terminal emulator and multiplexer

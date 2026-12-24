@@ -14,31 +14,30 @@
 # @raycast.author glyphack
 # @raycast.description Log a timestamped message to today's section in the weekly Obsidian note
 
-from __future__ import annotations
-
+import json
 import subprocess
 import sys
-from dataclasses import dataclass, field
+import time
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
 FISH_SHELL = "/opt/homebrew/bin/fish"
 OBSIDIAN_BUNDLE_ID = "md.obsidian"
+PLUGIN_ID = "dots"
+DEFAULT_DURATION_MIN = 30
 
 
-def get_vault_name():
+def vault_with_plugin():
+    """Return the name of the vault in fish's $vault, or None when the dots plugin is not on."""
     result = subprocess.run(
-        [FISH_SHELL, "-lc", "echo $vault"],
-        capture_output=True,
-        text=True,
+        [FISH_SHELL, "-lc", "echo $vault"], capture_output=True, text=True
     )
-    if result.returncode != 0:
-        print(f"Fish exited with {result.returncode}: {result.stderr.strip()}")
-        sys.exit(1)
-    if not result.stdout.strip():
-        print("$vault is empty or not set in fish")
-        sys.exit(1)
-    return Path(result.stdout.strip()).name
+    path = Path(result.stdout.strip())
+    try:
+        enabled = json.loads((path / ".obsidian/community-plugins.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return path.name if PLUGIN_ID in enabled else None
 
 
 def obsidian_is_frontmost():
@@ -50,43 +49,70 @@ def obsidian_is_frontmost():
     return result.stdout.strip() == OBSIDIAN_BUNDLE_ID
 
 
-@dataclass
-class DotsAction:
-    name: str
-    params: dict[str, str | None] = field(default_factory=dict)
+def fail(message):
+    print(message)
+    sys.exit(1)
 
-    def url(self):
-        params = {"vault": get_vault_name()}
-        if not obsidian_is_frontmost():
-            params["background"] = "1"
-        params.update({key: value for key, value in self.params.items() if value})
-        return f"obsidian://dots-{self.name}?{urlencode(params, quote_via=quote)}"
 
-    def send(self):
-        result = subprocess.run(["open", "-g", self.url()], capture_output=True, text=True)
-        if result.returncode != 0:
-            print(f"Failed to open Obsidian: {result.stderr.strip()}")
-            sys.exit(1)
+def open_link(scheme, action, params):
+    query = urlencode({key: value for key, value in params.items() if value}, quote_via=quote)
+    result = subprocess.run(
+        ["open", "-g", f"{scheme}://{action}?{query}"], capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        fail(f"Failed to open the {scheme} link: {result.stderr.strip()}")
+
+
+def send_action(vault, name, params):
+    """Run an action of the dots plugin in Obsidian."""
+    params = {"vault": vault, **params}
+    if not obsidian_is_frontmost():
+        params["background"] = "1"
+    open_link("obsidian", f"dots-{name}", params)
+
+
+def start_unlogged(category, message, duration):
+    """Start a session that runs only in the Hammerspoon timer."""
+    minutes = duration or str(DEFAULT_DURATION_MIN)
+    if not minutes.isdecimal() or int(minutes) == 0:
+        fail("Duration must be a positive whole number of minutes.")
+    title = f"{category}: {message}" if message else category
+    open_link(
+        "hammerspoon",
+        "focus-start",
+        {"title": title, "minutes": minutes, "start": int(time.time())},
+    )
+    print(f"{category} for {minutes} min, not logged")
 
 
 def arg(i):
-    return sys.argv[i] if len(sys.argv) > i and sys.argv[i] else None
+    return sys.argv[i].strip() if len(sys.argv) > i else ""
 
 
 def log():
-    DotsAction("log", {"message": arg(1), "place": arg(2), "from": arg(3)}).send()
+    vault = vault_with_plugin()
+    if vault is None:
+        fail("Not logged, the dots plugin is not in your Obsidian vault")
+    send_action(vault, "log", {"message": arg(1), "place": arg(2), "from": arg(3)})
     print("Logged")
 
 
-def track_time(category):
-    DotsAction(
-        "track-time",
-        {"category": category, "duration": arg(1), "message": arg(2)},
-    ).send()
+def track_time(category, message, duration):
+    vault = vault_with_plugin()
+    if vault is None:
+        start_unlogged(category, message, duration)
+        return
+    params = {"category": category, "duration": duration, "message": message}
+    send_action(vault, "track-time", params)
 
 
 def continue_focus():
-    DotsAction("continue-focus").send()
+    vault = vault_with_plugin()
+    if vault is None:
+        open_link("hammerspoon", "focus-continue", {})
+        print("Continuing focus, not logged")
+        return
+    send_action(vault, "continue-focus", {})
     print("Continuing focus")
 
 

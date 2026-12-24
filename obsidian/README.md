@@ -32,9 +32,22 @@ The modal has these fields:
 Run the `Track time` command to start a focus session and log it to the weekly note.
 It writes the same kind of timestamped line as `Log`, tagged with `#focus-session` and the goal.
 
-On desktop it also opens a Raycast focus session for the goal and duration, and sets the goal in One Thing.
+On desktop it also starts a countdown in the menu bar with Hammerspoon, and sets the goal in One Thing.
+
+Pausing, resuming or stopping the countdown updates the log:
+
+```
+14:00-14:11 > #focus-session Programming: fix auth bug
+14:11-14:20 > Pause
+14:20-14:34 > #focus-session Programming: fix auth bug
+```
+
+A pause is its own line, and a resume starts a new focus line.
+A session that is stopped early ends at the time it was stopped, with `(stopped early, planned 25 min)` after it.
+The planned time is the length of the whole session.
 
 If the ntfy topic is set then it will also send a push notification when the session ends.
+Pausing or stopping the session cancels it.
 Useful to create a reminder when I'm on the phone and track time with the same action.
 
 ## Links
@@ -43,7 +56,8 @@ Scripts outside Obsidian use these links. They only pass the arguments and the p
 
 - `obsidian://dots-log?message=...&place=...&from=...` works like `Log`.
 - `obsidian://dots-track-time?category=...&duration=...&message=...` works like `Track time`.
-- `obsidian://dots-continue-focus` starts the last focus session of today again.
+- `obsidian://dots-continue-focus` starts the last focus session of today again, or resumes it when it is paused.
+- `obsidian://dots-pause-focus`, `obsidian://dots-resume-focus` and `obsidian://dots-stop-focus` are opened by the countdown to update the log.
 
 Add `background=1` to hide Obsidian again when it is done.
 

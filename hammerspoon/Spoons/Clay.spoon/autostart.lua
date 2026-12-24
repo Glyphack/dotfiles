@@ -4,6 +4,7 @@ local autostart = {}
 local log = hs.logger.new("clay.autostart", "info")
 
 local HIDE_DELAY = 2
+local PROCESS_KEY = "clay.autostart.process"
 
 local tasks = {}
 local hideTimers = {}
@@ -42,10 +43,24 @@ local function hide(bundleID)
 	end
 end
 
+-- True when this is a config reload. The process stays the same then.
+local function isReload()
+	local process = hs.processInfo.processID
+	local before = hs.settings.get(PROCESS_KEY)
+	hs.settings.set(PROCESS_KEY, process)
+	return before == process
+end
+
+local reloaded = isReload()
+
 -- Starts each app in bundleIDs that is not running yet and hides it a moment
 -- later. Menu bar apps are started but never hidden. Apps that are not installed
--- are skipped with a warning.
+-- are skipped with a warning. Does nothing on a config reload, so an app that
+-- was quit since then stays closed.
 function autostart.launch(bundleIDs)
+	if reloaded then
+		return
+	end
 	local toHide = {}
 	for _, bundleID in ipairs(bundleIDs) do
 		if not hs.application.pathForBundleID(bundleID) then

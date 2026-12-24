@@ -1,7 +1,7 @@
 -- KoboDraw: starts the kobo-draw hub, draws its live pen strokes as a
 -- transparent, click-through overlay on one screen, and opens a panel with
--- every action from one hotkey or its menu bar icon. Notes and elements
--- arrive as Excalidraw documents and elements.
+-- every action from one hotkey or, when asked for, a menu bar icon. Notes
+-- and elements arrive as Excalidraw documents and elements.
 --
 -- Usage, with this folder at ~/.hammerspoon/Spoons/KoboDraw.spoon:
 --   hs.loadSpoon("KoboDraw")
@@ -260,7 +260,7 @@ Hub.infoChanged = function(info)
 end
 
 ------------------------------------------------------------------------------
--- Panel: opened and closed by the hotkey and by the menu bar icon
+-- Panel: opened and closed by the hotkey and by the optional menu bar icon
 ------------------------------------------------------------------------------
 
 -- Binds the hotkey, replacing the previous binding.
@@ -284,8 +284,13 @@ local function iconImage()
     return image
 end
 
-local function showMenuIcon()
-    if menuIcon then return end
+-- Adds the menu bar icon, or removes the one an earlier run added.
+local function showMenuIcon(on)
+    if menuIcon and not on then
+        menuIcon:delete()
+        menuIcon = nil
+    end
+    if menuIcon or not on then return end
     menuIcon = hs.menubar.new(true, "kobodraw")
     if not menuIcon then return end
     menuIcon:setIcon(iconImage())
@@ -297,13 +302,15 @@ end
 -- Run
 ------------------------------------------------------------------------------
 
--- Starts the hub, starts the overlay hidden, binds the panel's hotkey, adds
--- the menu bar icon and, once the hub answers, prints in the console where
--- everything is. Calling it again restarts the overlay with the new options.
+-- Starts the hub, starts the overlay hidden, binds the panel's hotkey and,
+-- once the hub answers, prints in the console where everything is. Calling
+-- it again restarts the overlay with the new options.
 --
 -- opts, all optional:
 --   hotkey   { mods, key } that opens and closes the panel.
 --            Default { { "cmd", "ctrl", "alt" }, "p" }.
+--   menubar  true adds a menu bar icon that opens and closes the panel too.
+--            Default false.
 --   hub      a table of hub options, plus bin and log. Every other key is
 --            passed to kobodraw-hub as a flag. false leaves the hub alone.
 --   overlay  options for the overlay: url, screen, alpha, mapping,
@@ -317,7 +324,7 @@ function obj:run(opts)
     opts = opts or {}
     local hotkey = opts.hotkey or DEFAULT_HOTKEY
     bindPanel(hotkey[1], hotkey[2])
-    showMenuIcon()
+    showMenuIcon(opts.menubar == true)
     local _, err = Hub.start(opts.hub)
     local info = Hub.info()
     local url = info and info.ws or (opts.hub == false and opts.overlay and opts.overlay.url)

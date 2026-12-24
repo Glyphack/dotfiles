@@ -1,0 +1,6 @@
+{
+  "baseFontSize": 15,
+  "showRibbon": false,
+  "showViewHeader": false,
+  "enabledCssSnippets": ["float"]
+}

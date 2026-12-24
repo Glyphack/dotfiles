@@ -1,23 +1,22 @@
 import { App, Modal, Notice, Setting } from 'obsidian';
 import {
-	DEFAULT_CATEGORY,
 	DEFAULT_DURATION_MIN,
 	DURATION_ERROR,
-	TRACK_TIME_CATEGORIES,
-	TrackTimeInput,
-	TrackTimeSession,
+	CATEGORIES,
+	FocusStretch,
+	focusTitle,
 	parseDuration,
 } from './track-time';
 
 export class TrackTimeModal extends Modal {
-	private category = DEFAULT_CATEGORY;
+	private category = 'Writing';
 	private duration = String(DEFAULT_DURATION_MIN);
 	private message = '';
 	private preview!: HTMLElement;
 
 	constructor(
 		app: App,
-		private readonly onSubmit: (input: TrackTimeInput) => void,
+		private readonly onSubmit: (title: string, minutes: number) => void,
 	) {
 		super(app);
 	}
@@ -28,8 +27,8 @@ export class TrackTimeModal extends Modal {
 		const { contentEl } = this;
 
 		new Setting(contentEl).setName('Category').addDropdown((dropdown) => {
-			for (const category of TRACK_TIME_CATEGORIES) {
-				dropdown.addOption(category.value, category.goal);
+			for (const category of CATEGORIES) {
+				dropdown.addOption(category, category);
 			}
 			dropdown.setValue(this.category);
 			dropdown.onChange((value) => {
@@ -75,36 +74,22 @@ export class TrackTimeModal extends Modal {
 		this.renderPreview();
 	}
 
-	onClose(): void {
-		this.contentEl.empty();
+	private get title(): string {
+		return focusTitle(this.category, this.message.trim());
 	}
 
 	private renderPreview(): void {
 		this.preview.empty();
-		const session = this.session();
-		if (!session) {
+		const duration = parseDuration(this.duration);
+		if (duration === null) {
 			this.preview.setText('Enter a positive number of minutes.');
 			return;
 		}
 
 		this.preview.createEl('div', {
 			cls: 'dots-track-time-preview-line',
-			text: session.logEntry().format(),
+			text: FocusStretch.fromNow(this.title, duration).logEntry().format(),
 		});
-	}
-
-	private session(): TrackTimeSession | null {
-		const duration = parseDuration(this.duration);
-		if (duration === null) {
-			return null;
-		}
-
-		return new TrackTimeSession(
-			this.category,
-			duration,
-			this.message.trim(),
-			new Date(),
-		);
 	}
 
 	private submit(): void {
@@ -115,10 +100,6 @@ export class TrackTimeModal extends Modal {
 		}
 
 		this.close();
-		this.onSubmit({
-			category: this.category,
-			duration,
-			message: this.message.trim(),
-		});
+		this.onSubmit(this.title, duration);
 	}
 }

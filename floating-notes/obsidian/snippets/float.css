@@ -1,0 +1,27 @@
+/* Leaves only the note on screen, with an empty strip above it. */
+.status-bar,
+.titlebar,
+.sidebar-toggle-button {
+  display: none !important;
+}
+
+.workspace-tab-header-container {
+  height: 22px !important;
+  border: none !important;
+  padding: 0 !important;
+  background: var(--background-primary) !important;
+}
+
+.workspace-tab-header-container > * {
+  display: none !important;
+}
+
+.workspace-leaf-content[data-type="markdown"] .cm-scroller,
+.workspace-leaf-content[data-type="markdown"] .markdown-preview-view {
+  padding: 0 18px 18px !important;
+}
+
+.inline-title {
+  font-size: 1.15em;
+  margin-bottom: 0.4em;
+}

@@ -12,6 +12,8 @@ set -gx DOTFILES_DIR ~/Programming/dotfiles
 set -gx DOTFILES ~/Programming/dotfiles
 set -gx WORKTREES_DIR $PROGRAMMING_DIR/wk
 set -gx SCRATCH_DIR $PROGRAMMING_DIR/scratch
+# local.fish can set another vault
+test -n "$vault"; or set -gx vault ~/Documents/vault
 
 # Tools
 set -gx GOPATH $HOME/go

@@ -42,14 +42,8 @@ install_tools() {
     eval "$(mise activate bash --shims)"
 }
 
-# Installs the Obsidian plugin into the vault set by the fish config.
 install_vault_plugin() {
-    local vault
-    vault="$(fish -lc 'echo $vault')"
-    if [[ -z "$vault" ]]; then
-        echo "Skipping the Obsidian plugin because vault is not set."
-        return
-    fi
+    local vault="$1"
     local output
     if ! output="$(cd obsidian && vault="$vault" npm run install-vault 2>&1)"; then
         echo "$output"
@@ -125,7 +119,12 @@ setup_mac() {
     install_tools
     uv run karabiner/build.py
     restart_karabiner
-    install_vault_plugin
+    local vault
+    vault="$(fish -lc 'echo $vault')"
+    mkdir -p "$vault"
+    install_vault_plugin "$vault"
+    floating-notes/build.sh
+    uv run floating-notes/setup_obsidian.py "$vault"
 }
 
 case "${1:-}" in

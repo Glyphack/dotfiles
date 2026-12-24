@@ -60,10 +60,6 @@ export class LogModal extends Modal {
 		});
 	}
 
-	onClose(): void {
-		this.contentEl.empty();
-	}
-
 	private grow(input: HTMLTextAreaElement): void {
 		input.setCssStyles({ height: '' });
 		input.setCssStyles({
