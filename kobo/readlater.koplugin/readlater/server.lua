@@ -398,7 +398,8 @@ function Server:post(messages, early)
     for _, message in ipairs(messages) do
         local k = key(message)
         if self.taken[k] then
-            self.taken[k] = nil
+            -- Still ahead of its call when it is only listed again.
+            self.taken[k] = early
         else
             left[#left + 1] = message
         end
@@ -479,8 +480,8 @@ end
 Sends what several calls would send, in as few requests as the server
 allows: calls is a list of { function name, its arguments... }. The calls
 are then made as always, each finds its message sent and answers at once.
-When this fails they are not marked, so each one sends for itself and one
-the server refuses does not hold back the others.
+When this fails the ones that did not go are not marked, so each of those
+sends for itself and one the server refuses does not hold back the others.
 ]]
 function Server:ahead(calls)
     local messages = {}

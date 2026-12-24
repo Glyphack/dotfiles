@@ -16,9 +16,10 @@ local _ = require("gettext")
 
 local Dialogs = {}
 
--- Shows a message until tapped.
-function Dialogs.tell(text)
-    UIManager:show(InfoMessage:new{ text = text })
+-- Shows a message until tapped. after_work: a tap from before it was there
+-- does not close it.
+function Dialogs.tell(text, after_work)
+    UIManager:show(InfoMessage:new{ text = text, flush_events_on_show = after_work })
 end
 
 -- Shows a message and paints it at once, for a step that blocks the

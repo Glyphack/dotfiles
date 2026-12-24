@@ -9,6 +9,8 @@ A KOReader plugin, [readlater.koplugin](../kobo/readlater.koplugin), fetches the
 - the computer that has the vault, over the Wi-Fi at home: [server/](server/)
 - an API, from anywhere: [api/](api/)
 
+A Sync asks for the whole Inbox in one request, and sends what changed in all articles in one other. Links you saved and highlights in your own books go in requests of their own, when there are any. The Kobo shows one message meanwhile, names an article only while it downloads it, and says at the end what was done. Tap the message to stop: it asks before the next request.
+
 ## Install
 
 On the Mac, with the Kobo connected:

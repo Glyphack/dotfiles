@@ -142,20 +142,23 @@ T.case("first sync: downloads the Inbox with one request, highlights wait for th
     T.eq(#e.dev.built, 2, "nothing is built again")
 end)
 
-T.case("the screen names an article only when there is something to send for it", function()
+T.case("the screen gets a line for each download, and nothing else", function()
     local e = setup()
     e.add("One", "<p>The quick brown fox jumps over the lazy dog.</p>")
     e.add("Two")
+    e.store:add_link("https://example.org/a")
     e.quiet()
-    local function lines()
-        e.progress = {}
-        e.quiet()
-        return e.progress
+    for i, line in ipairs({ "1 of 3: One", "1 of 3: One, picture 1 of 1", "2 of 3: Two", "2 of 3: Two, picture 1 of 1",
+        "3 of 3: Saved", "3 of 3: Saved, picture 1 of 1" }) do
+        T.eq(e.progress[i], "Downloading " .. line)
     end
-    T.same(lines(), { "Reading the inbox", "Comparing the articles" })
+    T.eq(#e.progress, 6)
+    e.progress = {}
     e.dev:highlight(e.file("One"), "quick brown fox", "my note")
-    e.dev:highlight(e.file("One"), "lazy dog")
-    T.same(lines(), { "Reading the inbox", "Comparing the articles", "Article 1 of 2: One" })
+    e.dev:highlight(e.file("Two"), "Text")
+    e.store:add_link("https://example.org/a")
+    e.quiet()
+    T.same(e.progress, {})
 end)
 
 T.case("two notes about one address are one article, on every sync", function()
@@ -491,33 +494,150 @@ T.case("nothing is removed after a failed or a cancelled listing", function()
     T.eq(e.sync().removed, 1)
 end)
 
-T.case("a fatal failure midway loses nothing; the next run completes", function()
-    local e = setup()
-    e.add("One", "<p>alpha beta gamma</p>")
-    e.add("Two", "<p>delta epsilon zeta</p>")
+-- Three synced articles with something of every kind to send: One has a new
+-- highlight, a changed note and a removed highlight, Two a new place and a
+-- note on the article, Three is finished with a new highlight.
+local function busy(side)
+    local e = setup(side)
+    e.add("One", "<p>alpha beta gamma delta</p>")
+    e.add("Two", nil, { note = "old" })
+    e.add("Three", "<p>one two three</p>")
     e.quiet()
-    local a = e.dev:highlight(e.file("One"), "alpha beta")
-    local b = e.dev:highlight(e.file("Two"), "delta epsilon")
-    e.article("Two").highlights[1] = { text = "zeta", context = "", note = "theirs" }
-    e.add("Three")
-    e.server.fail = function(_, body)
-        return body and body[1].article == address("Two") and { status = 502 } or nil
+    e.changed = e.dev:highlight(e.file("One"), "alpha beta", "first")
+    local gone = e.dev:highlight(e.file("One"), "delta")
+    e.quiet()
+    e.server.sent_before = #e.server.messages
+    if side == Sides.api then
+        -- Obsidian has applied them.
+        for _, m in ipairs(e.server:fetched()) do e.server:apply(m) end
+        e.server.sent_before = 0
     end
+    e.changed.note = "second"
+    e.dev:remove_item(e.file("One"), gone)
+    e.dev:highlight(e.file("One"), "gamma", "new")
+    e.dev:open(e.file("Two"))
+    e.dev:close()
+    e.dev.books[e.file("Two")].page, e.dev.books[e.file("Two")].last_read = 41, 1800000000
+    e.record("Two").edits = { note = "thoughts" }
+    e.dev:highlight(e.file("Three"), "two", "last words")
+    e.dev.books[e.file("Three")].finished = true
+    e.server.requests = {}
+    return e
+end
+-- In the order of their addresses.
+local ALL = "highlight gamma > new, highlight alpha beta > second (first), unhighlight delta, "
+    .. "highlight two > last words, progress 1, move archive, article_note thoughts (old), progress 0.4"
+local function sent_now(e)
+    local all = e.server.messages
+    e.server.messages = { unpack(all, e.server.sent_before + 1) }
+    local text = e.sent()
+    e.server.messages = all
+    return text
+end
+-- What Obsidian has after all of it, and nothing of it twice.
+local function arrived(e)
+    local one = e.article("One").highlights
+    table.sort(one, function(a, b) return a.text < b.text end)
+    T.eq(#one, 2)
+    T.eq(one[1].text .. " > " .. one[1].note, "alpha beta > second")
+    T.eq(one[2].text .. " > " .. one[2].note, "gamma > new")
+    T.eq(e.article("Two").note, "thoughts")
+    T.near(e.article("Two").progress, 0.4)
+    T.eq(e.article("Three"), nil)
+end
+
+T.case("the changes of all articles go in one request, and its answer settles them all", function()
+    for _, side in ipairs({ Sides.computer, Sides.api }) do
+        local e = busy(side)
+        local r = e.quiet()
+        T.same(e.server.requests, { "GET /inbox", "POST /messages" })
+        T.eq(sent_now(e), ALL)
+        T.same(r.sent, { links = 0, highlights = 2, notes = 1, deleted = 1, positions = 2, edits = 1, moved = 1 })
+        T.eq(r.removed, 1)
+        e.server.requests = {}
+        e.quiet()
+        T.same(e.server.requests, { "GET /inbox" }, "nothing is sent again")
+        if side == Sides.api then
+            for _, m in ipairs(e.server:fetched()) do e.server:apply(m) end
+        end
+        arrived(e)
+        e.server.requests = {}
+        e.quiet()
+        T.same(e.server.requests, { "GET /inbox" })
+    end
+end)
+
+T.case("the request fails: nothing is settled, and the next sync sends all of it", function()
+    local e = busy()
+    e.add("Four")
+    e.server.fail = function(_, body) return body and { status = 502 } or nil end
     local r = e.sync()
     T.eq(r.ok, false)
     T.eq(r.stopped.kind, "status")
-    T.eq(r.stopped.step, "highlights")
-    T.eq(r.sent.highlights, 1, "the first article's highlight went")
-    T.truthy(e.record("One").highlights[a.readlater_id], "saved")
-    T.eq(b.readlater_id, nil)
-    T.eq(e.record("Three"), nil, "the download had not started")
+    T.eq(r.stopped.step, "documents")
+    T.same(r.sent, { links = 0, highlights = 0, notes = 0, deleted = 0, positions = 0, edits = 0, moved = 0 })
+    T.eq(e.record("Four"), nil, "the download had not started")
+    T.eq(e.record("One").edits, nil, "nothing made up waits")
+    T.eq(e.waiting("One"), 3)
+    T.eq(e.waiting("Two"), 2)
+    T.eq(e.waiting("Three"), 2)
     e.server.fail = nil
-    r = e.quiet()
-    T.eq(r.sent.highlights, 1)
-    T.truthy(b.readlater_id)
-    T.eq(r.pending, 1)
-    T.truthy(e.record("Three"))
-    T.eq(#e.article("One").highlights, 1, "nothing sent twice")
+    e.quiet()
+    T.eq(sent_now(e), ALL)
+    arrived(e)
+    T.truthy(e.record("Four"))
+end)
+
+T.case("the answer is lost: the list goes again and nothing is there twice", function()
+    for _, side in ipairs({ Sides.computer, Sides.api }) do
+        local e = busy(side)
+        e.server.lose = true
+        local r = e.sync()
+        T.eq(r.ok, false)
+        T.eq(sent_now(e), ALL, "the server has them")
+        e.server.lose = nil
+        e.quiet()
+        if side == Sides.api then
+            -- Nobody told the device, and Obsidian's copy may be old: all again.
+            T.eq(sent_now(e), ALL .. ", " .. ALL)
+            for _, m in ipairs(e.server:fetched()) do e.server:apply(m) end
+        end
+        arrived(e)
+        e.server.requests = {}
+        e.quiet()
+        T.same(e.server.requests, { "GET /inbox" })
+        T.eq(e.dev.files[e.file("Three")], nil)
+        for _, item in ipairs(e.dev.books[e.file("One")].items) do T.truthy(item.readlater_id) end
+    end
+end)
+
+T.case("a refused list goes article by article: only the refused message is left behind", function()
+    -- applied: the computer takes the rest of a refused list, the API nothing.
+    for _, applied in ipairs({ false, true }) do
+        local e = busy()
+        e.refuse("highlight", "no gammas", "gamma")
+        local refuse = e.server.fail
+        e.server.fail = function(what, body)
+            local answer = refuse(what, body)
+            for _, m in ipairs(answer and applied and body or {}) do
+                if m.body.text ~= "gamma" then e.server:apply(m) end
+            end
+            return answer
+        end
+        local r = e.sync()
+        T.truthy(r.ok)
+        T.eq(texts(r), "One: Obsidian did not take this highlight: gamma")
+        -- All, then One's three, then those one by one; Three and Two.
+        T.same(e.server.requests, { "GET /inbox", "POST /messages", "POST /messages", "POST /messages",
+            "POST /messages", "POST /messages", "POST /messages", "POST /messages" })
+        T.eq(sent_now(e), (ALL:gsub("^highlight gamma > new, ", "")))
+        T.eq(#e.article("One").highlights, 1)
+        T.eq(e.article("Two").note, "thoughts")
+        T.eq(r.removed, 1)
+        e.server.fail, e.server.requests = nil, {}
+        e.quiet()
+        T.same(e.server.requests, { "GET /inbox" })
+    end
 end)
 
 T.case("a fatal failure of an article's update stops at step documents, and nothing is claimed", function()
@@ -533,7 +653,7 @@ T.case("a fatal failure of an article's update stops at step documents, and noth
     T.eq(e.quiet().sent.positions, 1)
 end)
 
-T.case("cancel between articles and during a download", function()
+T.case("cancel after the changes were sent and during a download", function()
     local e = setup()
     e.add("One")
     e.add("Two")
@@ -547,7 +667,7 @@ T.case("cancel between articles and during a download", function()
     local r = e.sync()
     T.eq(r.ok, false)
     T.eq(r.stopped.kind, "cancelled")
-    T.eq(r.sent.positions, 1)
+    T.eq(r.sent.positions, 2, "what the request brought is noted down")
     -- During a download: Epub's progress asks too.
     e.add("Three")
     e.cancel = function() return #e.dev.built > 2 end
@@ -776,7 +896,6 @@ T.case("links saved on the device go first, once, and their pages come down in t
     T.same(e.server.requests, { "POST /messages", "GET /inbox" }, "together, and before the Inbox is read")
     T.eq(r.taken.articles, 3, "the article that was there and the two pages")
     T.same(e.store:links(), {})
-    T.eq(e.progress[1], "Saving link 1 of 2")
     T.eq(e.quiet().sent.links, 0)
     T.eq(#e.server.messages, 2, "not sent again")
 end)
@@ -857,7 +976,7 @@ T.case("one article: its note, highlights and move are sent and nothing else hap
     e.server.requests = {}
     no_problems(e.send("One"))
     T.eq(e.sent(), "highlight quick brown fox > mine, article_note thoughts, move archive")
-    T.same(e.server.requests, { "POST /messages", "POST /messages" })
+    T.same(e.server.requests, { "POST /messages" })
     T.truthy(item.readlater_id)
     T.falsy(e.waiting("One"))
     T.truthy(e.dev.files[file], "the file stays until a Sync")
@@ -907,14 +1026,12 @@ T.case("one article in pieces: a stop comes after a change was sent, never befor
     for i = 1, 40 do e.dev:highlight(file, "word" .. i, "note " .. i) end
     e.record("One").edits = { note = "thoughts" }
     T.eq(e.waiting("One"), 41)
-    -- The time is always up: the smallest piece there is. The highlights go
+    -- The time is always up: the smallest piece there is. All of it goes
     -- together.
     e.cancel = function(written) return written == true end
     e.server.requests = {}
-    T.eq(e.send("One").stopped.kind, "cancelled")
-    T.same(e.server.requests, { "POST /messages" })
-    T.eq(e.waiting("One"), 1)
     T.truthy(e.send("One").ok)
+    T.same(e.server.requests, { "POST /messages" })
     T.eq(e.waiting("One"), nil)
     T.eq(#e.article("One").highlights, 40)
     T.eq(e.article("One").note, "thoughts")
@@ -1145,6 +1262,7 @@ T.case("what was sent is noted down before the next request", function()
     e.dev.books[FILE].page = 50
     local noted
     e.server.fail = function(_, body)
+        if body and #body > 1 then return { status = 400 } end
         if body and body[1].kind == "progress" then noted = e.saved():find('"mine"', 1, true) ~= nil end
     end
     e.quiet()

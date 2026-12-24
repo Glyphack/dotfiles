@@ -119,7 +119,7 @@ const OPERATIONS = [
 		await kobo.do('close');
 		const before = requests.length;
 		await koboSync();
-		check('one request for the Inbox and one for each article with changes', same(names(requests.slice(before)), ['GET /inbox 200', 'POST /messages 200', 'POST /messages 200']), names(requests.slice(before)));
+		check('one request for the Inbox and one for the changes of both articles', same(names(requests.slice(before)), ['GET /inbox 200', 'POST /messages 200']), names(requests.slice(before)));
 		const vault = await equal('a word with a note, a sentence and two paragraphs are in the vault after one sync, once');
 		check('the word is the seventh of ten', vault.includes(`${WORD} 7: about seven`), vault);
 		check('paragraphs stay apart', read(MARKS).includes(`> ${SENTENCE(20)}\n> Nothing`) && read(MARKS).includes('\n> Paragraph 21 begins here.\n'), read(MARKS));

@@ -123,14 +123,16 @@ local function hide(run)
     end
 end
 
--- The message on the screen, at most once a second: e-ink is slow.
+-- The message on the screen, with a line of what takes long, at most once a
+-- second: e-ink is slow.
 local function show(run, text)
     if run.done or (run.shown and now() - run.shown < 1) then
         return
     end
     hide(run)
     run.message = InfoMessage:new{
-        text = _("Syncing with Obsidian before sleep…\nPress the power button to skip.") .. "\n\n" .. text,
+        text = _("Syncing with Obsidian before sleep…\nPress the power button to skip.")
+            .. (text and "\n\n" .. text or ""),
         dismissable = false,
     }
     UIManager:show(run.message)
@@ -143,6 +145,7 @@ local function connect(run)
     if NetworkMgr:isWifiOn() and NetworkMgr:isConnected() then
         return true
     end
+    show(run, _("Waiting for Wi-Fi…"))
     local limit = now() + Sleep.CONNECT
     local wifi_was_on = NetworkMgr.wifi_was_on == true
     -- true: under way; false: failed, and KOReader cleared wifi_was_on; nil:
@@ -167,12 +170,13 @@ end
 
 local function work(run)
     local plugin = run.plugin
-    show(run, _("Waiting for Wi-Fi…"))
     if not connect(run) then
         SyncUI.remember(plugin, true, stopped(run) and _("The sync was skipped before Wi-Fi was connected.")
             or _("Wi-Fi did not connect, so nothing was synced."))
         return
     end
+    run.shown = nil
+    show(run)
     run.deadline = now() + Sleep.LIMIT
     local report, why = SyncUI.engine(plugin, {
         progress = function(text) show(run, text) end,

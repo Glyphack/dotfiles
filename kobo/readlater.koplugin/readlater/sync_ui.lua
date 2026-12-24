@@ -1,6 +1,6 @@
 --[[
-Sync on the screen: Wi-Fi, then the sync engine (sync.lua) with a message
-that follows it and can stop it, then a report. Also what happens when a
+Sync on the screen: Wi-Fi, then the sync engine (sync.lua) with one message
+that can stop it, then a report. Also what happens when a
 book of the library is opened: a position taken from Obsidian is jumped to
 and highlights that waited for the book are placed. And what the owner
 changes in an article while Wi-Fi is on is sent soon after
@@ -8,9 +8,10 @@ changes in an article while Wi-Fi is on is sent soon after
 the sync before sleep (sleep.lua).
 
 The engine blocks the screen while it talks to the server. It runs inside
-KOReader's Trapper, which shows each progress line and, when the message
-was tapped, asks whether to stop. The engine asks between requests, so a
-stop takes effect after the request under way.
+KOReader's Trapper, which shows the message, and another line only while
+articles are downloaded. Before each request the engine asks whether to
+stop, and a tap on the message is looked for then (SyncUI.sync), so a stop
+takes effect after the request under way.
 
 `plugin` as in menu.lua. In tests plugin.shared also holds `https` and `zip`.
 
@@ -35,6 +36,11 @@ local SyncUI = {}
 -- Seconds one request to the server may take, and one picture.
 SyncUI.DEADLINE = 60
 SyncUI.PICTURE_DEADLINE = 30
+-- Seconds until the next look whether the message of a sync was tapped, and
+-- how long a look takes. KOReader ignores taps for the first 0.8 seconds of
+-- a message, so an earlier look would lose them.
+SyncUI.LOOK_FOR_TAP = 1
+SyncUI.LOOK = 0.1
 -- Sending what the owner just changed, in seconds: after a choice in the
 -- menu, without a touch after a change in the book, until the next look
 -- while something else is on the screen, for one request and for one piece
@@ -391,7 +397,7 @@ function SyncUI.show_report(report)
     if long then
         Dialogs.show_text(_("Obsidian sync"), text)
     else
-        Dialogs.tell(text)
+        Dialogs.tell(text, true)
     end
 end
 
@@ -405,19 +411,47 @@ local function send_drawings(report)
     end))
 end
 
+-- Whether Trapper's message was tapped since it is there. Trapper itself only
+-- looks when it shows another text, which costs a refresh of the screen. This
+-- gives KOReader's loop a turn; a tap closes the message, which resumes this
+-- coroutine with false.
+local function tapped()
+    local co = coroutine.running()
+    local function go_on() coroutine.resume(co, true) end
+    UIManager:scheduleIn(SyncUI.LOOK, go_on)
+    if coroutine.yield() then
+        return false
+    end
+    UIManager:unschedule(go_on)
+    return true
+end
+
 -- The sync itself, inside Trapper (see the top).
 function SyncUI.sync(plugin)
-    local stopped = false
+    local stopped, shown, looked = false, nil, nil
     local function progress(text)
         if not stopped and not Trapper:info(text) then
             stopped = true
         end
+        shown, looked = text, SyncUI.now()
+    end
+    local function cancelled()
+        if not stopped and SyncUI.now() - looked >= SyncUI.LOOK_FOR_TAP then
+            if not tapped() then
+                looked = SyncUI.now()
+            elseif Trapper:confirm(_("Stop the sync?"), _("Continue"), _("Stop")) then
+                stopped = true
+            else
+                progress(shown)
+            end
+        end
+        return stopped
     end
     Trapper:setPausedText(_("Stop the sync?"), _("Stop"), _("Continue"))
     progress(_("Syncing with Obsidian…"))
     local report, why = SyncUI.engine(plugin, {
         progress = progress,
-        cancelled = function() return stopped end,
+        cancelled = cancelled,
     })
     if report and report.ok then
         send_drawings(report)
@@ -427,7 +461,7 @@ function SyncUI.sync(plugin)
     if report then
         SyncUI.show_report(report)
     else
-        Dialogs.tell(why)
+        Dialogs.tell(why, true)
     end
 end
 

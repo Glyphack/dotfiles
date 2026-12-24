@@ -4,9 +4,10 @@ The sync engine. A sync, in this order:
   1. sends the links the owner saved, so that one Obsidian already made an
      article of comes down in this same sync
   2. reads the Inbox
-  3. for every article on the device: brings its highlights and notes
-     together (highlights.lua), then sends its position, the note on it and
-     its move, what the owner did here and what changed there both kept
+  3. compares every article on the device with Obsidian: its highlights and
+     notes (highlights.lua), its position, the note on it and its move, what
+     the owner did here and what changed there both kept. What all of them
+     have to send goes in one request, and its answer settles them all
   4. sends the highlights in the owner's own books (books.lua)
   5. downloads the articles that are not on the device
   6. removes the files of the articles that left the Inbox, once everything
@@ -25,7 +26,7 @@ pass a fake server and a fake KOReader:
   fetch(url, max_bytes)  a picture's bytes, or nil and an error
   fs         mode(path), make_dir(path), and rename, remove for Epub.build
   ui         ReaderUI or FileManager, only handed on to kodoc (may be nil)
-  progress(text)  optional
+  progress(text)  optional: a line for the screen, only for what takes long
   cancelled(written)  optional: true to stop here; written is true once
              the server took a change of this run
   log(text)  optional: the trace of a fault in the plugin's own code
@@ -267,10 +268,22 @@ local function guarded(run, item, fn)
     problem(run, item, "A fault in the plugin (" .. quote(err:match("^[^\n]*"), Sync.REASON_CHARS) .. ")")
 end
 
--- One request: cancel is asked first, a fatal failure stops the sync.
--- Returns the result, which is ok or of kind rejected.
+local function save(run)
+    local ok, err = run.store:save()
+    if not ok then
+        stop("save", "the library could not be saved: " .. tostring(err), "documents")
+    end
+    run.unsaved = nil
+end
+
+-- One request: cancel is asked first, and what the last one brought to
+-- Obsidian is noted down. A fatal failure stops the sync. Returns the result,
+-- which is ok or of kind rejected.
 local function request(run, step, fn)
     check_cancel(run, step)
+    if run.unsaved and not run.settling then
+        save(run)
+    end
     local r = fn()
     if not r.ok and r.kind ~= "rejected" then
         stop(r.kind or "error", r.error or r.kind or "the request failed", step)
@@ -278,37 +291,27 @@ local function request(run, step, fn)
     return r
 end
 
--- A request that changes something in Obsidian. The first one of an article
--- names it on the screen: each line there costs KOReader a tenth of a second
--- and a refresh, too much for an article with nothing to do.
+-- A request that changes something in Obsidian.
 local function write(run, step, fn)
-    if run.working_on then
-        run.ctx.progress(run.working_on)
-        run.working_on = nil
-    end
     local r = request(run, step, fn)
-    run.written = run.written or r.ok
+    if r.ok then
+        run.written, run.unsaved = true, true
+    end
     return r
 end
 
 -- Several changes in one request: the calls that follow (settle) are then
--- answered at once. A refusal says nothing about each of them, so then they
--- are sent one by one.
+-- answered at once. A refusal says nothing about each of them, so then settle
+-- sends them itself: one by one, or in smaller lists with together again.
 local function together(run, step, calls, settle)
-    if #calls > 1 then
-        run.settling = write(run, step, function() return run.ctx.server:ahead(calls) end).ok
+    if run.settling or #calls < 2 then
+        return settle()
     end
+    run.settling = write(run, step, function() return run.ctx.server:ahead(calls) end).ok
     local ok, err = pcall(settle)
     run.settling = nil
     if not ok then
         error(err, 0)
-    end
-end
-
-local function save(run)
-    local ok, err = run.store:save()
-    if not ok then
-        stop("save", "the library could not be saved: " .. tostring(err), "documents")
     end
 end
 
@@ -321,8 +324,7 @@ local function send_links(run)
         waiting[i], calls[i] = url, { "save_url", url }
     end
     together(run, "links", calls, function()
-        for i, url in ipairs(waiting) do
-            run.ctx.progress(string.format("Saving link %d of %d", i, #waiting))
+        for _, url in ipairs(waiting) do
             local r = write(run, "links", function() return run.ctx.server:save_url(url) end)
             run.store:remove_link(url)
             if r.ok then
@@ -338,7 +340,6 @@ end
 -- Step 2. Sets run.doubt when the Inbox is empty while more than one file
 -- would have to leave: that can be a fault on the other side (left).
 local function list_inbox(run)
-    run.ctx.progress("Reading the inbox")
     local r = request(run, "list", function() return run.ctx.server:inbox() end)
     if not r.ok then
         stop(r.kind, r.error, "list")
@@ -459,8 +460,8 @@ local function link_keys(run, d, record, keys, rid)
 end
 
 -- The highlight actions of highlights.lua, carried out. d is the article's
--- run state: failed, touched (its book was changed), and there, its
--- highlights in Obsidian.
+-- run state (compare): failed, touched (its book was changed), and there,
+-- its highlights in Obsidian.
 local ACT = {}
 
 -- The call each sending action makes: a function of the server with its
@@ -492,8 +493,8 @@ function CALLS.delete_there(d, record, a)
     return { "delete", a.id, about(d, record, a.id) }
 end
 
-local function send(run, call)
-    return write(run, "highlights", function()
+local function send(run, step, call)
+    return write(run, step, function()
         return run.ctx.server[call[1]](run.ctx.server, unpack(call, 2, 4))
     end)
 end
@@ -505,7 +506,7 @@ function ACT.link(run, d, record, a)
 end
 
 function ACT.create(run, d, record, a)
-    local r = send(run, CALLS.create(d, record, a))
+    local r = send(run, "highlights", CALLS.create(d, record, a))
     if not r.ok then
         record.rejected = record.rejected or {}
         for _, key in ipairs(a.keys) do
@@ -526,7 +527,7 @@ end
 function ACT.send_note(run, d, record, a)
     local entry = record.highlights[a.id]
     if not entry then return end -- its link failed just before
-    local r = send(run, CALLS.send_note(d, record, a))
+    local r = send(run, "highlights", CALLS.send_note(d, record, a))
     if not r.ok then
         problem(run, record, "Obsidian refused a note (" .. quote(r.error) .. "): " .. quote(entry.text))
         d.failed = true
@@ -549,7 +550,7 @@ function ACT.take_note(run, d, record, a)
 end
 
 function ACT.delete_there(run, d, record, a)
-    local r = send(run, CALLS.delete_there(d, record, a))
+    local r = send(run, "highlights", CALLS.delete_there(d, record, a))
     if r.ok then
         record.highlights[a.id] = nil
         run.report.sent.deleted = run.report.sent.deleted + 1
@@ -600,8 +601,9 @@ local function highlights_wait(record, state)
     return n
 end
 
--- Step 3, the highlights. doc is the article in the Inbox, nil when it left.
-local function sync_highlights(run, d, record, doc, state)
+-- Step 3, the highlights: sets d.there and d.actions, and adds what they send
+-- to d.calls. doc is the article in the Inbox, nil when it left.
+local function compare_highlights(d, record, doc, state)
     local here = state and state.known and state.highlights or nil
     -- A rejected highlight the owner has since deleted no longer keeps
     -- the file.
@@ -619,18 +621,9 @@ local function sync_highlights(run, d, record, doc, state)
         local entry = record.highlights[h.id]
         if entry then entry.context = h.context end
     end
-    local actions, calls = plan(record, state, d.there), {}
-    for _, a in ipairs(actions) do
-        calls[#calls + 1] = CALLS[a.op] and CALLS[a.op](d, record, a) or nil
-    end
-    together(run, "highlights", calls, function()
-        for _, a in ipairs(actions) do
-            ACT[a.op](run, d, record, a)
-        end
-    end)
-    -- Before the next request: the book says already what was sent.
-    if #calls > 0 then
-        save(run)
+    d.actions = plan(record, state, d.there)
+    for _, a in ipairs(d.actions) do
+        d.calls[#d.calls + 1] = CALLS[a.op] and CALLS[a.op](d, record, a) or nil
     end
 end
 
@@ -640,8 +633,9 @@ local function add_part(update, field, value, done)
     update[#update + 1] = { field = field, value = value, done = done }
 end
 
--- Adds the position to the update when the device's wins.
-local function sync_position(run, record, doc, state, update)
+-- Adds the position to the update when the device's wins; update.take is
+-- Obsidian's when that one does.
+local function compare_position(run, record, doc, state, update)
     if not state then
         return
     end
@@ -669,19 +663,15 @@ local function sync_position(run, record, doc, state, update)
             run.report.sent.positions = run.report.sent.positions + 1
         end)
     elseif verdict == "take" then
-        -- Taking the same waiting position again is not news.
-        local news = record.remote_progress ~= there
-        if take_position(run.ctx, record, there) or news then
-            run.report.taken.positions = run.report.taken.positions + 1
-        end
+        update.take = there
     elseif agreed ~= nil then
         record.progress = agreed
     end
 end
 
 -- The note on the article, merged when both sides changed it.
-local function sync_note(run, record, doc, update)
-    local edits = record.edits
+local function compare_note(run, record, doc, update)
+    local edits = record.edits or {}
     -- Obsidian's note, or the agreed one while that is not known.
     local there = doc and not doc.waiting and doc.note or record.note or ""
     update.about.was = there
@@ -704,8 +694,8 @@ end
 -- Where the article goes in Obsidian. Always the last part: it is sent only
 -- when everything else for the article went through (rejected highlights stay
 -- on the device anyway).
-local function sync_location(run, record, state, update)
-    local edits = record.edits
+local function compare_location(run, record, state, update)
+    local edits = record.edits or {}
     local location
     if (state and state.finished) or edits.location == "archive" then
         location = "archive"
@@ -728,6 +718,25 @@ end
 -- What a refused part is called in a problem line.
 local PART_NAMES = { progress = "the reading position", note = "the note", location = "the move" }
 
+-- The parts to send: the move not when something else failed.
+local function parts_of(d)
+    local parts = {}
+    for _, part in ipairs(d.update) do
+        if part.field ~= "location" or not d.failed then
+            parts[#parts + 1] = part
+        end
+    end
+    return parts
+end
+
+local function update_call(d, parts)
+    local fields = {}
+    for _, part in ipairs(parts) do
+        fields[part.field] = part.value
+    end
+    return { "update", d.record.id, fields, d.update.about }
+end
+
 --[[
 All parts go in one request. When the server refuses it and it has more than
 one, each part is sent alone, so one refused part does not hold the others
@@ -735,26 +744,15 @@ back. A refused position is only noted: it is nothing the owner wrote, and it
 would be refused again. Any other refused part leaves the article
 unconfirmed, and the move is not sent after one.
 ]]
-local function send_update(run, d, record, update)
+local function send_update(run, d, record)
     local function post(parts)
-        local fields = {}
-        for _, part in ipairs(parts) do
-            fields[part.field] = part.value
-        end
-        local r = write(run, "documents", function()
-            return run.ctx.server:update(record.id, fields, update.about)
-        end)
+        local r = send(run, "documents", update_call(d, parts))
         if r.ok then
             for _, part in ipairs(parts) do part.done() end
         end
         return r
     end
-    local parts = {}
-    for _, part in ipairs(update) do
-        if part.field ~= "location" or not d.failed then
-            parts[#parts + 1] = part
-        end
-    end
+    local parts = parts_of(d)
     if #parts == 0 then
         return
     end
@@ -778,8 +776,9 @@ local function send_update(run, d, record, update)
     end
 end
 
--- Step 3 for one article.
-local function sync_document(run, id, record)
+-- Step 3 for one article, before anything is sent. Returns its run state d,
+-- for settle, or nil when its file is gone. d.calls is all it has to send.
+local function compare(run, id, record)
     local ctx = run.ctx
     local doc = run.inbox[id]
     if ctx.fs.mode(record.file) == nil then
@@ -789,19 +788,16 @@ local function sync_document(run, id, record)
         else
             run.store:forget(id)
         end
-        return
+        return nil
     end
-    local d = { failed = false, touched = false }
+    local d = { record = record, calls = {}, update = { about = {} }, failed = false, touched = false }
     local state = ctx.kodoc.read(ctx.ui, record.file)
     if not state.ok then
         problem(run, record, "Could not read this book's highlights in KOReader (" .. tostring(state.kind) .. ")")
         d.failed = true
         state = nil
     end
-    local open = state and state.open
-    if open then
-        run.open_file = record.file
-    end
+    d.open = state and state.open
     -- Moved from here already: it leaves the device now, unless Obsidian has
     -- seen that and it was put back.
     if doc and record.moved then
@@ -811,8 +807,34 @@ local function sync_document(run, id, record)
             record.moved = nil
         end
     end
-    sync_highlights(run, d, record, doc, state)
-    if open then
+    if doc then
+        record.title = doc.title or record.title
+        record.author = doc.author or record.author
+    end
+    compare_highlights(d, record, doc, state)
+    if not (ctx.only and d.open) then
+        compare_position(run, record, doc, state, d.update)
+    end
+    compare_note(run, record, doc, d.update)
+    compare_location(run, record, state, d.update)
+    local parts = parts_of(d)
+    if #parts > 0 then
+        d.calls[#d.calls + 1] = update_call(d, parts)
+    end
+    return d
+end
+
+-- The rest of step 3 for one article: carries out what compare found. Its
+-- calls are answered at once when they went ahead, else they are sent here.
+local function settle(run, d)
+    local ctx, record = run.ctx, d.record
+    if d.open then
+        run.open_file = record.file
+    end
+    for _, a in ipairs(d.actions) do
+        ACT[a.op](run, d, record, a)
+    end
+    if d.open then
         local placed = place(ctx, record)
         run.report.placed = run.report.placed + placed.placed
         d.touched = d.touched or placed.changed
@@ -822,49 +844,58 @@ local function sync_document(run, id, record)
         end
     end
     run.open_file = nil
-    if doc then
-        record.title = doc.title or record.title
-        record.author = doc.author or record.author
+    local there = d.update.take
+    if there then
+        -- Taking the same waiting position again is not news.
+        local news = record.remote_progress ~= there
+        if take_position(ctx, record, there) or news then
+            run.report.taken.positions = run.report.taken.positions + 1
+        end
     end
-    local update = { about = {} }
-    record.edits = record.edits or {}
-    if not (ctx.only and open) then
-        sync_position(run, record, doc, state, update)
-    end
-    sync_note(run, record, doc, update)
-    sync_location(run, record, state, update)
-    send_update(run, d, record, update)
-    if next(record.edits) == nil then
+    send_update(run, d, record)
+    if record.edits and next(record.edits) == nil then
         record.edits = nil
     end
     if not d.failed and record.rejected == nil then
-        run.confirmed[id] = true
+        run.confirmed[record.id] = true
     end
 end
 
+--[[
+Step 3. Everything the articles have to send goes in one request; the answer
+settles all of them. Without an answer nothing is settled, and the next sync
+sends it all again. When the list is refused each article sends its own, so
+the refused message concerns its article only.
+]]
 local function sync_documents(run)
-    local ids = {}
+    local found, calls, lists = {}, {}, 0
     for id, record in run.store:each() do
         if record.file and (not run.ctx.only or id == run.ctx.only) then
-            ids[#ids + 1] = id
+            guarded(run, record, function()
+                local d = compare(run, id, record)
+                found[#found + 1] = d
+                for _, call in ipairs(d and d.calls or {}) do
+                    calls[#calls + 1] = call
+                end
+                lists = lists + (d and #d.calls > 0 and 1 or 0)
+            end)
         end
     end
-    if #ids > 0 then
-        run.ctx.progress("Comparing the articles")
-    end
-    for i, id in ipairs(ids) do
-        check_cancel(run, "documents")
-        local record = run.store:get(id)
-        run.working_on = string.format("Article %d of %d: %s", i, #ids, title_of(record))
-        guarded(run, record, function() sync_document(run, id, record) end)
-        run.working_on = nil
-        if run.open_file then
-            -- Left by a fault: what was changed in the open book is written.
-            pcall(run.ctx.kodoc.save, run.ctx.ui, run.open_file)
-            run.open_file = nil
+    local function settle_all()
+        for _, d in ipairs(found) do
+            guarded(run, d.record, function()
+                together(run, "documents", d.calls, function() settle(run, d) end)
+            end)
+            if run.open_file then
+                -- Left by a fault: what was changed in the open book is written.
+                pcall(run.ctx.kodoc.save, run.ctx.ui, run.open_file)
+                run.open_file = nil
+            end
         end
-        save(run)
     end
+    -- One article alone sends its own list anyway.
+    together(run, "documents", lists > 1 and calls or {}, settle_all)
+    save(run)
 end
 
 -- Step 5 for one article.
@@ -1017,7 +1048,7 @@ local function waits(ctx, id, whole)
         return 0, 0
     end
     local state = ctx.kodoc.read(ctx.ui, record.file)
-    local edits = record.edits and 1 or 0
+    local edits = record.edits and next(record.edits) and 1 or 0
     if state.ok and (whole or not state.open) and place_waits(record, state) then
         edits = edits + 1
     end
@@ -1070,7 +1101,6 @@ local function send_books(run)
     if not ctx.books then
         return
     end
-    ctx.progress("Looking for highlights in your books")
     local changes, problems = ctx.books:changes(ctx.kodoc, ctx.ui)
     for _, p in ipairs(problems) do
         problem(run, p, p.text)
@@ -1088,7 +1118,6 @@ local function send_books(run)
     end
     local refused = false
     for _, batch in ipairs(ctx.server:batches(messages)) do
-        ctx.progress(string.format("Sending highlights in your books: %d of %d", run.report.books + #batch, #changes))
         local r = write(run, "books", function() return ctx.server:book_highlights(batch) end)
         if r.ok then
             for _, message in ipairs(batch) do

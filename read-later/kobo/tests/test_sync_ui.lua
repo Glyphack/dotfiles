@@ -118,15 +118,14 @@ T.case("Sync while a sync runs says so and starts no second one", function()
     T.falsy(SyncUI.is_running())
 end)
 
-T.case("a sync: the engine gets its tools, its progress lines show, then the report and a fresh file list", function()
+T.case("a sync: the engine gets its tools, one message and the downloads show, then the report and a fresh file list", function()
     local p = plugin()
     local got
     with_engine({
         run = function(ctx)
             got = ctx
             T.eq(KO.PluginShare.pause_auto_suspend, true, "the device stays awake meanwhile")
-            ctx.progress("Reading the inbox")
-            ctx.progress("Article 1 of 2: Small tools")
+            ctx.progress("Downloading 1 of 2: Small tools")
             T.falsy(ctx.cancelled())
             return report{ taken = { articles = 2, highlights = 3, notes = 0, positions = 1 }, pending = 3 }
         end,
@@ -146,7 +145,7 @@ T.case("a sync: the engine gets its tools, its progress lines show, then the rep
         T.eq(type(got.fs[name]), "function", "fs." .. name)
     end
     -- What the owner saw.
-    T.same(KO.trapper.infos, { "Syncing with Obsidian…", "Reading the inbox", "Article 1 of 2: Small tools" })
+    T.same(KO.trapper.infos, { "Syncing with Obsidian…", "Downloading 1 of 2: Small tools" })
     T.same(KO.trapper.paused, { "Stop the sync?", "Stop", "Continue" })
     T.eq(KO.trapper.resets, 1, "the progress message is taken away")
     T.eq(KO.PluginShare.pause_auto_suspend, nil, "auto suspend is as it was")
@@ -178,14 +177,14 @@ T.case("the engine's picture fetch goes over HTTPS with the size limit, and says
     T.truthy(why)
 end)
 
-T.case("tapping the progress message stops the sync at the engine's next look", function()
+T.case("tapping the message while a download follows stops the sync at the engine's next look", function()
     local p = plugin()
     KO.trapper.dismiss_at = 2
     local looks = {}
     with_engine({
         run = function(ctx)
             looks[1] = ctx.cancelled()
-            ctx.progress("Reading the inbox")
+            ctx.progress("Downloading 1 of 2: One")
             looks[2] = ctx.cancelled()
             ctx.progress("not shown any more")
             return report{ ok = false, stopped = { kind = "cancelled", step = "list" } }
@@ -194,7 +193,30 @@ T.case("tapping the progress message stops the sync at the engine's next look", 
         SyncUI.run(p)
     end)
     T.same(looks, { false, true })
-    T.same(KO.trapper.infos, { "Syncing with Obsidian…", "Reading the inbox" })
+    T.same(KO.trapper.infos, { "Syncing with Obsidian…", "Downloading 1 of 2: One" })
+    T.truthy(KO.top().text:find("Sync stopped. What was done so far is saved", 1, true))
+end)
+
+T.case("a tap on the message is seen before the next request, without another line on the screen", function()
+    local p, looks = plugin(), {}
+    KO.trapper.answer = true
+    with_engine({
+        run = function(ctx)
+            for i = 1, 2 do
+                -- A request that takes a second; the tap comes in the second one.
+                KO.clock = KO.clock + 1
+                if i == 2 then UIManager:scheduleIn(0, function() KO.trapper:tap() end) end
+                looks[i] = ctx.cancelled()
+            end
+            return report{ ok = false, stopped = { kind = "cancelled", step = "documents" } }
+        end,
+    }, function()
+        SyncUI.run(p)
+        KO.run()
+    end)
+    T.same(looks, { false, true })
+    T.eq(#KO.tasks, 0, "nothing is left on the schedule")
+    T.same(KO.trapper.infos, { "Syncing with Obsidian…" })
     T.truthy(KO.top().text:find("Sync stopped. What was done so far is saved", 1, true))
 end)
 

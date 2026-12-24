@@ -72,7 +72,7 @@ local posts = 0
 for _, q in ipairs(log) do
     if q.method == "POST" then posts = posts + 1 end
 end
-B.eq(posts, 2, "the highlights in one request, the position in another")
+B.eq(posts, 1, "the highlights and the position in one request")
 
 -- 3. Obsidian has not synced: the server shows its old copy. Nothing is
 -- lost here and nothing is sent twice.

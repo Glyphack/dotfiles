@@ -10,6 +10,7 @@ of server.lua and of the sync. The bench runs the real one.
                               was sent, each applied at once
   s:fetched()                 Obsidian took the messages; returns them
   s.requests                  "GET /inbox" and so on
+  s.lose = true               POST /messages is taken, but its answer is lost
   s.fail = function(what, body)  an answer { status, body } or a failure of
                               the transport { kind, error } instead, or nil
 ]]
@@ -122,6 +123,9 @@ function FakeServer:answer(req)
         for _, m in ipairs(body) do
             table.insert(self.messages, m)
             if self.side.paired then self:apply(m) end
+        end
+        if self.lose then
+            return { ok = false, kind = "closed", error = "the answer was lost" }
         end
         answer = { ok = true }
     else

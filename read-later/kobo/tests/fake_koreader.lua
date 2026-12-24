@@ -11,7 +11,9 @@ dialogs.lua, sync_ui.lua, sleep.lua), for tests under plain LuaJIT.
   KO.all_text()              -- every text on the screen, to look for a secret in
   KO.trapper                 -- Trapper: infos (every progress line),
                              -- dismiss_at (the number of the info call the
-                             -- owner stops the work at), paused, resets
+                             -- owner stops the work at), paused, resets;
+                             -- tap() taps its message while the loop turns,
+                             -- answer is what is chosen then (true: stop)
   KO.PluginShare             -- the pluginshare table
   KO.clock                   -- seconds since the start of the device
   KO.run(seconds)            -- KOReader's loop: runs what is scheduled in
@@ -157,7 +159,12 @@ end
 KO.radio = NetworkMgr
 
 local Trapper = {}
-function Trapper:wrap(fn) fn() end
+function Trapper:wrap(fn)
+    self.co = coroutine.create(fn)
+    assert(coroutine.resume(self.co))
+end
+function Trapper:tap() assert(coroutine.resume(self.co, false)) end
+function Trapper:confirm() return self.answer end
 function Trapper:info(text)
     self.infos[#self.infos + 1] = text
     return not (self.dismiss_at and #self.infos >= self.dismiss_at)
@@ -227,6 +234,7 @@ end
 
 function KO.reset()
     KO.shown, KO.repaints = {}, 0
+    Trapper.answer = nil
     Trapper.infos, Trapper.dismiss_at, Trapper.paused, Trapper.resets = {}, nil, nil, 0
     KO.PluginShare.pause_auto_suspend = nil
     KO.ui = nil

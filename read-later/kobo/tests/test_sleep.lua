@@ -66,7 +66,7 @@ local function start(opts)
         local report = { ok = true, taken = {}, sent = {}, problems = {}, placed = 0, unplaced = 0, pending = 0,
             removed = 0, links = 0 }
         for _ = 1, d.requests do
-            ctx.progress("Reading the inbox")
+            ctx.progress("Downloading 1 of 3: One")
             if ctx.cancelled() then
                 report.ok, report.stopped = false, { kind = "cancelled" }
                 return report
