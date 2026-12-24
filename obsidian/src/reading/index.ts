@@ -5,9 +5,7 @@
  */
 import {
 	App,
-	Component,
 	FrontMatterCache,
-	MarkdownRenderer,
 	Menu,
 	Notice,
 	Platform,
@@ -15,32 +13,25 @@ import {
 	TAbstractFile,
 	TFile,
 	debounce,
-	getFrontMatterInfo,
 } from 'obsidian';
 import { editFile, ensureFolder, freePath } from '../vault';
 import { Double, TidyModal } from './tidy';
 import { drawingKey, subjectOf } from './drawings';
 import { fetchPage } from './fetch';
 import {
+	Entry,
 	Highlight,
-	HighlightsFile,
-	Passage,
 	addDrawing,
 	addHighlight,
-	findExactEntry,
 	newHighlightsFile,
 	parseHighlights,
-	removeHighlight,
-	setArticleNote,
 } from './highlights';
-import { cleanHtml, withPlainCode } from './html';
 import {
 	BY_HAND,
 	FOR_MAC,
 	addLink,
 	addWord,
 	cleanUrl,
-	isYouTube,
 	markLink,
 	openLinks,
 	parseUrl,
@@ -48,8 +39,6 @@ import {
 	urlsIn,
 } from './links';
 import readingBase from './reading.base';
-import type { Account } from './server';
-import { ReadingSync } from './sync';
 import { ReadingView } from './view';
 
 const ROOT = 'Reading';
@@ -76,40 +65,9 @@ export interface Position {
 	at: string;
 }
 
-/** A book on the Kobo. Its file name is its ID. */
-export interface Book {
-	file: string;
-	title: string;
-	author: string;
-}
-
-/** Where the highlights of something go when they have no file yet. */
-interface NewFile {
-	folder: string;
-	name: string;
-	properties: Record<string, string>;
-}
-
-/** An article as the Kobo gets it, except that its text is still Markdown. */
-export interface InboxArticle {
-	url: string;
-	title: string;
-	author: string;
-	site: string;
-	/** The note about the whole article. */
-	note: string;
-	highlights: Highlight[];
-	progress: number;
-	/** ISO time, or empty. */
-	progress_at: string;
-	/** Markdown. */
-	text: string;
-}
-
 export class Reading {
 	readonly app: App;
 	private readonly view: ReadingView;
-	private readonly sync: ReadingSync;
 	private queue: Promise<unknown> = Promise.resolve();
 	private isFetching = false;
 	/**
@@ -122,13 +80,9 @@ export class Reading {
 	private readonly newFiles = new Map<string, TFile>();
 	private readonly fetchSoon = debounce(() => void this.fetchLinks(), FETCH_DELAY_MS, true);
 
-	constructor(
-		private readonly plugin: Plugin,
-		account: () => Account | null,
-	) {
+	constructor(private readonly plugin: Plugin) {
 		this.app = plugin.app;
 		this.view = new ReadingView(this);
-		this.sync = new ReadingSync(this, account, ROOT);
 	}
 
 	start(): void {
@@ -216,42 +170,31 @@ export class Reading {
 				if (file instanceof TFile) {
 					this.try('move the article', this.onMoved(file, oldPath));
 				}
-				if (folderOfPath(file.path) !== folderOfPath(oldPath)) {
-					this.sync.soon();
-				}
 				this.view.update();
 			}),
 		);
 		this.plugin.registerEvent(
 			vault.on('delete', () => this.view.update()),
 		);
-		const onLinks = (file: TAbstractFile) => {
+		// The program that syncs with the Kobo writes in these files too.
+		const onChanged = (file: TAbstractFile) => {
 			if (file.path === LINKS) {
 				this.fetchSoon();
 			}
 		};
-		this.plugin.registerEvent(vault.on('modify', onLinks));
-		this.plugin.registerEvent(
-			vault.on('create', (file) => {
-				onLinks(file);
-				// At the start the app tells of every file it has.
-				if (this.app.workspace.layoutReady && folderOfPath(file.path)) {
-					this.sync.soon();
-				}
-			}),
-		);
+		this.plugin.registerEvent(vault.on('modify', onChanged));
+		this.plugin.registerEvent(vault.on('create', onChanged));
 		this.plugin.registerDomEvent(window, 'online', () => this.fetchSoon());
 		this.view.start(this.plugin);
 		void this.fetchLinks();
-		this.sync.start(this.plugin);
 		this.try('show the drawings', this.showDrawings());
 	}
 
 	/**
 	 * Obsidian reads the properties of the notes a while after it opens. Before
-	 * that no note is an article, and the Inbox looks empty.
+	 * that no note is an article.
 	 */
-	async whenIndexed(): Promise<void> {
+	private async whenIndexed(): Promise<void> {
 		const { metadataCache, vault } = this.app;
 		const isIndexed = () =>
 			vault
@@ -380,106 +323,49 @@ export class Reading {
 	}
 
 	highlightsFile(url: string): TFile | null {
-		return this.fileOf(url, (file) => this.highlightsUrlOf(file));
-	}
-
-	private bookFile(book: string): TFile | null {
-		return this.fileOf(book, (file) =>
-			file.path.startsWith(`${BOOKS}/`) ? this.property(file, 'file') : null,
-		);
-	}
-
-	private fileOf(id: string, idOf: (file: TFile) => unknown): TFile | null {
-		const known = this.newFiles.get(id);
+		const known = this.newFiles.get(url);
 		if (known && this.app.vault.getFileByPath(known.path) === known) {
 			return known;
 		}
-		return this.app.vault.getMarkdownFiles().find((file) => idOf(file) === id) ?? null;
+		return (
+			this.app.vault.getMarkdownFiles().find((file) => this.highlightsUrlOf(file) === url) ?? null
+		);
 	}
 
-	async highlightsOf(url: string): Promise<HighlightsFile> {
+	async highlightsOf(url: string): Promise<Entry[]> {
 		const file = this.highlightsFile(url);
 		return parseHighlights(file ? await this.app.vault.cachedRead(file) : '');
 	}
 
 	private changeHighlights(url: string, change: (text: string) => string): Promise<void> {
-		return this.inOrder(() =>
-			this.changeFile(url, () => this.highlightsFile(url), change, () => {
-				const article = this.article(url);
-				const name = article?.basename ?? parseUrl(url)?.host ?? 'Article';
-				const link = article && this.app.metadataCache.fileToLinktext(article, HIGHLIGHTS);
-				return {
-					folder: HIGHLIGHTS,
-					name: `${name}-highlights`,
-					properties: { highlights_of: url, ...(link && { article: `[[${link}]]` }) },
-				};
-			}),
-		);
+		return this.inOrder(async () => {
+			let file = this.highlightsFile(url);
+			if (!file) {
+				// Right after the app opens, or when iCloud just brought the file.
+				await this.whenIndexed();
+				file = this.highlightsFile(url);
+			}
+			if (file) {
+				return editFile(this.app, file.path, change);
+			}
+			const article = this.article(url);
+			const name = article?.basename ?? parseUrl(url)?.host ?? 'Article';
+			const link = article && this.app.metadataCache.fileToLinktext(article, HIGHLIGHTS);
+			const properties = { highlights_of: url, ...(link && { article: `[[${link}]]` }) };
+			const empty = newHighlightsFile(
+				Object.entries(properties)
+					.map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
+					.join('\n'),
+			);
+			await ensureFolder(this.app, HIGHLIGHTS);
+			const path = await freePath(this.app, HIGHLIGHTS, `${name}-highlights`);
+			this.newFiles.set(url, await this.app.vault.create(path, change(empty)));
+		});
 	}
 
-	private async changeFile(
-		id: string,
-		find: () => TFile | null,
-		change: (text: string) => string,
-		describe: () => NewFile | Promise<NewFile>,
-	): Promise<void> {
-		let file = find();
-		if (!file) {
-			// Right after the app opens, or when iCloud just brought the file.
-			await this.whenIndexed();
-			file = find();
-		}
-		if (file) {
-			return editFile(this.app, file.path, change);
-		}
-		const { folder, name, properties } = await describe();
-		const empty = newHighlightsFile(
-			Object.entries(properties)
-				.map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
-				.join('\n'),
-		);
-		const text = change(empty);
-		if (text !== empty) {
-			await ensureFolder(this.app, folder);
-			const path = await freePath(this.app, folder, name);
-			this.newFiles.set(id, await this.app.vault.create(path, text));
-		}
-	}
-
-	// For the buttons and for the sync, by the address of the article. All of
-	// these can run twice without doing anything twice. `known` are the notes the
-	// sender knew: another note in the file stays.
-
+	/** `known` are the notes the sender knew: another note in the file stays. */
 	highlight(url: string, highlight: Highlight, known?: string[]): Promise<void> {
-		return this.changeHighlights(cleanUrl(url), (text) => addHighlight(text, highlight, known));
-	}
-
-	unhighlight(url: string, highlight: Passage, known?: string[]): Promise<void> {
-		return this.changeHighlights(cleanUrl(url), (text) => removeHighlight(text, highlight, known));
-	}
-
-	setNote(url: string, note: string, known?: string[]): Promise<void> {
-		return this.changeHighlights(cleanUrl(url), (text) => setArticleNote(text, note, known));
-	}
-
-	highlightBook(book: Book, highlight: Highlight, known?: string[]): Promise<void> {
-		return this.inOrder(() =>
-			this.changeFile(
-				book.file,
-				() => this.bookFile(book.file),
-				// The Kobo is the only one that writes here, and always the same way.
-				(text) => addHighlight(text, highlight, known, findExactEntry),
-				async () => {
-					const { fileNameOf } = await import('./page');
-					const { title, author, file } = book;
-					return {
-						folder: BOOKS,
-						name: fileNameOf(title || file),
-						properties: { book: title, author, file },
-					};
-				},
-			),
-		);
+		return this.changeHighlights(url, (text) => addHighlight(text, highlight, known));
 	}
 
 	// Drawings. kobo-draw writes one file for each book on the Kobo, with the
@@ -541,28 +427,16 @@ export class Reading {
 
 	/** The most recent position wins. An archived article has none. */
 	async setProgress(url: string, progress: number, at: string): Promise<void> {
-		// A clock that is ahead would win from every later position.
-		const time = Math.min(Date.parse(at), Date.now());
-		const article = this.article(cleanUrl(url));
-		if (Number.isNaN(time) || (article && this.folderOf(article) === 'Archive')) {
+		const article = this.article(url);
+		if (article && this.folderOf(article) === 'Archive') {
 			return;
 		}
 		await this.changePositions((positions) => {
-			const known = positions[cleanUrl(url)];
-			if (!known || !(Date.parse(known.at) >= time)) {
-				positions[cleanUrl(url)] = {
-					progress: Math.round(progress * 10000) / 10000,
-					at: new Date(time).toISOString(),
-				};
+			const known = positions[url];
+			if (!known || !(Date.parse(known.at) >= Date.parse(at))) {
+				positions[url] = { progress: Math.round(progress * 10000) / 10000, at };
 			}
 		});
-	}
-
-	async move(url: string, folder: Folder): Promise<void> {
-		const file = this.article(cleanUrl(url));
-		if (file) {
-			await this.moveFile(file, folder);
-		}
 	}
 
 	async saveWord(word: string): Promise<void> {
@@ -570,70 +444,17 @@ export class Reading {
 		new Notice('Word saved.');
 	}
 
-	async saveLink(text: string): Promise<void> {
-		await this.addLink(text);
-		new Notice('Link saved.');
-	}
-
 	/** Puts the web address in a text on the list and starts to fetch it, unless it is saved. */
-	async addLink(text: string): Promise<void> {
+	async saveLink(text: string): Promise<void> {
 		const url = urlsIn(text)[0];
 		if (!url) {
 			throw new Error('There is no web address in it.');
 		}
-		if (await this.isSaved(cleanUrl(url))) {
-			return;
+		if (!(await this.isSaved(cleanUrl(url)))) {
+			await this.inOrder(() => editFile(this.app, LINKS, (list) => addLink(list, url)));
+			void this.fetchLinks();
 		}
-		await this.inOrder(() => editFile(this.app, LINKS, (list) => addLink(list, url)));
-		void this.fetchLinks();
-	}
-
-	/** Everything the Kobo needs to know about the articles you are reading, except videos. */
-	async inbox(): Promise<InboxArticle[]> {
-		await this.whenIndexed();
-		const positions = await this.positions();
-		const articles: InboxArticle[] = [];
-		for (const file of this.app.vault.getMarkdownFiles()) {
-			const url = this.urlOf(file);
-			if (
-				url === null ||
-				isYouTube(url) ||
-				this.folderOf(file) !== 'Inbox' ||
-				this.article(url) !== file
-			) {
-				continue;
-			}
-			const { note, entries } = await this.highlightsOf(url);
-			const { progress = 0, at = '' } = positions[url] ?? {};
-			const content = await this.app.vault.cachedRead(file);
-			articles.push({
-				url,
-				title: this.text(file, 'title') || file.basename,
-				author: this.text(file, 'author'),
-				site: this.text(file, 'site'),
-				note,
-				highlights: entries.map(({ text, context, note }) => ({ text, context, note })),
-				progress,
-				progress_at: at,
-				text: content.slice(getFrontMatterInfo(content).contentStart),
-			});
-		}
-		return articles.sort((a, b) => (a.url < b.url ? -1 : 1));
-	}
-
-	/** The text of an article for the Kobo. Empty when there is none. */
-	async html(markdown: string): Promise<string> {
-		const text = withPlainCode(markdown);
-		const el = createDiv();
-		const component = new Component();
-		component.load();
-		try {
-			// Without its path, so nothing of Dots or another plugin is put in it.
-			await MarkdownRenderer.render(this.app, text, el, '', component);
-			return cleanHtml(el);
-		} finally {
-			component.unload();
-		}
+		new Notice('Link saved.');
 	}
 
 	/** A property as plain text, with a list in one line and links as their name. */
@@ -646,16 +467,6 @@ export class Reading {
 	}
 
 	// Positions
-
-	/** Also those of the last seconds. */
-	async savePositions(): Promise<void> {
-		await this.view.savePositions();
-		await this.queue;
-	}
-
-	showPositions(): void {
-		this.view.showPositions();
-	}
 
 	async positions(): Promise<Record<string, Position>> {
 		const { adapter } = this.app.vault;

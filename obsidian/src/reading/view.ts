@@ -27,8 +27,8 @@ import {
 } from '@codemirror/view';
 import type { Reading } from './index';
 import { Entry, Highlight, Passage, findEntry, parseHighlights } from './highlights';
-import { keepWebLinks } from './html';
 import { MARK_CLASS, PageText, paint } from './passage';
+import { keepWebLinks } from './safe';
 import { NoteModal, SelectionBar } from './selection';
 
 const MODE_TRIES = 50;
@@ -107,6 +107,11 @@ export class ReadingView {
 			{ capture: true, passive: true },
 		);
 		plugin.register(() => void this.savePositions());
+		// The phone stops the app soon after you leave it.
+		plugin.registerDomEvent(document, 'visibilitychange', () => void this.savePositions());
+		plugin.registerEvent(
+			workspace.on('quit', (tasks) => tasks.addPromise(this.savePositions())),
+		);
 		plugin.register(() => this.buttons.forEach((button) => button.remove()));
 
 		plugin.registerMarkdownPostProcessor((el, context) => this.onRender(el, context));
@@ -201,10 +206,7 @@ export class ReadingView {
 		await this.place(leaf, view, file, url, goesToHighlight);
 	}
 
-	/**
-	 * After a sync: the articles that are open go to a newer position too. The
-	 * sync does not wait for it, because a tab may not render for a long time.
-	 */
+	/** After the file with the positions changed: the articles that are open go to a newer one. */
 	showPositions(): void {
 		for (const [leaf, { file, article }] of this.tabs) {
 			if (article && leaf.view instanceof MarkdownView) {
@@ -222,7 +224,7 @@ export class ReadingView {
 		goesToHighlight = false,
 	): Promise<void> {
 		await new Promise<void>((done) => view.previewMode.renderer?.onRendered(done));
-		// Read as late as possible: at the start of the app a sync runs meanwhile.
+		// Read as late as possible: the file can change meanwhile.
 		const position = (await this.reading.positions())[url];
 		const article = this.tabs.get(leaf)?.article;
 		if (view.file !== file || !article) {
@@ -272,15 +274,13 @@ export class ReadingView {
 	}
 
 	async savePositions(): Promise<void> {
-		for (const { file, article } of this.tabs.values()) {
+		for (const { article } of this.tabs.values()) {
 			if (!article?.scrolledAt) {
 				continue;
 			}
 			const at = article.scrolledAt;
 			article.scrolledAt = null;
-			if (this.reading.folderOf(file) !== 'Archive') {
-				await this.reading.setProgress(article.url, article.progress, at);
-			}
+			await this.reading.setProgress(article.url, article.progress, at);
 		}
 	}
 
@@ -306,7 +306,7 @@ export class ReadingView {
 		if (!url || !info || !quote) {
 			return;
 		}
-		const entry = parseHighlights(info.text).entries.find(
+		const entry = parseHighlights(info.text).find(
 			({ line }) => info.lineStart <= line && line <= info.lineEnd,
 		);
 		if (entry) {
@@ -318,7 +318,7 @@ export class ReadingView {
 
 	private async paintAll(): Promise<void> {
 		for (const { view, url } of this.articleViews()) {
-			const highlights = (await this.reading.highlightsOf(url)).entries;
+			const highlights = await this.reading.highlightsOf(url);
 			const sections = view.previewMode.renderer?.sections ?? [];
 			// A long article renders in steps. The last one comes here again.
 			if (sections.length === 0 || sections.some(({ rendered }) => !rendered)) {
@@ -349,7 +349,7 @@ export class ReadingView {
 	/** From the article to the highlights file. */
 	private async openHighlight(url: string, highlight: Passage, event: MouseEvent): Promise<void> {
 		const file = this.reading.highlightsFile(url);
-		const entry = findEntry((await this.reading.highlightsOf(url)).entries, highlight);
+		const entry = findEntry(await this.reading.highlightsOf(url), highlight);
 		if (!file || !entry) {
 			throw new Error('It is no longer in the highlights file.');
 		}
@@ -420,7 +420,7 @@ export class ReadingView {
 			const url = file && this.reading.highlightsUrlOf(file);
 			const builder = new RangeSetBuilder<Decoration>();
 			if (url && state.field(editorLivePreviewField, false)) {
-				for (const entry of parseHighlights(state.doc.toString()).entries) {
+				for (const entry of parseHighlights(state.doc.toString())) {
 					const at = state.doc.line(entry.lastLine + 1).to;
 					const widget = new BackLinkWidget(entry, () => this.backLink(url, entry));
 					builder.add(at, at, Decoration.widget({ widget, side: 1 }));
@@ -471,7 +471,7 @@ export class ReadingView {
 	}
 
 	private async addNote({ url, passage }: { url: string; passage: Passage }): Promise<void> {
-		const known = findEntry<Entry>((await this.reading.highlightsOf(url)).entries, passage);
+		const known = findEntry<Entry>(await this.reading.highlightsOf(url), passage);
 		const was = known?.note ?? '';
 		new NoteModal(this.app, passage.text, was, (note) => {
 			this.reading.try('save the note', this.reading.highlight(url, { ...passage, note }, [was]));

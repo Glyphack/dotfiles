@@ -143,7 +143,7 @@ async function inHiddenPage(
 	}
 }
 
-export function withTimeout<T>(promise: Promise<T>): Promise<T> {
+function withTimeout<T>(promise: Promise<T>): Promise<T> {
 	return Promise.race([
 		promise,
 		sleep(TIMEOUT_MS).then((): never => {

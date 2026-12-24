@@ -48,20 +48,9 @@ export interface Entry extends Highlight {
 	/** The lines of the passage, counted from 0. */
 	line: number;
 	lastLine: number;
-	/** Where the entry is in the file, with the line that closes it. */
-	start: number;
-	end: number;
 	/** Where its note is. Both are the end of the text before it when there is none. */
 	noteStart: number;
 	noteEnd: number;
-}
-
-export interface HighlightsFile {
-	/** The note about the whole article. */
-	note: string;
-	noteStart: number;
-	noteEnd: number;
-	entries: Entry[];
 }
 
 interface Line {
@@ -95,7 +84,7 @@ function bodyStartOf(file: string): number {
 	return start + (DRAWINGS.exec(file.slice(start))?.[0].length ?? 0);
 }
 
-export function parseHighlights(file: string): HighlightsFile {
+export function parseHighlights(file: string): Entry[] {
 	const bodyStart = bodyStartOf(file);
 	const lines = splitLines(file);
 	const first = lines.findIndex((line) => line.start >= bodyStart);
@@ -103,15 +92,12 @@ export function parseHighlights(file: string): HighlightsFile {
 	const from = first === -1 ? lines.length : first;
 	let start = from;
 	for (let i = from; i <= lines.length; i++) {
-		const closed = i < lines.length && RULE_LINE.test(lines[i]!.text);
-		if (closed || i === lines.length) {
-			entries.push(...entriesBetween(file, lines, start, i, closed, start === from));
+		if (i === lines.length || RULE_LINE.test(lines[i]!.text)) {
+			entries.push(...entriesBetween(file, lines, start, i, start === from));
 			start = i + 1;
 		}
 	}
-	const noteEnd = entries[0]?.start ?? file.length;
-	const note = trimmed(file, bodyStart, noteEnd, true);
-	return { note: file.slice(note.start, note.end), noteStart: note.start, noteEnd: note.end, entries };
+	return entries;
 }
 
 /**
@@ -125,7 +111,6 @@ function entriesBetween(
 	lines: Line[],
 	from: number,
 	to: number,
-	closed: boolean,
 	inArticleNote: boolean,
 ): Entry[] {
 	const firstText = lines.findIndex((line, i) => i >= from && line.text.trim() !== '');
@@ -138,7 +123,7 @@ function entriesBetween(
 		const bodyEnd = next ? lines[next.from]!.start : (lines[to]?.start ?? file.length);
 		const headEnd = lines[quote.contextLine ?? quote.to]!;
 		const contentEnd = headEnd.start + headEnd.text.trimEnd().length;
-		const note = trimmed(file, contentEnd, bodyEnd, false);
+		const note = trimmed(file, contentEnd, bodyEnd);
 		return {
 			text: quoteText(lines.slice(quote.from, quote.to + 1)),
 			context:
@@ -148,8 +133,6 @@ function entriesBetween(
 			note: file.slice(note.start, note.end),
 			line: quote.from,
 			lastLine: quote.to,
-			start: lines[quote.from]!.start,
-			end: closed && !next ? lines[to]!.end : bodyEnd,
 			noteStart: note.start,
 			noteEnd: note.end,
 		};
@@ -183,20 +166,12 @@ function quotesBetween(lines: Line[], from: number, to: number): Quote[] {
 	return quotes;
 }
 
-// `known` are the notes that the sender of a change knew. Only those are
-// replaced or removed.
-
 /**
- * Adds a highlight, or its note when the passage is already there. `find` tells
- * which entry is the same one.
+ * Adds a highlight, or its note when the passage is already there. `known` are
+ * the notes that the sender knew: only those are replaced or removed.
  */
-export function addHighlight(
-	file: string,
-	highlight: Highlight,
-	known: string[] = [],
-	find = findEntry<Entry>,
-): string {
-	const entry = find(parseHighlights(file).entries, highlight);
+export function addHighlight(file: string, highlight: Highlight, known: string[] = []): string {
+	const entry = findEntry(parseHighlights(file), highlight);
 	if (entry) {
 		return setNote(file, entry, mergeNote(entry.note, highlight.note, known));
 	}
@@ -216,32 +191,6 @@ export function addHighlight(
 		parts.push(note);
 	}
 	return `${closeLast(file)}${[...parts, RULE].join('\n\n')}\n`;
-}
-
-/** Removes a highlight, unless it has a note that the sender did not know. */
-export function removeHighlight(file: string, highlight: Passage, known: string[] = []): string {
-	// Only this one, and not another place with the same word.
-	const entry = findExactEntry(parseHighlights(file).entries, highlight);
-	if (!entry || (entry.note && !known.some((was) => same(entry.note, was)))) {
-		return file;
-	}
-	const after = file.slice(entry.end).replace(/^\r?\n/, '');
-	const before = file.slice(0, entry.start);
-	return after ? before + after : before.replace(/\n\r?\n$/, '\n');
-}
-
-export function setArticleNote(file: string, text: string, known: string[] = []): string {
-	const { note, noteStart, noteEnd } = parseHighlights(file);
-	const next = mergeNote(note, text, known);
-	if (next === note) {
-		return file;
-	}
-	if (note) {
-		return file.slice(0, noteStart) + next + file.slice(noteEnd);
-	}
-	const after = file.slice(noteEnd).replace(/^\s*/, '');
-	const rule = RULE_LINE.test(after.split('\n', 1)[0] ?? '') ? '' : `${RULE}\n\n`;
-	return `${file.slice(0, noteEnd).trimEnd()}\n\n${next}\n\n${rule}${after}`;
 }
 
 /**
@@ -275,13 +224,6 @@ export function findEntry<T extends Passage>(entries: T[], highlight: Passage): 
 		places.find(({ context }) => context && isAlike(context)) ??
 		places.find(({ context }) => isAlike(context))
 	)?.entry;
-}
-
-export function findExactEntry<T extends Passage>(entries: T[], highlight: Passage): T | undefined {
-	return entries.find(
-		({ text, context }) =>
-			same(text, highlight.text) && letters(context) === letters(highlight.context),
-	);
 }
 
 function setNote(file: string, entry: Entry, note: string): string {
@@ -318,7 +260,7 @@ function same(a: string, b: string): boolean {
 }
 
 /** To compare sentences: quotes, dashes and spaces are not the same everywhere. */
-export function letters(text: string): string {
+function letters(text: string): string {
 	return Array.from(comparable(text).toLowerCase())
 		.filter((char) => LETTER.test(char))
 		.join('');
@@ -335,13 +277,11 @@ function quoteText(lines: Line[]): string {
 		.trim();
 }
 
-/** A part of the file without the space, and if asked the rules, around it. */
-function trimmed(file: string, from: number, to: number, rules: boolean): { start: number; end: number } {
+/** A part of the file without the space around it. */
+function trimmed(file: string, from: number, to: number): { start: number; end: number } {
 	const part = file.slice(from, to);
-	const before = rules ? /^(?:\s*\*\*\*[ \t\r]*(?=\n|$))*\s*/ : /^\s*/;
-	const after = rules ? /\s*(?:(?:^|\n)\*\*\*\s*)*$/ : /\s*$/;
-	const start = before.exec(part)?.[0].length ?? 0;
-	const end = after.exec(part)?.index ?? part.length;
+	const start = part.length - part.trimStart().length;
+	const end = part.trimEnd().length;
 	return start < end ? { start: from + start, end: from + end } : { start: from, end: from };
 }
 

@@ -44,7 +44,6 @@ import { Typefully } from './typefully';
 import { toXText } from './x-post';
 import { ZenMode } from './zen';
 import { Reading } from './reading';
-import type { Account } from './reading/server';
 
 const DAILY_FOLDER = 'Daily';
 
@@ -76,7 +75,7 @@ export default class DotsPlugin extends Plugin {
 		);
 		this.weeklyNote = new WeeklyNote(this.app);
 		this.zenMode = new ZenMode(this.app.workspace);
-		this.reading = new Reading(this, () => this.readingAccount());
+		this.reading = new Reading(this);
 		this.reading.start();
 		this.addSettingTab(new DotsSettingTab(this.app, this));
 
@@ -246,13 +245,6 @@ export default class DotsPlugin extends Plugin {
 
 	private secret(id: string | null): string | null {
 		return id ? this.app.secretStorage.getSecret(id) : null;
-	}
-
-	/** Null when the reading list is not synced. */
-	private readingAccount(): Account | null {
-		const address = this.settings.readingServer.trim();
-		const token = this.secret(this.settings.readingSecret)?.trim();
-		return address && token ? { address, token } : null;
 	}
 
 	private async postToX(text: string) {

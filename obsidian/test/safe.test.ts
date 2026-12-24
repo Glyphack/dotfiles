@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { note, pageText, plain, safeMessage } from '../src/reading/safe';
+import { pageText } from '../src/reading/safe';
 
 describe('pageText', () => {
 	it('keeps only links to the web', () => {
@@ -23,23 +23,5 @@ describe('pageText', () => {
 		expect(safe).not.toMatch(/dataviewjs|js-engine|`\$=|<%/);
 		expect(safe).toContain('```python\nx = 1\n```');
 		expect(pageText(safe)).toBe(safe);
-	});
-});
-
-describe('the text of the Kobo', () => {
-	it('has no HTML, also twice in a row', () => {
-		expect(note('<b>a</b><<i>')).toBe('\\<b>a\\</b><\\<i>');
-		expect(note(note('<b>a</b>'))).toBe(note('<b>a</b>'));
-	});
-
-	it('has no control characters', () => {
-		expect(plain('a\u0000b\u001bc\u0085d\u2028e\tf\r\ng')).toBe('a b c d e\tf\ng');
-	});
-
-	it('is safe in every part of a message, and the rest of it stays', () => {
-		const text = '<iframe src=x>';
-		const message = { id: 1, kind: 'highlight', article: 'https://a.com/', at: 'x', body: { text: 'a', note: text, was: text, value: 0.5 } };
-		expect(safeMessage(message)).toEqual({ ...message, body: { text: 'a', note: `\\${text}`, was: `\\${text}`, value: 0.5 } });
-		expect(safeMessage({ ...message, kind: 'article_note', body: { text: '> a' } }).body.text).toBe('\\> a');
 	});
 });
