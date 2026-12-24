@@ -32,7 +32,6 @@ local Books = require("readlater.books")
 local Dialogs = require("readlater.dialogs")
 local Epub = require("readlater.epub")
 local Kodoc = require("readlater.kodoc")
-local Sides = require("readlater.sides")
 local Store = require("readlater.store")
 local Sync = require("readlater.sync")
 
@@ -64,63 +63,43 @@ function SyncUI.now()
     return time.to_number(time.boottime_or_monotonic())
 end
 
--- The chosen side's server (server.lua). hooks: deadline, the seconds one
--- request may take, and unasked, when the owner did not ask for it.
+-- The API (server.lua). hooks: deadline, the seconds one request may take.
 function SyncUI.server(plugin, hooks)
     local shared = plugin.shared
     local settings = shared.settings
-    local side = settings:side()
     return require("readlater.server").new{
-        side = side,
-        kept = shared.data .. "/" .. side.inbox,
+        kept = shared.data .. "/api-inbox",
         token = settings:get("token"),
         base = settings:get("api_base"),
-        pin = settings:get("pin"),
         deadline = hooks.deadline or SyncUI.DEADLINE,
-        -- The computer has another address now: found on the network by its
-        -- certificate, and kept. Not while the owner reads and did not ask:
-        -- looking takes two seconds, and away from home it finds nothing.
-        relocate = side.paired and not hooks.unasked and function(pin)
-            local base = require("readlater.pair").relocate(pin)
-            if base then
-                settings:set("api_base", base, side)
-            end
-            return base
-        end,
     }
 end
 
 -- What to say after a call to a server failed (a failure of server.lua).
-function SyncUI.failure_text(r, side)
-    if r.kind == "token" and side.paired then
-        return _("The reading server on your computer does not know this e-reader. Pair it again: Settings > Pair with your computer.")
-    elseif r.kind == "cert" and side.paired then
-        return _("The computer that answers is not the one this e-reader is paired with, so nothing was sent to it. When the reading server was set up anew, pair again: Settings > Pair with your computer.")
-    elseif r.kind == "token" then
+function SyncUI.failure_text(r)
+    if r.kind == "token" then
         return _("The API did not accept the access token. It must be the one the API was set up with.")
     elseif r.kind == "status" then
-        return T(_("%1 has trouble of its own right now (%2). Try again later."), side.server, r.error)
+        return T(_("The API has trouble of its own right now (%1). Try again later."), r.error)
     elseif r.kind == "bad_reply" then
-        return T(_("%1 sent an answer the plugin does not understand: %2"), side.server, r.error)
+        return T(_("The API sent an answer the plugin does not understand: %1"), r.error)
     elseif r.kind == "save" then
         return T(_("The plugin could not write its own file: %1"), r.error)
     end
-    return T(_("%1 could not be reached: %2"), side.server, r.error)
+    return T(_("The API could not be reached: %1"), r.error)
 end
 
--- The chosen side's library (store.lua), or nil and why it cannot be read.
+-- The library (store.lua), or nil and why it cannot be read.
 -- name: another of its files in the plugin's data folder.
 function SyncUI.store(plugin, name)
-    return Store.open(plugin.shared.data .. "/" .. (name or plugin.shared.settings:side().library))
+    return Store.open(plugin.shared.data .. "/" .. (name or "api.json"))
 end
 
--- Whether a file is an article, of either side or of the Readwise plugin:
--- then it is no book of the owner's own.
+-- Whether a file is an article: then it is no book of the owner's own. Also
+-- those of the kobo-readwise plugin, and in "Read later" what an earlier
+-- version of this one got from the owner's computer.
 local function is_article(shared)
-    local folders = { shared.home .. "/" .. Sides.READWISE_FOLDER }
-    for __, side in ipairs(Sides.LIST) do
-        folders[#folders + 1] = shared.settings:get("folder", side)
-    end
+    local folders = { shared.settings:get("folder"), shared.home .. "/Read later", shared.home .. "/Readwise" }
     for i, folder in ipairs(folders) do
         folders[i] = Kodoc.real_path(folder) .. "/"
     end
@@ -137,7 +116,7 @@ end
 -- The record of highlights sent from the owner's own books (books.lua), or nil
 -- and why it cannot be read.
 local function open_books(plugin)
-    local store, why = SyncUI.store(plugin, plugin.shared.settings:side().books)
+    local store, why = SyncUI.store(plugin, "api-books.json")
     if not store then
         return nil, why
     end
@@ -164,8 +143,7 @@ end
 --[[
 What the sync engine works with (sync.lua's ctx), or nil and what to tell
 the owner. hooks: progress, cancelled, deadline, only, the one
-article to sync, and unasked, when the owner did not ask for it (all
-optional).
+article to sync (all optional).
 ]]
 function SyncUI.context(plugin, hooks)
     local shared = plugin.shared
@@ -241,7 +219,6 @@ function SyncUI.engine(plugin, hooks)
         return nil, T(_("The sync stopped on a fault in the plugin. What was done so far is saved.\n\n%1"),
             tostring(report):match("^[^\n]*"))
     end
-    report.side = plugin.shared.settings:side()
     return report
 end
 
@@ -314,7 +291,7 @@ function SyncUI.report_text(report)
         lines[1] = _("Sync stopped. What was done so far is saved; Sync again does the rest.")
     else
         lines[1] = T(_("Sync stopped. %1\n\nWhat was done so far is saved; Sync again does the rest."),
-            SyncUI.failure_text(stopped, report.side))
+            SyncUI.failure_text(stopped))
     end
     -- One block of "label: number" lines, after an empty line.
     local function block(list)
@@ -422,20 +399,12 @@ function SyncUI.sync(plugin)
     end
 end
 
--- What is missing before the plugin can sync, as text.
-function SyncUI.setup_text(side)
-    if side.paired then
-        return _("This e-reader is not paired with your computer yet. Settings > Pair with your computer says how.")
-    end
-    return _("The address of the API or its access token is not set yet. Read later > Settings says how.")
-end
-
 -- Read later > Sync: needs a token and Wi-Fi, then runs, unless a sync is
 -- running already.
 function SyncUI.run(plugin)
     local shared = plugin.shared
     if not shared.settings:has_token() then
-        Dialogs.tell(SyncUI.setup_text(shared.settings:side()))
+        Dialogs.tell(_("The address of the API or its access token is not set yet. Read later > Settings says how."))
         return
     end
     shared.wifi(_("Waiting for Wi-Fi to sync with Obsidian…"), function()
@@ -529,7 +498,6 @@ local function send(plugin, id, asked, stop_at)
     local report = SyncUI.engine(plugin, {
         only = id,
         deadline = SyncUI.SEND_DEADLINE,
-        unasked = not asked,
         cancelled = not asked and function(written) return written and SyncUI.now() >= stop_at end or nil,
     })
     if close then

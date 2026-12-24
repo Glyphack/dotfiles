@@ -1,11 +1,10 @@
 -- The engine over the server of fake_server.lua and the device of
--- fake_device.lua: with the computer, which applies every message at once, and
--- with the API, where what was sent waits (from "while an article waits" on).
+-- fake_device.lua: with Obsidian open, which applies every message at once, and
+-- closed, so what was sent waits (from "while an article waits" on).
 
 local T = require("helper")
 local Sync = require("readlater.sync")
 local Store = require("readlater.store")
-local Sides = require("readlater.sides")
 local FakeServer = require("fake_server")
 local FakeDevice = require("fake_device")
 
@@ -47,9 +46,10 @@ local function no_problems(report)
 end
 
 local n = 0
-local function setup(side)
+local function setup(closed)
     n = n + 1
-    local e = { server = FakeServer.new(side or Sides.computer), dev = FakeDevice.new(), now = 1800000000 }
+    local e = { server = FakeServer.new(), dev = FakeDevice.new(), now = 1800000000 }
+    e.server.closed = closed
     local disk, path = store_fs(), "/data/sync" .. n .. "/library.json"
     e.store = assert(Store.open(path, disk))
     function e.saved() return disk.files[path] or "" end
@@ -109,8 +109,8 @@ local function setup(side)
 end
 
 -- A synced library with one article ("One") on the device, opened once.
-local function synced_one(html, more, side)
-    local e = setup(side)
+local function synced_one(html, more, closed)
+    local e = setup(closed)
     e.add("One", html or "<p>The quick brown fox jumps over the lazy dog.</p>", more)
     e.quiet()
     e.dev:open(e.file("One"))
@@ -347,8 +347,8 @@ end)
 -- Three synced articles with something of every kind to send: One has a new
 -- highlight, a changed note and a removed highlight, Two a new place and a
 -- note on the article, Three is finished with a new highlight.
-local function busy(side)
-    local e = setup(side)
+local function busy(closed)
+    local e = setup(closed)
     e.add("One", "<p>alpha beta gamma delta</p>")
     e.add("Two", nil, { note = "old" })
     e.add("Three", "<p>one two three</p>")
@@ -357,7 +357,7 @@ local function busy(side)
     local gone = e.dev:highlight(e.file("One"), "delta")
     e.quiet()
     e.server.sent_before = #e.server.messages
-    if side == Sides.api then
+    if closed then
         -- Obsidian has applied them.
         for _, m in ipairs(e.server:fetched()) do e.server:apply(m) end
         e.server.sent_before = 0
@@ -397,8 +397,8 @@ local function arrived(e)
 end
 
 T.case("the changes of all articles go in one request, and its answer settles them all", function()
-    for _, side in ipairs({ Sides.computer, Sides.api }) do
-        local e = busy(side)
+    for _, closed in ipairs({ false, true }) do
+        local e = busy(closed)
         local r = e.quiet()
         T.same(e.server.requests, { "GET /inbox", "POST /messages" })
         T.eq(sent_now(e), ALL)
@@ -407,7 +407,7 @@ T.case("the changes of all articles go in one request, and its answer settles th
         e.server.requests = {}
         e.quiet()
         T.same(e.server.requests, { "GET /inbox" }, "nothing is sent again")
-        if side == Sides.api then
+        if closed then
             for _, m in ipairs(e.server:fetched()) do e.server:apply(m) end
         end
         arrived(e)
@@ -438,15 +438,15 @@ T.case("the request fails: nothing is settled, and the next sync sends all of it
 end)
 
 T.case("the answer is lost: the list goes again and nothing is there twice", function()
-    for _, side in ipairs({ Sides.computer, Sides.api }) do
-        local e = busy(side)
+    for _, closed in ipairs({ false, true }) do
+        local e = busy(closed)
         e.server.lose = true
         local r = e.sync()
         T.eq(r.ok, false)
         T.eq(sent_now(e), ALL, "the server has them")
         e.server.lose = nil
         e.quiet()
-        if side == Sides.api then
+        if closed then
             -- Nobody told the device, and Obsidian's copy may be old: all again.
             T.eq(sent_now(e), ALL .. ", " .. ALL)
             for _, m in ipairs(e.server:fetched()) do e.server:apply(m) end
@@ -461,32 +461,21 @@ T.case("the answer is lost: the list goes again and nothing is there twice", fun
 end)
 
 T.case("a refused list goes article by article: only the refused message is left behind", function()
-    -- applied: the computer takes the rest of a refused list, the API nothing.
-    for _, applied in ipairs({ false, true }) do
-        local e = busy()
-        e.refuse("highlight", "no gammas", "gamma")
-        local refuse = e.server.fail
-        e.server.fail = function(what, body)
-            local answer = refuse(what, body)
-            for _, m in ipairs(answer and applied and body or {}) do
-                if m.body.text ~= "gamma" then e.server:apply(m) end
-            end
-            return answer
-        end
-        local r = e.sync()
-        T.truthy(r.ok)
-        T.eq(texts(r), "One: Obsidian did not take this highlight: gamma")
-        -- All, then One's three, then those one by one; Three and Two.
-        T.same(e.server.requests, { "GET /inbox", "POST /messages", "POST /messages", "POST /messages",
-            "POST /messages", "POST /messages", "POST /messages", "POST /messages" })
-        T.eq(sent_now(e), (ALL:gsub("^highlight gamma > new, ", "")))
-        T.eq(#e.article("One").highlights, 1)
-        T.eq(e.article("Two").note, "thoughts")
-        T.eq(r.removed, 1)
-        e.server.fail, e.server.requests = nil, {}
-        e.quiet()
-        T.same(e.server.requests, { "GET /inbox" })
-    end
+    local e = busy()
+    e.refuse("highlight", "no gammas", "gamma")
+    local r = e.sync()
+    T.truthy(r.ok)
+    T.eq(texts(r), "One: Obsidian did not take this highlight: gamma")
+    -- All, then One's three, then those one by one; Three and Two.
+    T.same(e.server.requests, { "GET /inbox", "POST /messages", "POST /messages", "POST /messages",
+        "POST /messages", "POST /messages", "POST /messages", "POST /messages" })
+    T.eq(sent_now(e), (ALL:gsub("^highlight gamma > new, ", "")))
+    T.eq(#e.article("One").highlights, 1)
+    T.eq(e.article("Two").note, "thoughts")
+    T.eq(r.removed, 1)
+    e.server.fail, e.server.requests = nil, {}
+    e.quiet()
+    T.same(e.server.requests, { "GET /inbox" })
 end)
 
 T.case("an unreadable sidecar with a change in Obsidian holds, and takes the change later", function()
@@ -665,17 +654,17 @@ T.case("an empty Inbox answer removes nothing at first, everything when it stays
     T.eq(e.quiet().removed, 3)
 end)
 
--- The API: what was sent waits until Obsidian fetches it.
+-- Obsidian is closed: what was sent waits until it fetches it.
 
 local URL = address("One")
 local FILE = FOLDER .. "/One.epub"
 local TEXT = "A tide came in. The first boat left. A second boat stayed. No other boat was seen."
-local function on_api(more)
-    return (synced_one("<p>" .. TEXT .. "</p>", more, Sides.api))
+local function while_closed(more)
+    return (synced_one("<p>" .. TEXT .. "</p>", more, true))
 end
 
 T.case("while an article waits everything is sent once, and nothing is taken or missed", function()
-    local e = on_api{ note = "old", highlights = { { text = "tide", context = "A tide came in.", note = "" } } }
+    local e = while_closed{ note = "old", highlights = { { text = "tide", context = "A tide came in.", note = "" } } }
     e.dev:highlight(FILE, "boat", "mine", "The first boat left.")
     e.dev.books[FILE].page = 50
     local r = e.quiet()
@@ -699,7 +688,7 @@ T.case("while an article waits everything is sent once, and nothing is taken or 
 end)
 
 T.case("what Obsidian made of the messages comes back as the same highlights", function()
-    local e = on_api()
+    local e = while_closed()
     e.dev:highlight(FILE, "boat", "mine", "The first boat left.")
     e.dev:highlight(FILE, "boat", nil, "A second boat stayed.")
     e.quiet()
@@ -722,7 +711,7 @@ T.case("what Obsidian made of the messages comes back as the same highlights", f
 end)
 
 T.case("a highlight that is gone in Obsidian stays here and is not sent again", function()
-    local e = on_api{ highlights = { { text = "tide", context = "A tide came in.", note = "" } } }
+    local e = while_closed{ highlights = { { text = "tide", context = "A tide came in.", note = "" } } }
     e.server.articles[URL].highlights = {}
     e.quiet()
     T.eq(e.sent(), "")
@@ -730,7 +719,7 @@ T.case("a highlight that is gone in Obsidian stays here and is not sent again", 
 end)
 
 T.case("finished: archived, the file leaves at once and does not come back while the move waits", function()
-    local e = on_api()
+    local e = while_closed()
     e.dev.books[FILE].finished = true
     local r = e.quiet()
     T.eq(e.sent(), "progress 1, move archive")
@@ -744,7 +733,7 @@ T.case("finished: archived, the file leaves at once and does not come back while
 end)
 
 T.case("the device died after sending, before it noted that down: a note changed since still goes", function()
-    local e = on_api()
+    local e = while_closed()
     e.dev:highlight(FILE, "boat", "mine", "The first boat left.")
     e.dev:highlight(FILE, "boat", nil, "A second boat stayed.")
     e.quiet()
@@ -757,7 +746,7 @@ T.case("the device died after sending, before it noted that down: a note changed
 end)
 
 T.case("what was sent is noted down before the next request", function()
-    local e = on_api()
+    local e = while_closed()
     e.dev:highlight(FILE, "boat", "mine", "The first boat left.")
     e.dev.books[FILE].page = 50
     local noted
@@ -770,7 +759,7 @@ T.case("what was sent is noted down before the next request", function()
 end)
 
 T.case("books: sent in lists after the articles, noted down as each list is taken", function()
-    local e = on_api()
+    local e = while_closed()
     local changes, noted, saved = {}, 0, {}
     for i = 1, 5 do changes[i] = { name = "b.epub", key = "k" .. i, body = { text = ("t"):rep(700000) .. i } } end
     e.ctx.books = {

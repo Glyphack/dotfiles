@@ -4,10 +4,7 @@ Save links with [Obsidian Web Clipper](https://obsidian.md/clipper) into Obsidia
 
 Articles are notes in the vault: `Reading/Inbox` is what I am reading now, `Reading/Later` is saved, `Reading/Archive` is done. Highlights go to `Reading/Highlights`. The format is in [Dots](../obsidian/README.md#reading), the Obsidian plugin.
 
-A KOReader plugin, [readlater.koplugin](../kobo/readlater.koplugin), fetches the Inbox and sends highlights, notes and the position back. It can fetch from:
-
-- the computer that has the vault, over the Wi-Fi at home: [server/](server/)
-- an API, from anywhere: [api/](api/)
+A KOReader plugin, [readlater.koplugin](../kobo/readlater.koplugin), fetches the Inbox and sends highlights, notes and the position back, through [an API](api/) on your Cloudflare account.
 
 A Sync asks for the whole Inbox in one request, and sends what changed in all articles in one other. The Kobo shows one message meanwhile and says at the end what was done. Tap the message to stop.
 

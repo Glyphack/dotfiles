@@ -1,32 +1,22 @@
 --[[
 The owner's choices, in KOReader's settings folder (readlater.lua):
-  side             what the plugin syncs with (sides.lua)
   token            the access token (a secret: never shown, logged or put in a
-                   report). With the computer it is the secret that computer
-                   gave this device at pairing
-  api_base         the address of the server: https, a host and maybe a port
-  folder           where the EPUBs go; default a folder named after the side
-                   under KOReader's home folder
+                   report)
+  api_base         the address of the API: https, a host and maybe a port
+  folder           where the EPUBs go
   last_sync        no choice, but kept here: how the last whole sync went
                    (sync_ui.lua, SyncUI.remember)
-  pin              the fingerprint of the certificate of the computer, kept
-                   at pairing (pair.lua)
   sleep_sync       whether a sync runs when the device goes to sleep
-
-Those of OF_A_SIDE are kept for each side apart, so changing sides back and
-forth forgets nothing. get and set mean the chosen side unless one is given.
 ]]
 
 local Server = require("readlater.server")
-local Sides = require("readlater.sides")
 local Text = require("readlater.text")
 
 local Settings = {}
 Settings.__index = Settings
 
-local OF_A_SIDE = { token = true, api_base = true, folder = true, last_sync = true, pin = true }
-
-local DEFAULTS = { side = Sides.LIST[1].id, token = "", sleep_sync = true, last_sync = {} }
+-- The names of settings in the file that are not the ones used here.
+local STORED = { token = "api_token", api_base = "api_api_base", folder = "api_folder", last_sync = "api_last_sync" }
 
 -- What the owner types or puts in a file: the value to keep, or nil when it
 -- cannot be right.
@@ -43,48 +33,37 @@ local CHECKS = {
 -- `home` is KOReader's home folder.
 function Settings.open(home)
     local path = require("datastorage"):getSettingsDir() .. "/readlater.lua"
-    return setmetatable({ store = require("luasettings"):open(path), home = home }, Settings)
+    return setmetatable({
+        store = require("luasettings"):open(path),
+        defaults = { token = "", sleep_sync = true, last_sync = {}, folder = home .. "/Read later API" },
+    }, Settings)
 end
 
--- The chosen side (an entry of sides.lua).
-function Settings:side()
-    return Sides[self:get("side")]
-end
-
--- The name a setting is stored under.
-function Settings:name(key, side)
-    return OF_A_SIDE[key] and (side or self:side()).id .. "_" .. key or key
-end
-
-function Settings:get(key, side)
-    local v = self.store:readSetting(self:name(key, side))
-    if v == nil and key == "folder" then
-        return self.home .. "/" .. (side or self:side()).folder
-    elseif v == nil then
-        return DEFAULTS[key]
+function Settings:get(key)
+    local v = self.store:readSetting(STORED[key] or key)
+    if v == nil then
+        return self.defaults[key]
     end
     return v
 end
 
 -- Stores a setting; nil goes back to the default. False when the value cannot
 -- be right; then nothing changes.
-function Settings:set(key, value, side)
+function Settings:set(key, value)
     if value ~= nil and CHECKS[key] then
         value = CHECKS[key](value)
         if not value then
             return false
         end
     end
-    self.store:saveSetting(self:name(key, side), value)
+    self.store:saveSetting(STORED[key] or key, value)
     self.store:flush()
     return true
 end
 
--- True when the plugin can ask the chosen side for something: its token is
--- set, and its address, and for a paired side the certificate.
+-- True when the plugin can ask the API for something.
 function Settings:has_token()
     return self:get("token") ~= "" and self:get("api_base") ~= nil
-        and (not self:side().paired or self:get("pin") ~= nil)
 end
 
 -- An address as the owner types it: https may be left out. Only for what
@@ -96,14 +75,14 @@ function Settings.address(text)
 end
 
 --[[
-Reads the address of the server (the first line that is not blank) and the
-access token (the next one) for `side` from the text file the owner put at
-`path` over USB, stores them and removes the file: typing a long token on an
-e-ink keyboard is error prone. Returns true when they were taken (and, when
-the file could not be removed, a second value saying so), or false and why
-not; then the file is left alone. The token is never in a returned text.
+Reads the address of the API (the first line that is not blank) and the
+access token (the next one) from the text file the owner put at `path` over
+USB, stores them and removes the file: typing a long token on an e-ink
+keyboard is error prone. Returns true when they were taken (and, when the file
+could not be removed, a second value saying so), or false and why not; then
+the file is left alone. The token is never in a returned text.
 ]]
-function Settings:take_token_file(path, fs, side)
+function Settings:take_token_file(path, fs)
     local lines = {}
     for line in (fs.read(path) or ""):gsub("^\239\187\191", ""):gmatch("[^\r\n]*%S[^\r\n]*") do
         lines[#lines + 1] = Text.trim(line)
@@ -113,8 +92,8 @@ function Settings:take_token_file(path, fs, side)
     elseif not CHECKS.token(lines[2]) then
         return false, "its second line is not an access token"
     end
-    self:set("api_base", lines[1], side)
-    self:set("token", lines[2], side)
+    self:set("api_base", lines[1])
+    self:set("token", lines[2])
     if not fs.remove(path) then
         return true, "the token was taken, but the file could not be deleted"
     end

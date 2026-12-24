@@ -1,6 +1,6 @@
 --[[
 The library: one record per article and the links that wait to be saved to
-Obsidian, in one JSON file, <KOReader data dir>/readlater/<side>.json (sides.lua).
+Obsidian, in one JSON file, <KOReader data dir>/readlater/api.json.
 A record of an article:
 
   id               its address

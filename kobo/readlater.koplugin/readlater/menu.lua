@@ -6,7 +6,7 @@ reader, plugin.shared holds what the file browser's instance and the
 reader's share:
   settings  readlater.settings
   home      the top folder of the device's storage
-  data      the plugin's data folder, with its stores (sides.lua)
+  data      the plugin's data folder, with its stores
   fs        mode, read, remove (Store.real_fs)
   make_dir  function(path): true, or nil and why
   wifi      function(text, fn, failed): runs fn once Wi-Fi is connected
@@ -26,10 +26,13 @@ local _ = require("gettext")
 
 local Dialogs = require("readlater.dialogs")
 local Settings = require("readlater.settings")
-local Sides = require("readlater.sides")
 local SyncUI = require("readlater.sync_ui")
 
 local Menu = {}
+
+-- The text file the owner can put the address and the token in over USB, at
+-- the top of the drive.
+local TOKEN_FILE = "read-later-token.txt"
 
 -- A menu entry that closes the menu before it acts: the action shows
 -- its own screens, or leaves the book the menu belongs to.
@@ -40,37 +43,22 @@ local function closing(action)
     end
 end
 
-local function side_of(plugin)
-    return plugin.shared.settings:side()
-end
-
--- What to say about the token file at `path` after trying to take it.
-local function token_file_text(plugin, side, path, taken, note)
-    if not taken then
-        return T(_("%1 was not used: %2.\n\nIt should hold the address of the API on the first line and the access token on the second."), path, note)
-    end
-    local text = note and T(_("The address and the access token were read from %1 and stored, but that file could not be deleted. Delete it yourself, so the token does not stay readable there."), path)
-        or T(_("The address and the access token were read from %1 and stored. The file was deleted."), side.token_file)
-    if side ~= side_of(plugin) then
-        text = text .. "\n\n" .. T(_("To use it, choose %1 in Settings > Sync with."), side.name)
-    end
-    return text
-end
-
--- Takes the address and the access token from a token file at the top of the
--- drive when there is one, whichever side is chosen, and says what happened.
--- Returns true when they were stored. Silent when there is no file.
+-- Takes the address and the access token from the token file when there is one,
+-- and says what happened. Silent when there is no file.
 function Menu.take_token_file(plugin)
     local shared = plugin.shared
-    for __, side in ipairs(Sides.LIST) do
-        local path = side.token_file and shared.home .. "/" .. side.token_file
-        if path and shared.fs.mode(path) == "file" then
-            local taken, note = shared.settings:take_token_file(path, shared.fs, side)
-            Dialogs.tell(token_file_text(plugin, side, path, taken, note))
-            return taken
-        end
+    local path = shared.home .. "/" .. TOKEN_FILE
+    if shared.fs.mode(path) ~= "file" then
+        return
     end
-    return false
+    local taken, note = shared.settings:take_token_file(path, shared.fs)
+    if not taken then
+        Dialogs.tell(T(_("%1 was not used: %2.\n\nIt should hold the address of the API on the first line and the access token on the second."), path, note))
+    elseif note then
+        Dialogs.tell(T(_("The address and the access token were read from %1 and stored, but that file could not be deleted. Delete it yourself, so the token does not stay readable there."), path))
+    else
+        Dialogs.tell(T(_("The address and the access token were read from %1 and stored. The file was deleted."), TOKEN_FILE))
+    end
 end
 
 -- Asks for the access token typed on the device.
@@ -78,7 +66,7 @@ function Menu.edit_token(plugin, touchmenu)
     local settings = plugin.shared.settings
     Dialogs.ask_text{
         title = _("Access token of the API"),
-        description = T(_("The one the API was set up with.\n\nEasier from a computer: save a text file named %1 at the top of the e-reader's drive, with the address of the API on the first line and the token on the second. The plugin reads the file when this menu opens, and deletes it."), side_of(plugin).token_file),
+        description = T(_("The one the API was set up with.\n\nEasier from a computer: save a text file named %1 at the top of the e-reader's drive, with the address of the API on the first line and the token on the second. The plugin reads the file when this menu opens, and deletes it."), TOKEN_FILE),
         hint = settings:get("token") ~= "" and _("a token is set; type a new one to replace it") or _("access token"),
         save = function(text)
             if not settings:set("token", text) then
@@ -95,9 +83,7 @@ function Menu.edit_address(plugin, touchmenu)
     local settings = plugin.shared.settings
     Dialogs.ask_text{
         title = _("Address of the server"),
-        description = side_of(plugin).paired
-            and _("Where the reading server on your computer is. Pairing sets it, and the e-reader finds the computer again when its address changes. Type it only when that does not work, like 192.168.1.20:7323.")
-            or _("Where the API is, as it was shown when it was set up. Only https."),
+        description = _("Where the API is, as it was shown when it was set up. Only https."),
         text = settings:get("api_base"),
         hint = "https://",
         save = function(text)
@@ -112,16 +98,14 @@ end
 
 -- Asks the server whether the stored token is good, and says so.
 function Menu.check_token(plugin)
-    local side = side_of(plugin)
     plugin.shared.wifi(_("Waiting for Wi-Fi to check the access token…"), function()
         local done = Dialogs.busy(_("Asking the server…"))
         local r = SyncUI.server(plugin, {}):inbox()
         done()
         if r.ok then
-            Dialogs.tell(side.paired and _("The reading server on your computer answers, and knows this e-reader.")
-                or _("The API accepted the access token."))
+            Dialogs.tell(_("The API accepted the access token."))
         else
-            Dialogs.tell(SyncUI.failure_text(r, side))
+            Dialogs.tell(SyncUI.failure_text(r))
         end
     end, {
         no_wifi = _("Wi-Fi did not connect, so the access token could not be checked. Check Wi-Fi and try again."),
@@ -272,42 +256,10 @@ end
 
 -- Settings.
 
--- What to sync with. Each side keeps its own folder, records, address and
--- token, so this only says which one is in use.
-function Menu.sides_menu(plugin)
-    local settings = plugin.shared.settings
-    local items = {}
-    for i, side in ipairs(Sides.LIST) do
-        items[i] = {
-            text = side.name,
-            radio = true,
-            checked_func = function() return side_of(plugin) == side end,
-            callback = function()
-                if SyncUI.is_running() then
-                    Dialogs.tell(_("A sync is running. Try again when it is done."))
-                    return
-                elseif side_of(plugin) == side then
-                    return
-                end
-                settings:set("side", side.id)
-                Dialogs.notice(T(_("The plugin syncs with %1 now."), side.name))
-            end,
-        }
-    end
-    return items
-end
-
 function Menu.settings(plugin)
     local settings = plugin.shared.settings
-    local paired = side_of(plugin).paired
-    local items = {
-        paired and {
-            text_func = function()
-                return settings:has_token() and _("Pair with your computer: paired") or _("Pair with your computer")
-            end,
-            keep_menu_open = true,
-            callback = function(touchmenu) require("readlater.pair_ui").run(plugin, touchmenu) end,
-        } or {
+    return {
+        {
             text_func = function()
                 return settings:get("token") ~= "" and _("Access token: set") or _("Access token: not set")
             end,
@@ -315,7 +267,7 @@ function Menu.settings(plugin)
             callback = function(touchmenu) Menu.edit_token(plugin, touchmenu) end,
         },
         {
-            text = paired and _("Check the connection") or _("Check the access token"),
+            text = _("Check the access token"),
             keep_menu_open = true,
             enabled_func = function() return settings:has_token() end,
             callback = function() Menu.check_token(plugin) end,
@@ -334,10 +286,6 @@ function Menu.settings(plugin)
             end,
         },
         {
-            text_func = function() return T(_("Sync with: %1"), side_of(plugin).name) end,
-            sub_item_table_func = function() return Menu.sides_menu(plugin) end,
-        },
-        {
             text_func = function()
                 return T(_("Address of the server: %1"), settings:get("api_base") or _("not set"))
             end,
@@ -345,10 +293,6 @@ function Menu.settings(plugin)
             callback = function(touchmenu) Menu.edit_address(plugin, touchmenu) end,
         },
     }
-    -- Back from "Sync with" the rows are those of the side chosen there.
-    items.needs_refresh = true
-    items.refresh_func = function() return Menu.settings(plugin) end
-    return items
 end
 
 --[[

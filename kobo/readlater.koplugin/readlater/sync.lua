@@ -17,7 +17,7 @@ and returns a report. Everything from outside comes in through ctx, so tests
 pass a fake server and a fake KOReader:
 
   server     a Server (server.lua)
-  store      a Store (store.lua), this side's own
+  store      a Store (store.lua)
   books      optional: a Books (books.lua)
   settings   get("folder")
   kodoc      the Kodoc module (default readlater.kodoc)

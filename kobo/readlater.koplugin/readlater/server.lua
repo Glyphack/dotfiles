@@ -1,6 +1,5 @@
 --[[
-The server between the device and Obsidian. It has two requests, the same on
-the computer and behind the API:
+The API between the device and Obsidian. It has two requests:
 
   GET /inbox       every article in the Inbox with its text and its
                    highlights, and `waiting`: the articles with messages that
@@ -9,7 +8,7 @@ the computer and behind the API:
   POST /messages   what the owner did on the device, a list of messages
 
 So a waiting article can be older than what the device already sent. The
-engine then sends but takes nothing. With the computer nothing ever waits.
+engine then sends but takes nothing.
 
 An article's id is its address. A highlight has none on the server:
 Server.highlight_id makes one from the article, the passage and the sentence
@@ -23,7 +22,7 @@ Every call is one HTTPS request through the injected client (https.lua), so
 tests pass a fake. Results are { ok = true, ... } or { ok = false, kind,
 error, status }. The kinds this module adds to the transport kinds of the
 client:
-  token         no token set, not paired, or the server answered 401 or 403
+  token         no token set, or the server answered 401 or 403
   rejected      the server refused what was sent: 4xx (error says what it
                 said, shortened). It concerns that message, not the
                 connection
@@ -50,9 +49,6 @@ Server.MAX_BYTES = 1800000
 Server.MAX_ANSWER = 16 * 1024 * 1024
 -- Characters of the server's error text kept in an error.
 Server.ERROR_CHARS = 300
--- The failures after which a paired computer is looked for on the network:
--- nothing answers at its address, or another computer does.
-Server.MOVED = { connect = true, timeout = true, resolve = true, cert = true, tls = true }
 
 local function failure(kind, err, status)
     return { ok = false, kind = kind, error = err, status = status }
@@ -65,13 +61,8 @@ end
 
 --[[
 opts:
-  side      an entry of sides.lua
   token     the access token
   base      the address, https://host[:port]
-  pin       for a paired side: the fingerprint of the certificate of the
-            computer the device is paired with
-  relocate  optional, for a paired side: function(pin) returning the new base
-            when the computer is found at another address, or nil
   kept      optional: the file that keeps the last Inbox, so that it is not
             downloaded again while it is the same
   deadline  passed to every request
@@ -99,34 +90,15 @@ function Server:request(method, path, body, etag)
     if self.token == "" then
         return failure("token", "no access token is set")
     end
-    -- A paired side talks to the certificate it was paired with and to no
-    -- other: without one nothing is sent, and there is no way around it.
-    if self.side.paired and not self.pin then
-        return failure("token", "this e-reader is not paired with a computer")
-    end
-    local function ask()
-        return self.https.request{
-            method = method,
-            url = self.base .. path,
-            headers = { Authorization = "Bearer " .. self.token, Accept = "application/json", ["If-None-Match"] = etag,
-                ["Content-Type"] = body and "application/json" },
-            body = body and json.encode(body),
-            max_bytes = Server.MAX_ANSWER,
-            deadline = self.deadline,
-            pin = self.side.paired and self.pin or nil,
-        }
-    end
-    local r = ask()
-    if not r.ok and self.relocate and Server.MOVED[r.kind] then
-        -- The computer may have another address now. It is looked for once;
-        -- the certificate decides whether it is the one.
-        local base = self.relocate(self.pin)
-        self.relocate = nil
-        if base and base ~= self.base then
-            self.base = base
-            r = ask()
-        end
-    end
+    local r = self.https.request{
+        method = method,
+        url = self.base .. path,
+        headers = { Authorization = "Bearer " .. self.token, Accept = "application/json", ["If-None-Match"] = etag,
+            ["Content-Type"] = body and "application/json" },
+        body = body and json.encode(body),
+        max_bytes = Server.MAX_ANSWER,
+        deadline = self.deadline,
+    }
     local status = r.status
     if r.ok then
         return r

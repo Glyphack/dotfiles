@@ -1,7 +1,7 @@
 --[[
-A small HTTPS client for the server (server.lua), pairing (pair.lua) and the
-pictures of articles. Only https, and always with the server checked before
-the request is sent (tls.lua). It blocks: the caller shows a message first.
+A small HTTPS client for the API (server.lua) and the pictures of articles.
+Only https, and always with the server checked before the request is sent
+(tls.lua). It blocks: the caller shows a message first.
 ]]
 
 local Tls = require("readlater.tls")
@@ -9,10 +9,8 @@ local socket = require("socket")
 
 local Https = {}
 
--- Seconds one socket step may wait, and the connection to a pinned server:
--- that one is on the network at home and answers at once or is not there.
+-- Seconds one socket step may wait.
 Https.TIMEOUT = 20
-Https.NEAR_TIMEOUT = 4
 -- Bytes read at a time.
 Https.BLOCK = 16384
 Https.MAX_REDIRECTS = 5
@@ -59,24 +57,23 @@ function Connection:check_deadline()
     end
 end
 
-function Connection:open(target, pin)
+function Connection:open(target)
     local ip, unknown = socket.dns.toip(target.host)
     if not ip then
         fail("resolve", unknown)
     end
     self:check_deadline()
     self.tcp = socket.tcp()
-    self.tcp:settimeout(pin and Https.NEAR_TIMEOUT or Https.TIMEOUT)
+    self.tcp:settimeout(Https.TIMEOUT)
     local ok, err = self.tcp:connect(ip, target.port)
     if not ok then
         fail(err == "timeout" and "timeout" or "connect", err)
     end
-    local conn, kind, why, made = Tls.wrap(self.tcp, target.host, Https.TIMEOUT, pin)
+    local conn, kind, why, made = Tls.wrap(self.tcp, target.host, Https.TIMEOUT)
     self.conn = conn or made
     if not conn then
         fail(kind, why)
     end
-    self.fingerprint = kind
 end
 
 function Connection:close()
@@ -179,7 +176,7 @@ end
 
 -- Sends the request and reads the answer, as Https.request returns it.
 function Connection:exchange(target, opts)
-    self:open(target, opts.pin)
+    self:open(target)
     self:send(target, opts)
     local status, headers
     repeat -- An answer 1xx comes before the real one.
@@ -194,7 +191,7 @@ function Connection:exchange(target, opts)
         pcall(self.body, self, headers)
     end
     return { ok = ok, kind = not ok and "status" or nil, error = not ok and "HTTP " .. status or nil,
-        status = status, headers = headers, body = table.concat(self.parts), fingerprint = self.fingerprint }
+        status = status, headers = headers, body = table.concat(self.parts) }
 end
 
 --[[
@@ -206,9 +203,8 @@ Sends a request. opts:
   max_bytes  the largest body taken
   follow     true to follow redirects, to any https URL. Without it a redirect
              is a failure, so a token never goes where the caller did not say
-  pin          as for Tls.wrap
   deadline   seconds for everything, redirects included
-Returns { ok = true, status, headers, body, fingerprint } for an answer 2xx,
+Returns { ok = true, status, headers, body } for an answer 2xx,
 else { ok = false, kind, error }. kind is one of refused (not an https URL),
 redirects, resolve, connect, timeout, tls, cert, hostname, lost, bad_reply,
 too_large, bug, or status for any other answer, which then has the fields of a

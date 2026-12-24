@@ -3,11 +3,11 @@ Turns one article into one EPUB for KOReader's crengine: a short head block
 (title, author and site, the link) and the article in one content document,
 its pictures as files next to it, and a table of contents of its h1 to h3.
 
-The article comes from Dots or the reading server as a browser writes a page
-out: every element closed but the void ones, every value in double quotes, no
-scripts, few attributes. An EPUB is XML, so the void elements are closed here
-and < > in values are escaped. The text itself is copied as it is: a passage
-highlighted in KOReader must be found again in Obsidian's copy.
+The article comes from Dots as a browser writes a page out: every element
+closed but the void ones, every value in double quotes, no scripts, few
+attributes. An EPUB is XML, so the void elements are closed here and < > in
+values are escaped. The text itself is copied as it is: a passage highlighted
+in KOReader must be found again in Obsidian's copy.
 
 A built EPUB is never rebuilt, because KOReader's highlight positions depend
 on its structure.

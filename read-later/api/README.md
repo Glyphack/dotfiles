@@ -12,7 +12,6 @@ Install Dots in the vault first, and connect the Kobo when you have it at hand. 
 
 It opens the browser to log in, makes the database and the token when they are not there, and puts the address in Dots and the address and the token on the Kobo. Run it again to update.
 The token is kept in the Keychain. Paste it once in Dots on each device, at **Reading server token**.
-On the Kobo choose **API** at **Sync with**.
 
 If the token does not fit any more, run `npx wrangler secret delete TOKEN` and then `./deploy.sh`.
 

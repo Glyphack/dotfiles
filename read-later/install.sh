@@ -10,7 +10,6 @@ set -euo pipefail
 
 repo="${1:-Glyphack/dotfiles}"
 branch="${2:-master}"
-folder="$HOME/.local/share/read-later"
 export KOBO="${KOBO:-/Volumes/KOBOeReader}"
 
 stop() {
@@ -30,15 +29,9 @@ download="$(mktemp -d)"
 trap 'rm -rf "$download"' EXIT
 curl -fsSL "https://codeload.github.com/$repo/tar.gz/refs/heads/$branch" | tar -xz -C "$download" --strip-components 1
 [[ -f "$download/read-later/api/deploy.sh" ]] || stop "Read later is not in $branch of $repo."
-# It stays there, because the reading server runs from it.
-mkdir -p "$folder"
-for part in obsidian kobo read-later; do
-    rm -rf "${folder:?}/$part"
-    mv "$download/$part" "$folder/"
-done
 
 echo "Installing Dots in $vault"
-if ! output="$(cd "$folder/obsidian" && npm run install-vault 2>&1)"; then
+if ! output="$(cd "$download/obsidian" && npm run install-vault 2>&1)"; then
     stop "$output"
 fi
 
@@ -46,19 +39,17 @@ plugins="$KOBO/.adds/koreader/plugins"
 if [[ -d "$plugins" ]]; then
     echo "Installing the plugin on the Kobo"
     rm -rf "$plugins/readlater.koplugin"
-    cp -R "$folder/kobo/readlater.koplugin" "$plugins/"
+    cp -R "$download/kobo/readlater.koplugin" "$plugins/"
 else
     echo "No Kobo with KOReader at $KOBO, so the plugin is not installed there. Connect it and run this again."
 fi
 
 echo "Putting the API on Cloudflare"
-"$folder/read-later/api/deploy.sh"
+"$download/read-later/api/deploy.sh"
 
 cat << END
 
 Installed. What is left:
 - Obsidian: restart it, and turn on Dots at Settings, Community plugins if it is off.
-- Kobo: eject it and restart KOReader. In Read later, Settings, choose API at Sync with.
-- To sync over the Wi-Fi at home without the API, run this instead and choose Computer:
-  $folder/read-later/server/start.sh pair
+- Kobo: eject it and restart KOReader.
 END

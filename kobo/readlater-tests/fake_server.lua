@@ -2,12 +2,13 @@
 The server in memory, behind the request function of https.lua, for the tests
 of the sync.
 
-  local s = FakeServer.new(side)
+  local s = FakeServer.new()
   s.api                       a Server (server.lua) talking to it
   s:put{ url, title, html, note, highlights, progress, ... }
   s:drop(url)                 the article left the Inbox
-  s.messages                  the API: what waits. The computer: everything it
-                              was sent, each applied at once
+  s.messages                  what it was sent
+  s.closed = true             Obsidian is closed, so the messages wait. Else it
+                              is open and applies each one at once
   s:fetched()                 Obsidian took the messages; returns them
   s.requests                  "GET /inbox" and so on
   s.lose = true               POST /messages is taken, but its answer is lost
@@ -24,12 +25,11 @@ FakeServer.__index = FakeServer
 FakeServer.TOKEN = "made-up-token-for-the-tests-0123456789"
 FakeServer.BASE = "https://server.example"
 
-function FakeServer.new(side)
-    local s = setmetatable({ side = side, articles = {}, order = {}, messages = {}, requests = {} }, FakeServer)
+function FakeServer.new()
+    local s = setmetatable({ articles = {}, order = {}, messages = {}, requests = {} }, FakeServer)
     s.api = assert(Server.new{
-        side = side, https = { request = function(req) return s:answer(req) end }, base = FakeServer.BASE,
+        https = { request = function(req) return s:answer(req) end }, base = FakeServer.BASE,
         token = FakeServer.TOKEN,
-        pin = "PIN",
     })
     return s
 end
@@ -53,11 +53,10 @@ function FakeServer:fetched()
     return out
 end
 
--- The addresses of the articles with messages that wait: never any on the
--- computer.
+-- The addresses of the articles with messages that wait.
 function FakeServer:waiting()
     local out, seen = {}, {}
-    for _, m in ipairs(self.side.paired and {} or self.messages) do
+    for _, m in ipairs(self.closed and self.messages or {}) do
         if m.article ~= "" and not seen[m.article] then
             seen[m.article] = true
             out[#out + 1] = m.article
@@ -74,7 +73,7 @@ function FakeServer:highlight(url, text, context)
     end
 end
 
--- What the computer makes of a message.
+-- What Obsidian makes of a message.
 function FakeServer:apply(m)
     local a, b = self.articles[m.article], m.body
     if m.kind == "save_link" then
@@ -121,7 +120,7 @@ function FakeServer:answer(req)
     elseif what == "POST /messages" then
         for _, m in ipairs(body) do
             table.insert(self.messages, m)
-            if self.side.paired then self:apply(m) end
+            if not self.closed then self:apply(m) end
         end
         if self.lose then
             return { ok = false, kind = "closed", error = "the answer was lost" }
