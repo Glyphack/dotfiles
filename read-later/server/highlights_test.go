@@ -18,7 +18,7 @@ var (
 
 func add(file string, highlights ...highlight) string {
 	for _, h := range highlights {
-		file = addHighlight(file, h, nil, findEntry)
+		file = addHighlight(file, h, "", findEntry)
 	}
 	return file
 }
@@ -63,32 +63,32 @@ Mine.
 `)
 	check(t, "the same again", add(file, word, highlight{Text: " set\n"}, sentence, paragraphs), file)
 	check(t, "the same word elsewhere", texts(add(empty, word, highlight{Text: "set", Context: "A set of rules."})), []string{"set|", "set|"})
-	noted := setArticleNote(file, "About it all.", nil)
+	noted := setArticleNote(file, "About it all.", "")
 	check(t, "a note about the article", noted, strings.Replace(file, "---\n\n***", "---\n\nAbout it all.\n\n***", 1))
-	check(t, "one that was not known stays", parseHighlights(setArticleNote(noted, "More.", []string{"x"})).note, "About it all.\n\nMore.")
+	check(t, "one that was not known stays", parseHighlights(setArticleNote(noted, "More.", "x")).note, "About it all.\n\nMore.")
 	check(t, "a *** in a note", texts(add(empty, highlight{Text: "a", Note: "b\n***\nc"})), []string{"a|b\n* * *\nc"})
 	check(t, "quotes in a note, and a *** that is missing", texts(head+"\nMine\n\n> quoted\n\n***\n\n> one\n\nnote\n\n> more\n\n> set\n\nContext: They set it."),
 		[]string{"one|note\n\n> more", "set|"})
 }
 
 func TestRemoveHighlight(t *testing.T) {
-	check(t, "one", removeHighlight(add(empty, word, paragraphs), word, nil), add(empty, paragraphs))
-	check(t, "the last", removeHighlight(add(empty, sentence), sentence, []string{"Mine."}), empty)
+	check(t, "one", removeHighlight(add(empty, word, paragraphs), word, ""), add(empty, paragraphs))
+	check(t, "the last", removeHighlight(add(empty, sentence), sentence, "Mine."), empty)
 	file := add(empty, word, sentence)
-	check(t, "a note that was not known", removeHighlight(file, sentence, []string{"Old."}), file)
-	check(t, "another place with the same word", removeHighlight(file, highlight{Text: "set"}, nil), file)
+	check(t, "a note that was not known", removeHighlight(file, sentence, "Old."), file)
+	check(t, "another place with the same word", removeHighlight(file, highlight{Text: "set"}, ""), file)
 }
 
 func TestTypedByHandStays(t *testing.T) {
 	typed := head + "\n\n  My  thoughts\t\n\n> quoted\n***\n> set\nright under it  \n\n- a\n   - b\n\n\n***\nloose text\n\n\n> A whole sentence.\n\n\n\n![[drawing.excalidraw]]\n\n#tag   \n"
 	added := add(typed, paragraphs)
 	changed := add(added, highlight{Text: paragraphs.Text, Note: "New."})
-	if !strings.HasPrefix(added, typed) || !strings.HasPrefix(removeHighlight(added, paragraphs, nil), typed) {
+	if !strings.HasPrefix(added, typed) || !strings.HasPrefix(removeHighlight(added, paragraphs, ""), typed) {
 		t.Error("something typed by hand changed")
 	}
 	check(t, "only the note", strings.Replace(changed, "\n\nNew.", "", 1), added)
 	drawn := head + "\n![[A.excalidraw|400]]\n\n***\n"
-	check(t, "a drawing", setArticleNote(add(drawn, word), "Mine.", nil),
+	check(t, "a drawing", setArticleNote(add(drawn, word), "Mine.", ""),
 		head+"\n![[A.excalidraw|400]]\n\nMine.\n\n***\n\n> set\n\nContext: "+word.Context+"\n\n***\n")
 }
 
@@ -102,9 +102,9 @@ func TestMergeNote(t *testing.T) {
 		{"old", "", "old", ""},
 		{"mine", "", "old", "mine"},
 	} {
-		once := mergeNote(c[0], c[1], c[2:3])
+		once := mergeNote(c[0], c[1], c[2])
 		check(t, "a note", once, c[3])
-		check(t, "again", mergeNote(once, c[1], c[2:3]), c[3])
+		check(t, "again", mergeNote(once, c[1], c[2]), c[3])
 	}
 }
 
@@ -134,7 +134,6 @@ func TestLinks(t *testing.T) {
 	} {
 		check(t, address, cleanURL(address), want)
 	}
-	check(t, "in a text", urlsIn("(see https://a.com/x). [b](https://a.com/x_(y)) javascript:x http://"), []string{"https://a.com/x", "https://a.com/x_(y)"})
 	list := addLink("Mine", "https://a.com/x?utm_source=b")
 	check(t, "a clean link", list, "Mine\n- [ ] https://a.com/x\n")
 	check(t, "once", addLink(list, "https://a.com/x?fbclid=1"), list)

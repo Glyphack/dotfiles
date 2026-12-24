@@ -124,8 +124,8 @@ func (m message) makeSafe() {
 	}
 	clean := map[string]func(string) string{
 		"text": text, "note": note, "was": note,
-		"context": safeLine, "to": safeLine, "url": safeLine,
-		"file": safeName, "title": safeName, "author": safeName,
+		"context": safeLine,
+		"file":    safeName, "title": safeName, "author": safeName,
 	}
 	for name, value := range m.Body {
 		if text, ok := value.(string); ok && clean[name] != nil {

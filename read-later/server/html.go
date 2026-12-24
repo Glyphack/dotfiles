@@ -70,7 +70,7 @@ var (
 )
 
 // htmlOf is empty when there is nothing to read.
-func htmlOf(markdown string) (string, error) {
+func htmlOf(markdown string) string {
 	markdown = comment.ReplaceAllString(markdown, "")
 	markdown = embed.ReplaceAllString(markdown, "")
 	markdown = noteLink.ReplaceAllString(markdown, "$1")
@@ -85,9 +85,9 @@ func htmlOf(markdown string) (string, error) {
 	out, err := clean(withRawHTML, markdown)
 	if err != nil {
 		// The HTML in it is broken: then the article is there without it.
-		return clean(withoutRawHTML, markdown)
+		out, _ = clean(withoutRawHTML, markdown)
 	}
-	return out, nil
+	return out
 }
 
 // clean writes the elements and attributes that are allowed, each closed.

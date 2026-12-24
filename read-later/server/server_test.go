@@ -31,8 +31,8 @@ func newBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kobos := kobos(filepath.Join(t.TempDir(), "devices.json"))
-	b.secret, _ = kobos.add("Kobo")
+	kobos := kobos(filepath.Join(t.TempDir(), "kobos.json"))
+	b.secret, _ = kobos.add()
 	b.server = &server{reading: reading{files}, kobos: kobos, pairing: &pairing{fingerprint: "f1", kobos: kobos}}
 	return b
 }
@@ -118,9 +118,9 @@ func TestHighlights(t *testing.T) {
 	b.send(200, mark("lantern", "first", ""))
 	check(t, "the file", b.read(marksA),
 		"---\nhighlights_of: \""+articleA+"\"\narticle: \"[[Article A]]\"\n---\n\n***\n\n> lantern\n\nContext: Around lantern.\n\nfirst\n\n***\n")
-	b.send(200, mark("lantern", "first", ""), mark("lantern", "second", "first"), mark("text", "", ""))
+	b.send(200, mark("lantern", "second", "first"), mark("text", "", ""))
 	// The answer was lost: all of it again.
-	b.send(200, mark("lantern", "first", ""), mark("lantern", "second", "first"), mark("text", "", ""))
+	b.send(200, mark("lantern", "second", "first"), mark("text", "", ""))
 	check(t, "the highlights", texts(b.read(marksA)), []string{"lantern|second", "text|"})
 	b.write(marksA, strings.Replace(b.read(marksA), "second", "typed in Obsidian", 1))
 	b.send(200, change("unhighlight", map[string]any{"text": "lantern", "context": "Around lantern.", "was": "second"}))
@@ -132,11 +132,10 @@ func TestHighlights(t *testing.T) {
 
 func TestBadMessages(t *testing.T) {
 	b := newBench(t)
-	b.send(400, mark("one", "", ""), change("move", map[string]any{"to": "nowhere"}), change("strange", nil), mark(" ", "", ""),
-		message{Kind: "highlight", Article: "no address", Body: map[string]any{"text": "x"}}, mark("two", "", ""))
+	b.send(400, mark("one", "", ""), change("move", map[string]any{"to": "nowhere"}), change("strange", nil), mark(" ", "", ""), mark("two", "", ""))
 	check(t, "the others are there", texts(b.read(marksA)), []string{"one|", "two|"})
 	check(t, "no list", b.ask("POST", "/messages", "{}").Code, http.StatusBadRequest)
-	check(t, "too much", b.ask("POST", "/messages", strings.Repeat(" ", maxBytes+1)).Code, http.StatusRequestEntityTooLarge)
+	check(t, "too much", b.ask("POST", "/messages", strings.Repeat(" ", maxBytes)+"[]").Code, http.StatusBadRequest)
 }
 
 func TestProgress(t *testing.T) {
@@ -144,7 +143,7 @@ func TestProgress(t *testing.T) {
 	at := func(url, value, at string) string {
 		return "\t\"" + url + "\": {\n\t\t\"progress\": " + value + ",\n\t\t\"at\": \"" + at + "\"\n\t}"
 	}
-	other := at("https://b.com/?x=1&y=2", "0.1", "2026-12-01T09:00:00.000Z")
+	other := at("https://a.com/?x=1&y=2", "0.1", "2026-12-01T09:00:00.000Z")
 	b.write("Reading/progress.json", "{\n"+other+"\n}\n")
 	b.send(200, read(0.123456, "2026-12-02T10:00:00Z"))
 	b.send(200, read(0.9, "2026-12-01T10:00:00Z"))
@@ -177,8 +176,7 @@ func TestBooks(t *testing.T) {
 	book := func(text, note string) message {
 		return message{Kind: "book_highlight", Body: map[string]any{"file": "walks.epub", "title": "../Walks", "author": "An Author", "text": text, "note": note}}
 	}
-	b.send(200, book("a passage", ""), book("a passage", "noted"))
-	b.send(200, book("another", ""))
+	b.send(200, book("a passage", "noted"), book("another", ""))
 	check(t, "the file", b.read("Clippings/Walks.md"),
 		"---\nbook: \"../Walks\"\nauthor: \"An Author\"\nfile: \"walks.epub\"\n---\n\n***\n\n> a passage\n\nnoted\n\n***\n\n> another\n\n***\n")
 }
@@ -208,9 +206,9 @@ func TestEdit(t *testing.T) {
 	check(t, "the file before", string(old[:size]), "typed")
 	left, _ := filepath.Glob(filepath.Join(b.vault, "Reading/.*"))
 	check(t, "nothing is left", len(left), 0)
-	b.write("Reading/Inbox/"+draftStart+"x"+draftEnd, "half")
+	b.write("Reading/Inbox/"+draftName, "half")
 	openFiles(b.vault)
-	check(t, "what a killed server left", b.read("Reading/Inbox/"+draftStart+"x"+draftEnd), "")
+	check(t, "what a killed server left", b.read("Reading/Inbox/"+draftName), "")
 }
 
 func TestOutside(t *testing.T) {
@@ -245,8 +243,6 @@ func TestOnlyPairedKobos(t *testing.T) {
 	if list, _ := os.ReadFile(string(b.server.kobos)); strings.Contains(string(list), b.secret) {
 		t.Error("the secret is on this computer")
 	}
-	b.server.kobos.forget("Kobo")
-	check(t, "forgotten", b.ask("GET", "/inbox", "").Code, http.StatusUnauthorized)
 }
 
 func TestPairing(t *testing.T) {
@@ -254,43 +250,31 @@ func TestPairing(t *testing.T) {
 	b := newBench(t)
 	p := b.server.pairing
 	// pair is one try of a Kobo that saw a certificate, and what is typed for it.
-	pair := func(n, fingerprint string, lines ...string) (int, paired, *pairRequest) {
-		nonce := strings.Repeat(n, 32)
-		w := b.ask("POST", "/pair", jsonOf(map[string]string{"name": "New\nKobo", "nonce": nonce}))
-		if w.Code != 200 {
-			return w.Code, paired{}, nil
-		}
-		started := &pairRequest{koboNonce: nonce}
+	pair := func(fingerprint, typed string) (int, paired, *pairRequest) {
+		r := &pairRequest{koboNonce: "0123"}
 		var answer struct{ Nonce string }
-		json.Unmarshal(w.Body.Bytes(), &answer)
-		started.serverNonce = answer.Nonce
-		result := jsonOf(map[string]string{"nonce": nonce, "proof": proofOf("kobo", code, fingerprint, started)})
-		check(t, "waits", b.ask("POST", "/pair/result", result).Code, http.StatusAccepted)
-		for _, line := range lines {
-			p.answer(p.asking(), line)
-		}
-		w = b.ask("POST", "/pair/result", result)
+		json.Unmarshal(b.ask("POST", "/pair", `{"name":"New Kobo","nonce":"0123"}`).Body.Bytes(), &answer)
+		r.serverNonce = answer.Nonce
+		result := jsonOf(map[string]string{"nonce": "0123", "proof": proofOf("kobo", code, fingerprint, r)})
+		b.ask("POST", "/pair/result", result)
+		p.answer(typed)
+		w := b.ask("POST", "/pair/result", result)
 		var got paired
 		json.Unmarshal(w.Body.Bytes(), &got)
-		return w.Code, got, started
+		return w.Code, got, r
 	}
-	status, _, _ := pair("1", "f1", code)
+	status, _, _ := pair("f1", code)
 	check(t, "closed", status, http.StatusForbidden)
-	p.open()
-	status, got, started := pair("2", "f1", "0000 0000 0000 0000", "abcd-efgh jkmn pqrs")
-	check(t, "paired", []any{status, got.Proof}, []any{200, proofOf("server", code, "f1", started)})
+	p.openUntil = time.Now().Add(openFor)
+	status, _, _ = pair("f1", "0000 0000 0000 0000")
+	check(t, "a wrong code", status, http.StatusAccepted)
+	// Somebody in between: the Kobo saw another certificate.
+	status, _, _ = pair("f2", code)
+	check(t, "another certificate", status, http.StatusAccepted)
+	status, got, r := pair("f1", "abcd efgh jkmn pqrs")
+	check(t, "paired", []any{status, got.Proof}, []any{200, proofOf("server", code, "f1", r)})
 	b.secret = got.Secret
 	check(t, "its secret", b.ask("GET", "/inbox", "").Code, 200)
-	status, _, _ = pair("3", "f1", code)
+	status, _, _ = pair("f1", code)
 	check(t, "closed after one Kobo", status, http.StatusForbidden)
-	p.open()
-	// Somebody in between: the Kobo saw another certificate.
-	status, _, _ = pair("4", "f2", code, code, code)
-	check(t, "another certificate", status, http.StatusForbidden)
-	pair("5", "f1", "")
-	pair("6", "f1", "")
-	check(t, "closed after three failures", p.isOpen(), false)
-	list, _ := b.server.kobos.list()
-	check(t, "the Kobos", len(list), 2)
-	check(t, "a clean name", list[1].Name, "NewKobo")
 }

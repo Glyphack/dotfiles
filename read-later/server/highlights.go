@@ -182,14 +182,14 @@ func quotesBetween(lines []line, from, to int) []quote {
 	return quotes
 }
 
-// `known` are the notes that the sender of a change knew. Only those are
-// replaced or removed.
+// `was` is the note that the sender of a change knew. Only that one is replaced
+// or removed.
 
 // addHighlight adds a highlight, or its note when the passage is already there.
 // `find` tells which entry is the same one.
-func addHighlight(file string, h highlight, known []string, find func([]entry, highlight) *entry) string {
+func addHighlight(file string, h highlight, was string, find func([]entry, highlight) *entry) string {
 	if e := find(parseHighlights(file).entries, h); e != nil {
-		return setNote(file, *e, mergeNote(e.Note, h.Note, known))
+		return setNote(file, *e, mergeNote(e.Note, h.Note, was))
 	}
 	var text []string
 	for l := range strings.SplitSeq(trim(h.Text), "\n") {
@@ -206,10 +206,10 @@ func addHighlight(file string, h highlight, known []string, find func([]entry, h
 }
 
 // removeHighlight removes a highlight, unless it has a note that the sender did not know.
-func removeHighlight(file string, h highlight, known []string) string {
+func removeHighlight(file string, h highlight, was string) string {
 	// Only this one, and not another place with the same word.
 	e := findExactEntry(parseHighlights(file).entries, h)
-	if e == nil || e.Note != "" && !contains(known, e.Note) {
+	if e == nil || e.Note != "" && !same(was, e.Note) {
 		return file
 	}
 	before := file[:e.start]
@@ -219,9 +219,9 @@ func removeHighlight(file string, h highlight, known []string) string {
 	return lastLineEnd.ReplaceAllString(before, "\n")
 }
 
-func setArticleNote(file, text string, known []string) string {
+func setArticleNote(file, text string, was string) string {
 	f := parseHighlights(file)
-	next := mergeNote(f.note, text, known)
+	next := mergeNote(f.note, text, was)
 	if next == f.note {
 		return file
 	}
@@ -238,22 +238,18 @@ func setArticleNote(file, text string, known []string) string {
 // mergeNote is which note to keep. The new one replaces the old one only when
 // its sender knew the old one or it says the same. Otherwise both stay, because
 // nothing you wrote may get lost.
-func mergeNote(current, next string, known []string) string {
+func mergeNote(current, next string, was string) string {
 	note := cleanNote(next)
 	a, b := comparable(current), comparable(note)
 	switch {
 	case a == b:
 		return current
-	case contains(known, current) || strings.Contains(b, a):
+	case same(was, current) || strings.Contains(b, a):
 		return note
 	case strings.Contains(a, b):
 		return current
 	}
 	return current + "\n\n" + note
-}
-
-func contains(notes []string, note string) bool {
-	return slices.ContainsFunc(notes, func(known string) bool { return same(known, note) })
 }
 
 // findEntry is the entry of a passage. The Kobo can see the end of a sentence in

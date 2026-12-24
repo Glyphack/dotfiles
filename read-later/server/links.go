@@ -59,30 +59,9 @@ func cleanURL(address string) string {
 	return page + hash
 }
 
-// urlsIn are the web addresses in a text, like the title and link that an app shares.
-func urlsIn(text string) []string {
-	var urls []string
-	for _, url := range urlInText.FindAllString(text, -1) {
-		if url = withoutPunctuation(url); hostOf(url) != "" {
-			urls = append(urls, url)
-		}
-	}
-	return urls
-}
-
-// withoutPunctuation: the dot or bracket after a link in a sentence is not part of it.
-func withoutPunctuation(url string) string {
-	const marks = `.,;:!?'*]`
-	url = strings.TrimRight(url, marks)
-	for strings.HasSuffix(url, ")") && strings.Count(url, ")") > strings.Count(url, "(") {
-		url = strings.TrimRight(url[:len(url)-1], marks)
-	}
-	return url
-}
-
 func addLink(list, url string) string {
 	url = cleanURL(url)
-	for _, known := range urlsIn(list) {
+	for _, known := range urlInText.FindAllString(list, -1) {
 		if cleanURL(known) == url {
 			return list
 		}

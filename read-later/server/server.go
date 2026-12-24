@@ -1,5 +1,15 @@
 package main
 
+// The requests of the Kobo, always over TLS:
+//
+//	GET  /inbox         {"articles":[...]}: the Inbox as it is now.
+//	                    304 without it when the ETag the Kobo sends is still right
+//	POST /messages      a list of changes, applied before it answers
+//	POST /pair          a Kobo asks to pair; only in the three minutes after `pair`
+//	POST /pair/result   its proof, and then whether you typed its code
+//
+// Everything but pairing needs the secret of a paired Kobo.
+
 import (
 	"crypto/tls"
 	"encoding/json"
@@ -8,9 +18,7 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 )
@@ -21,8 +29,6 @@ const (
 	// The Kobo sends at most 1.8 MB at a time.
 	maxBytes     = 2_000_000
 	maxPairBytes = 2000
-	// The answers to Kobos that look for this computer, in ten seconds.
-	maxFound = 40
 )
 
 type server struct {
@@ -35,18 +41,11 @@ type server struct {
 
 func (s *server) serve(listener net.Listener, cert tls.Certificate) error {
 	web := http.Server{
-		// Only HTTP/1.1, which is what the Kobo speaks.
-		TLSNextProto:      map[string]func(*http.Server, *tls.Conn, http.Handler){},
-		Handler:           s.handler(),
-		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		MaxHeaderBytes:    16 << 10,
-		// It would log every browser and scanner that comes by.
-		ErrorLog: log.New(io.Discard, "", 0),
+		Handler:      s.handler(),
+		TLSConfig:    &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 60 * time.Second,
 	}
-	web.SetKeepAlivesEnabled(false)
 	return web.ServeTLS(listener, "", "")
 }
 
@@ -59,47 +58,22 @@ func (s *server) handler() http.Handler {
 	return mux
 }
 
-// problem is the answer when something is wrong.
-type problem struct {
-	Error  string `json:"error"`
-	Reason string `json:"reason,omitempty"`
-}
-
 func reply(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	io.WriteString(w, jsonOf(value))
 }
 
-// fail answers with what is wrong, and says in the terminal what you can do
-// something about. Never what was sent.
-func fail(w http.ResponseWriter, r *http.Request, err error) {
-	status := http.StatusInternalServerError
-	var tooLarge *http.MaxBytesError
-	var bad badMessage
-	var elsewhere notDownloaded
-	switch {
-	case errors.As(err, &tooLarge):
-		status, err = http.StatusRequestEntityTooLarge, errors.New("This is too large.")
-	case errors.As(err, &bad):
-		status = http.StatusBadRequest
-	case errors.As(err, &elsewhere):
-		status = http.StatusServiceUnavailable
-	}
-	log.Printf("%s: %v", r.URL.Path, err)
-	if status == http.StatusInternalServerError {
-		err = errors.New("Something went wrong in the server. Its window says what.")
-	}
-	reply(w, status, problem{Error: err.Error()})
+func refuse(w http.ResponseWriter, status int, why string) {
+	reply(w, status, map[string]string{"error": why})
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, limit int64, value any) error {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err == nil && json.Unmarshal(data, value) != nil {
-		err = badMessage("The body is not what the server expects.")
+	if err != nil || json.Unmarshal(data, value) != nil {
+		return badMessage("The body is too large or not what the server expects.")
 	}
-	return err
+	return nil
 }
 
 // paired lets only a paired Kobo in, one request at a time.
@@ -107,22 +81,30 @@ func (s *server) paired(handle func(http.ResponseWriter, *http.Request) error) h
 	return func(w http.ResponseWriter, r *http.Request) {
 		known, err := s.kobos.knows(r.Header.Get("Authorization"))
 		if err == nil && !known {
-			reply(w, http.StatusUnauthorized, problem{Error: "This Kobo is not paired with this computer."})
+			refuse(w, http.StatusUnauthorized, "This Kobo is not paired with this computer.")
 			return
 		}
 		if err == nil {
+			s.mu.Lock()
+			defer s.mu.Unlock()
 			err = handle(w, r)
 		}
-		if err != nil {
-			fail(w, r, err)
+		if err == nil {
+			return
 		}
+		log.Printf("%s: %v", r.URL.Path, err)
+		status := http.StatusInternalServerError
+		if errors.As(err, new(badMessage)) {
+			status = http.StatusBadRequest
+		} else if errors.As(err, new(notDownloaded)) {
+			status = http.StatusServiceUnavailable
+		}
+		refuse(w, status, err.Error())
 	}
 }
 
 func (s *server) inbox(w http.ResponseWriter, r *http.Request) error {
-	s.mu.Lock()
 	articles, err := s.reading.inbox()
-	s.mu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -143,10 +125,7 @@ func (s *server) messages(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(w, r, maxBytes, &messages); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	err := s.reading.applyAll(messages)
-	s.mu.Unlock()
-	if err != nil {
+	if err := s.reading.applyAll(messages); err != nil {
 		return err
 	}
 	log.Printf("Wrote what the Kobo did, %d changes.", len(messages))
@@ -156,45 +135,25 @@ func (s *server) messages(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) pair(w http.ResponseWriter, r *http.Request) {
 	var asked struct{ Name, Nonce string }
-	if err := readJSON(w, r, maxPairBytes, &asked); err != nil {
-		fail(w, r, err)
+	if !s.pairing.isOpen() || readJSON(w, r, maxPairBytes, &asked) != nil {
+		refuse(w, http.StatusForbidden, "Pairing is not open.")
 		return
 	}
-	nonce, err := s.pairing.start(asked.Name, asked.Nonce)
-	if err != nil {
-		refuse(w, err)
-		return
-	}
-	reply(w, http.StatusOK, map[string]string{"nonce": nonce})
+	reply(w, http.StatusOK, map[string]string{"nonce": s.pairing.start(asked.Name, asked.Nonce)})
 }
 
 func (s *server) pairResult(w http.ResponseWriter, r *http.Request) {
 	var asked struct{ Nonce, Proof string }
-	if err := readJSON(w, r, maxPairBytes, &asked); err != nil {
-		fail(w, r, err)
-		return
-	}
-	switch result, err := s.pairing.result(asked.Nonce, asked.Proof); {
-	case err != nil:
-		refuse(w, err)
+	err := readJSON(w, r, maxPairBytes, &asked)
+	result, isWaiting := s.pairing.result(asked.Nonce, asked.Proof)
+	switch {
+	case err != nil || !isWaiting:
+		refuse(w, http.StatusForbidden, "Pairing is not open.")
 	case result == nil:
 		reply(w, http.StatusAccepted, map[string]bool{"waiting": true})
 	default:
-		reply(w, http.StatusOK, struct {
-			paired
-			Name string `json:"name"`
-		}{*result, computerName()})
+		reply(w, http.StatusOK, result)
 	}
-}
-
-func refuse(w http.ResponseWriter, why error) {
-	reason, _ := why.(refused)
-	reply(w, http.StatusForbidden, problem{Error: why.Error(), Reason: string(reason)})
-}
-
-func computerName() string {
-	name, _ := os.Hostname()
-	return cleanName(strings.TrimSuffix(name, ".local"))
 }
 
 var finder = regexp.MustCompile(`^\{"t":"reading_find","n":"([0-9a-f]{16})"\}$`)
@@ -202,31 +161,18 @@ var finder = regexp.MustCompile(`^\{"t":"reading_find","n":"([0-9a-f]{16})"\}$`)
 // answerFinders tells a Kobo that calls out on the network who is here. The
 // answer is a hint only: the certificate decides, on the connection that follows.
 func (s *server) answerFinders() {
-	socket, err := net.ListenPacket("udp4", (&net.UDPAddr{Port: port}).String())
+	socket, err := net.ListenUDP("udp4", &net.UDPAddr{Port: port})
 	if err != nil {
 		log.Printf("The Kobo cannot find this computer by itself, type the address there: %v", err)
 		return
 	}
 	data := make([]byte, 200)
-	var since time.Time
-	count := 0
 	for {
-		size, from, err := socket.ReadFrom(data)
-		if err != nil {
-			time.Sleep(10 * time.Millisecond)
-			continue
+		size, from, _ := socket.ReadFrom(data)
+		if asked := finder.FindSubmatch(data[:size]); asked != nil {
+			socket.WriteTo([]byte(jsonOf(map[string]any{
+				"t": "reading_server", "n": string(asked[1]), "fp": s.pairing.fingerprint, "pair": s.pairing.isOpen(),
+			})), from)
 		}
-		if time.Since(since) > 10*time.Second {
-			since, count = time.Now(), 0
-		}
-		// A lower port is no Kobo, but somebody who wants the answer to go elsewhere.
-		asked := finder.FindSubmatch(data[:size])
-		if asked == nil || from.(*net.UDPAddr).Port < 1024 || count >= maxFound {
-			continue
-		}
-		count++
-		socket.WriteTo([]byte(jsonOf(map[string]any{
-			"t": "reading_server", "n": string(asked[1]), "fp": s.pairing.fingerprint, "pair": s.pairing.isOpen(),
-		})), from)
 	}
 }

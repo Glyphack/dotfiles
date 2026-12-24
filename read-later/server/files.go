@@ -7,7 +7,6 @@ package main
 
 import (
 	"cmp"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -29,9 +28,9 @@ func (where notDownloaded) Error() string {
 	return "iCloud has not downloaded everything in " + string(where) + ". Open that folder in Finder and wait, then try again."
 }
 
-// Of a file that is being written. Obsidian and iCloud leave names with a dot in
+// A file that is being written. Obsidian and iCloud leave names with a dot in
 // front alone.
-const draftStart, draftEnd = ".read-later-", ".tmp"
+const draftName = ".read-later.tmp"
 
 var linkName = regexp.MustCompile(`^\[\[(?:.*\|)?(.*)\]\]$`)
 
@@ -40,7 +39,6 @@ type note struct {
 	path       string
 	name       string
 	properties map[string]yaml.Node
-	created    time.Time
 }
 
 // property is a property as plain text, with a list in one line and links as their name.
@@ -98,7 +96,7 @@ func openFiles(vault string) (*files, error) {
 		f.roots[name] = folder
 		// Left by a server that was killed while it wrote.
 		err = fs.WalkDir(folder.FS(), ".", func(file string, entry fs.DirEntry, err error) error {
-			if err == nil && strings.HasPrefix(entry.Name(), draftStart) && strings.HasSuffix(entry.Name(), draftEnd) {
+			if err == nil && entry.Name() == draftName {
 				err = folder.Remove(file)
 			}
 			return err
@@ -136,7 +134,7 @@ func (f *files) read(file string) (string, error) {
 	return "", nil
 }
 
-// notes are the notes in a folder and the folders in it, the oldest first.
+// notes are the notes in a folder and the folders in it, by name.
 func (f *files) notes(folder string) ([]note, error) {
 	root, start := f.at(folder)
 	top, _, _ := strings.Cut(folder, "/")
@@ -156,15 +154,11 @@ func (f *files) notes(folder string) ([]note, error) {
 			return nil
 		}
 		note, err := f.note(path.Join(top, name), entry)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
 		notes = append(notes, note)
 		return err
 	})
-	slices.SortFunc(notes, func(a, b note) int {
-		return cmp.Or(a.created.Compare(b.created), strings.Compare(a.path, b.path))
-	})
+	// Title comes before Title 1.
+	slices.SortFunc(notes, func(a, b note) int { return strings.Compare(a.name, b.name) })
 	return notes, err
 }
 
@@ -180,7 +174,7 @@ func (f *files) note(file string, entry fs.DirEntry) (note, error) {
 	if err != nil {
 		return note{}, err
 	}
-	n := note{path: file, name: strings.TrimSuffix(path.Base(file), ".md"), created: createdAt(info)}
+	n := note{path: file, name: strings.TrimSuffix(path.Base(file), ".md")}
 	if parts := frontMatter.FindStringSubmatch(text); parts != nil {
 		// Broken properties are as good as none, as in Obsidian.
 		if yaml.Unmarshal([]byte(parts[1]), &n.properties) != nil {
@@ -195,7 +189,7 @@ func (f *files) note(file string, entry fs.DirEntry) (note, error) {
 // when its text changes.
 func (f *files) edit(file string, change func(text string) string) error {
 	root, name := f.at(file)
-	for range 5 {
+	for {
 		before, err := f.read(file)
 		if err != nil {
 			return err
@@ -207,9 +201,9 @@ func (f *files) edit(file string, change func(text string) string) error {
 		if err := root.MkdirAll(path.Dir(name), 0o755); err != nil {
 			return err
 		}
-		draft := path.Join(path.Dir(name), draftStart+rand.Text()+draftEnd)
+		draft := path.Join(path.Dir(name), draftName)
 		if err := writeDraft(root, draft, after); err != nil {
-			return errors.Join(err, root.Remove(draft))
+			return err
 		}
 		// Somebody may have typed in it since it was read: then start again with
 		// that text.
@@ -219,11 +213,10 @@ func (f *files) edit(file string, change func(text string) string) error {
 		}
 		return root.Rename(draft, name)
 	}
-	return fmt.Errorf("%s keeps changing", file)
 }
 
 func writeDraft(root *os.Root, name, text string) error {
-	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	file, err := root.Create(name)
 	if err != nil {
 		return err
 	}

@@ -13,8 +13,8 @@ func TestHTML(t *testing.T) {
 		"<script>alert(1)</script>\n\n<div onclick=\"x()\">a<br>b&nbsp;c</div>\n\n<a href=\"javascript:x\">link</a>": "<div>a<br>b\u00a0c</div>\n<p dir=\"auto\">link</p>",
 		"Broken </b> <i>HTML\n\nnext": "<p dir=\"auto\">Broken  HTML</p>\n<p dir=\"auto\">next</p>",
 	} {
-		if got, err := htmlOf(markdown); got != want || err != nil {
-			t.Errorf("%q\n got %q %v\nwant %q", markdown, got, err, want)
+		if got := htmlOf(markdown); got != want {
+			t.Errorf("%q\n got %q\nwant %q", markdown, got, want)
 		}
 	}
 }

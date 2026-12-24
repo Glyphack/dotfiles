@@ -5,12 +5,10 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
-	"fmt"
-	"log"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -63,7 +61,7 @@ type badMessage string
 func (b badMessage) Error() string { return string(b) }
 
 func missing(name string) error {
-	return badMessage(fmt.Sprintf("There is no good %q in it.", name))
+	return badMessage("There is no good " + name + " in it.")
 }
 
 // For the Kobo
@@ -93,11 +91,7 @@ func (r reading) inbox() ([]article, error) {
 		if err != nil {
 			return nil, err
 		}
-		html, err := htmlOf(text[len(frontMatter.FindString(text)):])
-		if err != nil {
-			// The Kobo gets the others.
-			log.Printf("%s does not go to the Kobo: %v", n.path, err)
-		}
+		html := htmlOf(text[len(frontMatter.FindString(text)):])
 		if html == "" {
 			continue
 		}
@@ -117,16 +111,14 @@ func (r reading) inbox() ([]article, error) {
 				a.Highlights = append(a.Highlights, e.highlight)
 			}
 		}
-		if i := indexOf(positions, url); i != -1 {
-			a.Progress, a.ProgressAt = positions[i].Progress, positions[i].At
-		}
+		a.Progress, a.ProgressAt = positions[url].Progress, positions[url].At
 		articles = append(articles, a)
 	}
 	slices.SortFunc(articles, func(a, b article) int { return strings.Compare(a.URL, b.URL) })
 	return articles, nil
 }
 
-// find is the oldest of the notes with this web address as a property.
+// find is the first of the notes with this web address as a property.
 func find(notes []note, property, url string) *note {
 	for i, n := range notes {
 		if n.address(property) == url {
@@ -156,81 +148,32 @@ func (r reading) article(url string) (*note, string, error) {
 // applyAll writes what the Kobo did into the files. Doing the same a second time
 // changes nothing. One that cannot be used does not stop the others.
 func (r reading) applyAll(messages []message) error {
+	var bad error
 	for _, m := range messages {
-		m.makeSafe()
-	}
-	var bad []string
-	for _, joined := range joinMessages(messages) {
-		err := r.apply(joined)
-		if why, ok := err.(badMessage); ok {
-			bad = append(bad, string(why))
+		err := r.apply(m)
+		if _, ok := err.(badMessage); ok {
+			bad = err
 		} else if err != nil {
 			return err
 		}
 	}
-	if bad != nil {
-		return badMessage(strings.Join(bad, " "))
-	}
-	return nil
+	return bad
 }
 
-// joinMessages puts the messages about one thing together, the oldest first. The
-// last one says how it is now. Applied one by one a second time, an older note
-// would look like something new.
-func joinMessages(messages []message) [][]message {
-	var groups [][]message
-	places := map[string]int{}
-	for i, m := range messages {
-		thing := strconv.Itoa(i)
-		switch m.Kind {
-		case "highlight", "unhighlight", "book_highlight":
-			thing = strings.Join([]string{"highlight", m.Article, m.text("file"), comparable(m.text("text")), letters(m.text("context"))}, "\x00")
-		case "article_note":
-			thing = "note\x00" + m.Article
-		}
-		place, ok := places[thing]
-		if !ok {
-			place = len(groups)
-			places[thing] = place
-			groups = append(groups, nil)
-		}
-		groups[place] = append(groups[place], m)
-	}
-	return groups
-}
-
-// apply does what the last of these messages about one thing says.
-func (r reading) apply(joined []message) error {
-	m := joined[len(joined)-1]
-	// The notes in these messages, and the ones they replaced.
-	var known []string
-	for _, each := range joined {
-		known = append(known, each.text("was"), each.text("note"))
-		if each.Kind == "article_note" {
-			known = append(known, each.text("text"))
-		}
-	}
+func (r reading) apply(m message) error {
+	m.makeSafe()
+	url, was := cleanURL(m.Article), m.text("was")
 	h := highlight{Text: trim(m.text("text")), Context: m.text("context"), Note: m.text("note")}
-	switch m.Kind {
-	case "highlight", "unhighlight", "article_note", "progress", "move":
-		if hostOf(m.Article) == "" {
-			return missing("article")
-		}
+	if h.Text == "" && strings.HasSuffix(m.Kind, "highlight") {
+		return missing("text")
 	}
-	switch m.Kind {
-	case "highlight", "unhighlight", "book_highlight":
-		if h.Text == "" {
-			return missing("text")
-		}
-	}
-	url := cleanURL(m.Article)
 	switch m.Kind {
 	case "highlight":
-		return r.changeHighlights(url, func(file string) string { return addHighlight(file, h, known, findEntry) })
+		return r.changeHighlights(url, func(file string) string { return addHighlight(file, h, was, findEntry) })
 	case "unhighlight":
-		return r.changeHighlights(url, func(file string) string { return removeHighlight(file, h, known) })
+		return r.changeHighlights(url, func(file string) string { return removeHighlight(file, h, was) })
 	case "article_note":
-		return r.changeHighlights(url, func(file string) string { return setArticleNote(file, m.text("text"), known) })
+		return r.changeHighlights(url, func(file string) string { return setArticleNote(file, m.text("text"), was) })
 	case "progress":
 		value, ok := m.Body["value"].(float64)
 		if !ok || value < 0 || value > 1 {
@@ -246,16 +189,14 @@ func (r reading) apply(joined []message) error {
 		}
 		return missing("to")
 	case "save_link":
-		urls := urlsIn(m.text("url"))
-		if urls == nil {
+		link := urlInText.FindString(m.text("url"))
+		if hostOf(link) == "" {
 			return missing("url")
 		}
-		return r.saveLink(urls[0])
+		return r.saveLink(link)
 	case "book_highlight":
-		if m.text("file") == "" {
-			return missing("file")
-		}
-		return r.highlightBook(m.text("file"), m.text("title"), m.text("author"), h, known)
+		// The Kobo is the only one that writes there, and always the same way.
+		return r.highlightBook(m, func(file string) string { return addHighlight(file, h, was, findExactEntry) })
 	}
 	return badMessage("This kind of change is not known.")
 }
@@ -280,9 +221,8 @@ func (r reading) changeHighlights(url string, change func(string) string) error 
 	return r.newFile(highlightsFolder, name+"-highlights", properties, change)
 }
 
-func (r reading) highlightBook(file, title, author string, h highlight, known []string) error {
-	// The Kobo is the only one that writes here, and always the same way.
-	change := func(text string) string { return addHighlight(text, h, known, findExactEntry) }
+func (r reading) highlightBook(m message, change func(string) string) error {
+	file, title := m.text("file"), m.text("title")
 	notes, err := r.files.notes(booksFolder)
 	if err != nil {
 		return err
@@ -292,26 +232,19 @@ func (r reading) highlightBook(file, title, author string, h highlight, known []
 			return r.files.edit(n.path, change)
 		}
 	}
-	name := title
-	if name == "" {
-		name = file
-	}
-	properties := "book: " + jsonOf(title) + "\nauthor: " + jsonOf(author) + "\nfile: " + jsonOf(file)
-	return r.newFile(booksFolder, fileNameOf(name), properties, change)
+	properties := "book: " + jsonOf(title) + "\nauthor: " + jsonOf(m.text("author")) + "\nfile: " + jsonOf(file)
+	return r.newFile(booksFolder, fileNameOf(cmp.Or(title, file)), properties, change)
 }
 
 // newFile makes a highlights file, when the change puts something in it.
 func (r reading) newFile(folder, name, properties string, change func(string) string) error {
 	empty := newHighlightsFile(properties)
 	return r.files.edit(r.files.freePath(folder, name), func(text string) string {
-		if text != "" {
-			// Somebody made it in this very moment.
-			return change(text)
+		// There is a text when somebody made the file in this very moment.
+		if after := change(cmp.Or(text, empty)); after != empty {
+			return after
 		}
-		if text := change(empty); text != empty {
-			return text
-		}
-		return ""
+		return text
 	})
 }
 
@@ -328,9 +261,7 @@ func (r reading) move(url, folder string) error {
 	if folder != archiveFolder {
 		return nil
 	}
-	return r.changePositions(func(positions []position) []position {
-		return slices.DeleteFunc(positions, func(p position) bool { return p.url == url })
-	})
+	return r.changePositions(func(positions map[string]position) { delete(positions, url) })
 }
 
 // saveLink puts a link on the list. Dots fetches the page when Obsidian is open.
@@ -351,14 +282,9 @@ func (r reading) saveLink(url string) error {
 // Positions
 
 type position struct {
-	url string
 	// From 0 to 1.
 	Progress float64 `json:"progress"`
 	At       string  `json:"at"`
-}
-
-func indexOf(positions []position, url string) int {
-	return slices.IndexFunc(positions, func(p position) bool { return p.url == url })
 }
 
 // setProgress: the most recent position wins. An archived article has none.
@@ -375,67 +301,29 @@ func (r reading) setProgress(url string, progress float64, at string) error {
 		// A clock that is ahead would win from every later position.
 		when = now
 	}
-	return r.changePositions(func(positions []position) []position {
-		next := position{url, math.Round(progress*10000) / 10000, when.UTC().Format("2006-01-02T15:04:05.000Z")}
-		i := indexOf(positions, url)
-		if i == -1 {
-			return append(positions, next)
+	next := position{math.Round(progress*10000) / 10000, when.UTC().Format("2006-01-02T15:04:05.000Z")}
+	return r.changePositions(func(positions map[string]position) {
+		if next.At > positions[url].At {
+			positions[url] = next
 		}
-		if next.At > positions[i].At {
-			positions[i] = next
-		}
-		return positions
 	})
 }
 
-func (r reading) changePositions(change func([]position) []position) error {
+func (r reading) changePositions(change func(map[string]position)) error {
 	return r.files.edit(progressFile, func(text string) string {
 		positions := parsePositions(text)
-		before := positionsText(positions)
-		if after := positionsText(change(positions)); after != before {
-			return after
-		}
-		return text
+		change(positions)
+		var out bytes.Buffer
+		json.Indent(&out, []byte(jsonOf(positions)), "", "\t")
+		return out.String() + "\n"
 	})
 }
 
-// parsePositions reads them in the order of the file. A broken file starts
-// again: only the positions are lost.
-func parsePositions(text string) []position {
-	var positions []position
-	decoder := json.NewDecoder(strings.NewReader(text))
-	if start, _ := decoder.Token(); start != json.Delim('{') {
-		return nil
-	}
-	for decoder.More() {
-		url, _ := decoder.Token()
-		var p position
-		if decoder.Decode(&p) != nil {
-			break
-		}
-		p.url, _ = url.(string)
-		positions = append(positions, p)
-	}
+// parsePositions: a broken file starts again, only the positions are lost.
+func parsePositions(text string) map[string]position {
+	positions := map[string]position{}
+	json.Unmarshal([]byte(text), &positions)
 	return positions
-}
-
-// positionsText is as Dots writes it.
-func positionsText(positions []position) string {
-	if len(positions) == 0 {
-		return "{}\n"
-	}
-	var out bytes.Buffer
-	for i, p := range positions {
-		start := ","
-		if i == 0 {
-			start = "{"
-		}
-		out.WriteString(start + jsonOf(p.url) + ":" + jsonOf(p))
-	}
-	out.WriteString("}")
-	var text bytes.Buffer
-	json.Indent(&text, out.Bytes(), "", "\t")
-	return text.String() + "\n"
 }
 
 // jsonOf is as JavaScript writes it, with & and < as they are.

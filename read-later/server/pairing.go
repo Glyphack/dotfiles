@@ -13,34 +13,13 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 )
 
-const (
-	// Pairing takes requests this long after you asked for it.
-	openFor = 3 * time.Minute
-	// Wrong codes for one request, and failed requests before pairing closes.
-	maxTries = 3
-	// A Kobo that waits for the code asks every two seconds. After this long
-	// without, it has gone.
-	quietFor = 8 * time.Second
-)
-
-// refused is why a pairing request is refused. The Kobo shows a text for each.
-type refused string
-
-func (why refused) Error() string { return "Pairing: " + string(why) + "." }
-
-const (
-	closed    refused = "closed"
-	busy      refused = "busy"
-	wrongCode refused = "wrong_code"
-	declined  refused = "declined"
-	unknown   refused = "unknown"
-)
+// Pairing takes requests this long after you asked for it.
+const openFor = 3 * time.Minute
 
 type pairing struct {
 	fingerprint string
@@ -48,22 +27,17 @@ type pairing struct {
 
 	mu        sync.Mutex
 	openUntil time.Time
-	failures  int
-	request   *pairRequest
+	// The Kobo that asked last.
+	request *pairRequest
 }
 
-// pairRequest is the Kobo that asks to pair. One at a time.
 type pairRequest struct {
 	name        string
 	koboNonce   string
 	serverNonce string
 	proof       string
-	tries       int
-	// When the Kobo last asked.
-	seen time.Time
-	// How it ended: why not, or what the Kobo gets.
-	refused error
-	result  *paired
+	// What the Kobo gets once you typed its code.
+	result *paired
 }
 
 type paired struct {
@@ -71,22 +45,10 @@ type paired struct {
 	Secret string `json:"secret"`
 }
 
-var (
-	codeForm = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{16}$`)
-	nonce    = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	typed    = strings.NewReplacer(" ", "", "-", "", "I", "1", "L", "1", "O", "0")
-)
-
 func proofOf(role, code, fingerprint string, r *pairRequest) string {
 	mac := hmac.New(sha256.New, []byte(code))
 	fmt.Fprintf(mac, "read-later pair %s\n%s\n%s\n%s", role, fingerprint, r.koboNonce, r.serverNonce)
 	return hex.EncodeToString(mac.Sum(nil))
-}
-
-func (p *pairing) open() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.openUntil = time.Now().Add(openFor)
 }
 
 func (p *pairing) isOpen() bool {
@@ -95,122 +57,59 @@ func (p *pairing) isOpen() bool {
 	return time.Now().Before(p.openUntil)
 }
 
-// What the Kobo asks. Outside the three minutes nothing is answered.
-
 // start returns the server's random value.
-func (p *pairing) start(name, koboNonce string) (string, error) {
+func (p *pairing) start(name, koboNonce string) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	switch r := p.request; {
-	case !time.Now().Before(p.openUntil):
-		return "", closed
-	case r != nil && r.refused == nil && time.Since(r.seen) < quietFor:
-		return "", busy
-	case !nonce.MatchString(koboNonce):
-		return "", unknown
-	}
-	p.request = &pairRequest{name: cleanName(name), koboNonce: koboNonce, serverNonce: randomHex(16), seen: time.Now()}
-	return p.request.serverNonce, nil
+	p.request = &pairRequest{name: name, koboNonce: koboNonce, serverNonce: randomHex(16)}
+	return p.request.serverNonce
 }
 
 // result takes the Kobo's proof, again and again until you typed the code. It is
-// nil while the Kobo has to wait.
-func (p *pairing) result(koboNonce, proof string) (*paired, error) {
+// nil while the Kobo has to wait, and false when it does not pair any more.
+func (p *pairing) result(koboNonce, proof string) (*paired, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	r := p.request
-	switch {
-	case r != nil && r.koboNonce == koboNonce && r.refused != nil:
-		return nil, r.refused
-	case !time.Now().Before(p.openUntil):
-		return nil, closed
-	case r == nil || r.koboNonce != koboNonce || proof == "":
-		return nil, unknown
+	if r == nil || r.koboNonce != koboNonce || r.result == nil && !time.Now().Before(p.openUntil) {
+		return nil, false
 	}
-	r.seen = time.Now()
 	if r.proof == "" {
 		r.proof = proof
+		fmt.Printf("%q asks to pair. Type the code it shows:\n", r.name)
 	}
 	if r.result != nil {
-		p.openUntil, p.request = time.Time{}, nil
+		p.request = nil
 	}
-	return r.result, nil
+	return r.result, true
 }
 
-// What you type
-
-// asking is the Kobo that waits for its code, nil when there is none.
-func (p *pairing) asking() *pairRequest {
+// answer checks the code you typed and says how that went.
+func (p *pairing) answer(line string) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if r := p.request; r != nil && r.proof != "" && r.result == nil && r.refused == nil && time.Now().Before(p.openUntil) {
-		return r
+	r := p.request
+	if !time.Now().Before(p.openUntil) {
+		return "Pairing is closed. Start again with: read-later pair"
+	} else if r == nil || r.proof == "" {
+		return "No Kobo asks to pair yet."
 	}
-	return nil
+	code := strings.ToUpper(strings.ReplaceAll(line, " ", ""))
+	if !hmac.Equal([]byte(proofOf("kobo", code, p.fingerprint, r)), []byte(r.proof)) {
+		return "That is not the code. Type it once more:"
+	}
+	secret, err := p.kobos.add()
+	if err != nil {
+		return err.Error()
+	}
+	r.result = &paired{Proof: proofOf("server", code, p.fingerprint, r), Secret: secret}
+	p.openUntil = time.Time{}
+	return "Paired. The Kobo can sync now."
 }
 
-// answer checks the code you typed for this Kobo, and says how that went. An
-// empty line says no.
-func (p *pairing) answer(r *pairRequest, line string) (string, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	code := typed.Replace(strings.ToUpper(strings.TrimSpace(line)))
-	if code != "" {
-		expected := proofOf("kobo", code, p.fingerprint, r)
-		if codeForm.MatchString(code) && hmac.Equal([]byte(expected), []byte(r.proof)) {
-			secret, err := p.kobos.add(r.name)
-			if err != nil {
-				return "", err
-			}
-			r.result = &paired{Proof: proofOf("server", code, p.fingerprint, r), Secret: secret}
-			return "Paired. The Kobo can sync now.", nil
-		}
-		if r.tries++; r.tries < maxTries {
-			return "That is not the code. Type it once more:", nil
-		}
+func (p *pairing) dialog(in io.Reader) {
+	fmt.Println("Pairing is open for three minutes. On the Kobo: Read later, Settings, Pair with your computer.")
+	for lines := bufio.NewScanner(in); lines.Scan(); {
+		fmt.Println(p.answer(lines.Text()))
 	}
-	r.refused = declined
-	if code != "" {
-		r.refused = wrongCode
-	}
-	if p.failures++; p.failures >= maxTries {
-		p.openUntil = time.Time{}
-	}
-	return "Not paired. To try again, start again on the Kobo.", nil
-}
-
-// dialog opens pairing and asks for the code of the Kobo that comes. It ends when
-// a Kobo has its secret or pairing is closed.
-func (p *pairing) dialog(in io.Reader, out io.Writer) error {
-	lines := make(chan string)
-	go func() {
-		scanner := bufio.NewScanner(in)
-		for scanner.Scan() {
-			lines <- scanner.Text()
-		}
-	}()
-	p.open()
-	fmt.Fprintln(out, "Pairing is open for three minutes. On the Kobo: Read later, Settings, Pair with your computer.")
-	var asked *pairRequest
-	for p.isOpen() {
-		r := p.asking()
-		if r != nil && r != asked {
-			fmt.Fprintf(out, "%q asks to pair. Type the code it shows, or press Enter to say no:\n", r.name)
-		}
-		asked = r
-		select {
-		case line := <-lines:
-			if r == nil {
-				continue
-			}
-			said, err := p.answer(r, line)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintln(out, said)
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-	fmt.Fprintln(out, "Pairing is closed.")
-	return nil
 }
