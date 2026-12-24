@@ -31,7 +31,7 @@ export async function handle(request: Request, db: Database, token: string | und
 	try {
 		switch (`${request.method} ${url.pathname}`) {
 			case 'GET /inbox':
-				return json(await getInbox(db));
+				return await unlessKnown(request, json(await getInbox(db)));
 			case 'PUT /inbox':
 				await putInbox(db, url.searchParams, await readBody(request));
 				return reply({ ok: true });
@@ -140,6 +140,17 @@ export function goodToken(token: string | undefined): token is string {
 
 function reply(value: unknown, status = 200): Response {
 	return json(JSON.stringify(value), status);
+}
+
+/** The Kobo keeps the last answer and sends its ETag. When that is still the answer it gets only a 304. */
+async function unlessKnown(request: Request, response: Response): Promise<Response> {
+	const hash = await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer());
+	const etag = `"${[...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('')}"`;
+	response.headers.set('ETag', etag);
+	// Cloudflare may put W/ in front of it on the way.
+	return request.headers.get('If-None-Match')?.replace(/^W\//, '') === etag
+		? new Response(null, { status: 304, headers: response.headers })
+		: response;
 }
 
 function json(text: string, status = 200): Response {

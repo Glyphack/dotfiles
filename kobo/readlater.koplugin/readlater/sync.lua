@@ -278,8 +278,14 @@ local function request(run, step, fn)
     return r
 end
 
--- A request that changes something in Obsidian.
+-- A request that changes something in Obsidian. The first one of an article
+-- names it on the screen: each line there costs KOReader a tenth of a second
+-- and a refresh, too much for an article with nothing to do.
 local function write(run, step, fn)
+    if run.working_on then
+        run.ctx.progress(run.working_on)
+        run.working_on = nil
+    end
     local r = request(run, step, fn)
     run.written = run.written or r.ok
     return r
@@ -843,11 +849,15 @@ local function sync_documents(run)
             ids[#ids + 1] = id
         end
     end
+    if #ids > 0 then
+        run.ctx.progress("Comparing the articles")
+    end
     for i, id in ipairs(ids) do
         check_cancel(run, "documents")
         local record = run.store:get(id)
-        run.ctx.progress(string.format("Article %d of %d: %s", i, #ids, title_of(record)))
+        run.working_on = string.format("Article %d of %d: %s", i, #ids, title_of(record))
         guarded(run, record, function() sync_document(run, id, record) end)
+        run.working_on = nil
         if run.open_file then
             -- Left by a fault: what was changed in the open book is written.
             pcall(run.ctx.kodoc.save, run.ctx.ui, run.open_file)

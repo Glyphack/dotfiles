@@ -7,18 +7,18 @@ import { proof } from '../reading-server.mjs';
 export { parseHighlights, propertiesOf } from '../reading-server.mjs';
 
 /** One request over TLS. `token` undefined sends the secret of the paired Kobo, null sends none. */
-export const request = (to, method, where, body, token) =>
+export const request = (to, method, where, body, token, headers) =>
 	new Promise((resolve, reject) => {
 		const text = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
 		const sent = https.request(
 			{ host: '127.0.0.1', port: to, method, path: where, rejectUnauthorized: false, agent: false,
-				headers: { ...(token && { authorization: `Bearer ${token}` }), ...(text !== undefined && { 'content-length': Buffer.byteLength(text) }) } },
+				headers: { ...headers, ...(token && { authorization: `Bearer ${token}` }), ...(text !== undefined && { 'content-length': Buffer.byteLength(text) }) } },
 			(answer) => {
 				const chunks = [];
 				answer.on('data', (chunk) => chunks.push(chunk));
 				answer.on('end', () => {
 					const fingerprint = answer.socket.getPeerCertificate().fingerprint256.replace(/:/g, '').toLowerCase();
-					resolve({ status: answer.statusCode, fingerprint, ...JSON.parse(Buffer.concat(chunks).toString() || '{}') });
+					resolve({ status: answer.statusCode, etag: answer.headers.etag, fingerprint, ...JSON.parse(Buffer.concat(chunks).toString() || '{}') });
 				});
 			},
 		);

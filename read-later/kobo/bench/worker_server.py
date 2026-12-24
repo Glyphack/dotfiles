@@ -103,12 +103,15 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):  # quiet; the request log is in /__log
         pass
 
-    def _send(self, status, data, ctype="application/json"):
+    def _send(self, status, data, ctype="application/json", etag=None):
         if not isinstance(data, bytes):
             data = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
+        if etag:
+            self.send_header("ETag", etag)
+        if status != 304:
+            self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
@@ -117,13 +120,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.control:
             authorization = "Bearer " + State.token
         headers = {"Authorization": authorization} if authorization else {}
+        if self.headers.get("If-None-Match"):
+            headers["If-None-Match"] = self.headers["If-None-Match"]
         if raw:
             headers["Content-Type"] = "application/json"
         worker = behind()
         try:
             worker.request(self.command, self.path, raw or None, headers)
             answer = worker.getresponse()
-            return answer.status, answer.read()
+            return answer.status, answer.read(), "application/json", answer.getheader("ETag")
         finally:
             worker.close()
 
@@ -143,9 +148,10 @@ class Handler(BaseHTTPRequestHandler):
         rule = hit_rule(self.command, url.path)
         time.sleep(rule.get("delay", 0))
         if "status" in rule:
-            status, body = rule["status"], b'{"error":"the bench says no"}'
+            answer = rule["status"], b'{"error":"the bench says no"}'
         else:
-            status, body = self._worker(raw)
+            answer = self._worker(raw)
+        status = answer[0]
         try:
             sent = json.loads(raw) if raw else None
         except ValueError:
@@ -160,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             self.connection.close()
             return
-        self._send(status, body)
+        self._send(*answer)
 
     def _control(self, path, raw):
         with State.lock:

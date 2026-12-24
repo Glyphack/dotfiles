@@ -3,7 +3,8 @@
  * the Inbox and tells it what you did; it reads and writes the files of the
  * vault at once, so there is nothing in between that can be out of date.
  *
- *   GET  /inbox         { waiting: [], articles: [...] }: the Inbox as it is now
+ *   GET  /inbox         { waiting: [], articles: [...] }: the Inbox as it is now.
+ *                       304 without it when the ETag the Kobo sends is still right
  *   POST /messages      a JSON list of changes (DESIGN.md), applied before it answers
  *   POST /pair          a Kobo asks to pair; only in the three minutes after `pair`
  *   POST /pair/result   its proof, and then whether you typed its code
@@ -11,6 +12,7 @@
  * Always TLS, with a certificate of its own that the Kobo keeps at pairing.
  * Everything but pairing needs the secret of a paired Kobo.
  */
+import { createHash } from 'node:crypto';
 import dgram from 'node:dgram';
 import fs from 'node:fs';
 import https from 'node:https';
@@ -127,12 +129,13 @@ export function serve({ vault, folder }: Options): Server {
 				}
 			}
 			const text = JSON.stringify(result[1]);
-			response.writeHead(result[0], {
-				'Content-Type': 'application/json',
-				'Content-Length': Buffer.byteLength(text),
-				'Cache-Control': 'no-store',
-				Connection: 'close',
-			});
+			const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Connection: 'close' };
+			const etag = what === 'GET /inbox' && result[0] === 200 ? `"${createHash('sha256').update(text).digest('hex')}"` : null;
+			if (etag && request.headers['if-none-match'] === etag) {
+				response.writeHead(304, { ...headers, ETag: etag }).end();
+				return;
+			}
+			response.writeHead(result[0], { ...headers, 'Content-Length': Buffer.byteLength(text), ...(etag && { ETag: etag }) });
 			response.end(text);
 		});
 	});

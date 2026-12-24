@@ -68,6 +68,20 @@ test('the Inbox: what is in the folder now, with highlights and position', async
 	assert.deepEqual((await inbox()).map(({ url }) => url), ['https://example.com/t?id=2']);
 });
 
+test('the Inbox is not sent again to a Kobo that has it', async () => {
+	const get = (etag, token = secret) => request(port, 'GET', '/inbox', undefined, token, etag && { 'if-none-match': etag });
+	const first = await get();
+	assert.match(first.etag, /^"[0-9a-f]{64}"$/);
+	const again = await get(first.etag);
+	assert.deepEqual([again.status, again.etag, again.articles], [304, first.etag, undefined]);
+	await send(message('progress', { value: 0.5 }));
+	const changed = await get(first.etag);
+	assert.deepEqual([changed.status, changed.articles[0].progress], [200, 0.5]);
+	assert.equal((await get(changed.etag)).status, 304);
+	assert.equal((await get(changed.etag, null)).status, 401);
+	assert.equal((await send()).etag, undefined);
+});
+
 test('a highlight, its note, and the same again', async () => {
 	assert.equal((await send(mark('lantern'))).ok, true);
 	assert.match(read(MARKS), /^---\nhighlights_of: "https:\/\/example.com\/a"\narticle: "\[\[Article A\]\]"\n---\n\n\*\*\*\n\n> lantern\n\nContext: The sentence around it.\n\n\*\*\*\n$/);

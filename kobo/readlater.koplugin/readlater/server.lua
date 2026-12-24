@@ -4,7 +4,8 @@ the computer and behind the API:
 
   GET /inbox       every article in the Inbox with its text and its
                    highlights, and `waiting`: the articles with messages that
-                   are not in Obsidian yet
+                   are not in Obsidian yet. Its ETag is sent back the next
+                   time, and while it is the same the answer is only a 304
   POST /messages   what the owner did on the device, a list of messages
 
 So a waiting article can be older than what the device already sent. The
@@ -101,6 +102,8 @@ opts:
             certificate of the computer the device is paired with
   relocate  optional, for a paired side: function(pin) returning the new base
             when the computer is found at another address, or nil
+  kept      optional: the file that keeps the last Inbox, so that it is not
+            downloaded again while it is the same
   deadline  passed to every request
   cafile    certificate file for the client (only the bench)
   https     the HTTPS client (https.lua when not given)
@@ -125,6 +128,7 @@ function Server.new(opts)
         pin = opts.pin,
         relocate = opts.relocate,
         deadline = opts.deadline,
+        kept = opts.kept,
         cafile = opts.cafile,
         -- The messages ahead() sent, for the calls that come after it.
         taken = {},
@@ -154,10 +158,11 @@ function Server:clean(text, token)
 end
 
 --[[
-One request: method, path, and a body table sent as JSON. Returns the
-client's result for a 2xx answer, else a failure of this module's kinds.
+One request: method, path, a body table sent as JSON, and the ETag of an
+answer the caller still has. Returns the client's result for a 2xx answer,
+else a failure of this module's kinds (status 304 when that ETag is right).
 ]]
-function Server:request(method, path, body)
+function Server:request(method, path, body, etag)
     local token = self.token()
     if type(token) ~= "string" or token == "" then
         return failure("token", { error = "no access token is set" })
@@ -171,7 +176,7 @@ function Server:request(method, path, body)
             return failure("token", { error = "this e-reader is not paired with a computer" })
         end
     end
-    local headers = { ["Authorization"] = "Bearer " .. token }
+    local headers = { ["Authorization"] = "Bearer " .. token, ["If-None-Match"] = etag }
     local data
     if body ~= nil then
         local ok, encoded = pcall(self.codec.encode, body)
@@ -269,23 +274,67 @@ local function article(a, waiting)
     }
 end
 
+-- The Inbox kept in the file of opts.kept: its ETag on the first line, then the
+-- answer as it came. nil when there is none.
+local function read_kept(path)
+    local f = path and io.open(path, "rb")
+    if not f then
+        return nil
+    end
+    local etag, body = f:read("*l", "*a")
+    f:close()
+    -- It becomes a header, so nothing else than what an ETag looks like.
+    if etag and etag:match('^W?/?"%w+"$') then
+        return etag, body
+    end
+end
+
+-- When it cannot be written the Inbox is downloaded again next time.
+local function keep(path, etag, body)
+    local tmp = path .. ".tmp"
+    local f = io.open(tmp, "wb")
+    if not f then
+        return
+    end
+    local written = f:write(etag, "\n", body)
+    if f:close() and written then
+        os.rename(tmp, path)
+    else
+        os.remove(tmp)
+    end
+end
+
 --[[
 The Inbox: { ok = true, articles }, each { id, title, author, site_name, note,
 progress, progress_at, html, waiting, highlights }, a highlight being { id,
 text, context, note }.
 ]]
 function Server:inbox()
-    local r = self:request("GET", "/inbox")
-    if not r.ok then
+    local etag, body = read_kept(self.kept)
+    local r = self:request("GET", "/inbox", nil, etag)
+    local same = etag and r.status == 304
+    if not r.ok and not same then
         return r
     end
-    local doc, err = self.codec.decode(r.body or "")
+    if not same then
+        body = r.body or ""
+    end
+    local doc, err = self.codec.decode(body)
+    if same and not (type(doc) == "table" and type(doc.articles) == "table" and type(doc.waiting) == "table") then
+        -- The file is damaged: without it the whole answer comes.
+        os.remove(self.kept)
+        self.kept = nil
+        return self:inbox()
+    end
     if type(doc) ~= "table" then
         return failure("bad_reply", { status = r.status, error = "the answer is not JSON: " .. tostring(err) })
     end
     strip_nulls(doc, self.codec.null)
     if type(doc.articles) ~= "table" or type(doc.waiting) ~= "table" then
         return failure("bad_reply", { status = r.status, error = "the server's answer has no inbox" })
+    end
+    if self.kept and not same and r.headers.etag then
+        keep(self.kept, r.headers.etag, body)
     end
     local waiting, articles = {}, {}
     for _, url in ipairs(doc.waiting) do

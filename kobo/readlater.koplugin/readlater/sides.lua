@@ -28,6 +28,7 @@ Sides.computer = {
     folder = "Read later",
     library = "computer.json",
     books = "computer-books.json",
+    inbox = "computer-inbox",
     paired = true,
 }
 
@@ -40,6 +41,7 @@ Sides.api = {
     folder = "Read later API",
     library = "api.json",
     books = "api-books.json",
+    inbox = "api-inbox",
     token_file = "read-later-token.txt",
 }
 

@@ -387,6 +387,7 @@ try {
 	const before = [files(), await onKobo()];
 	await koboSync();
 	check('another sync changes nothing', same(before, [files(), await onKobo()]));
+	check('and does not download the Inbox again', names(requests.slice(-1)).join() === 'GET /inbox 304', names(requests.slice(-1)));
 	check('no half file is left', !fs.readdirSync(VAULT, { recursive: true }).some((file) => file.endsWith('.tmp')));
 	// Daily is a folder of Dots itself.
 	check('nothing outside Reading and Clippings', fs.readdirSync(VAULT).every((name) => ['.obsidian', 'Clippings', 'Daily', 'Reading'].includes(name)), fs.readdirSync(VAULT));

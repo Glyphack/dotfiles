@@ -63,6 +63,7 @@ function SyncUI.server(plugin, hooks)
     local side = settings:side()
     return require("readlater.server").new{
         side = side,
+        kept = shared.data .. "/" .. side.inbox,
         net = shared.net,
         https = shared.https,
         token = function() return settings:get("token") end,

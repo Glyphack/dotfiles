@@ -142,6 +142,22 @@ T.case("first sync: downloads the Inbox with one request, highlights wait for th
     T.eq(#e.dev.built, 2, "nothing is built again")
 end)
 
+T.case("the screen names an article only when there is something to send for it", function()
+    local e = setup()
+    e.add("One", "<p>The quick brown fox jumps over the lazy dog.</p>")
+    e.add("Two")
+    e.quiet()
+    local function lines()
+        e.progress = {}
+        e.quiet()
+        return e.progress
+    end
+    T.same(lines(), { "Reading the inbox", "Comparing the articles" })
+    e.dev:highlight(e.file("One"), "quick brown fox", "my note")
+    e.dev:highlight(e.file("One"), "lazy dog")
+    T.same(lines(), { "Reading the inbox", "Comparing the articles", "Article 1 of 2: One" })
+end)
+
 T.case("two notes about one address are one article, on every sync", function()
     local e = setup(Sides.api)
     e.add("One")

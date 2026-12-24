@@ -29,10 +29,10 @@ local function new_server(answers, opts)
             return { ok = false, kind = a.kind, error = a.error }
         end
         local ok = a.status >= 200 and a.status < 300
-        return { ok = ok, kind = not ok and "status" or nil, status = a.status, headers = {}, body = a.body or "" }
+        return { ok = ok, kind = not ok and "status" or nil, status = a.status, headers = a.headers or {}, body = a.body or "" }
     end
     local server = assert(Server.new{
-        side = opts.side or Sides.api, https = https, net = "NET", base = opts.base or "https://api.example",
+        side = opts.side or Sides.api, kept = opts.kept, https = https, net = "NET", base = opts.base or "https://api.example",
         token = opts.token or function() return TOKEN end,
         pin = opts.pin, relocate = opts.relocate, cafile = "/ca.pem", deadline = 30,
     })
@@ -220,6 +220,51 @@ T.case("inbox: the articles with their text and highlights, in one request", fun
         highlights = { { id = Server.highlight_id(URL, "x", "An x here."), text = "x", context = "An x here.", note = "why" } } })
     T.eq(r.articles[2].author, "Ann")
     T.same(s.requests, { "GET /inbox" })
+end)
+
+T.case("inbox: kept in a file, and not downloaded again while it is the same", function()
+    local kept = os.tmpname()
+    os.remove(kept)
+    local function full(tag, title)
+        return { status = 200, headers = { etag = tag }, body = '{"waiting":[],"articles":[{"url":"u","title":"' .. title .. '"}]}' }
+    end
+    -- What the server was told, and the title that came out.
+    local function ask(...)
+        local server, calls = new_server({ ... }, { kept = kept })
+        local r = server:inbox()
+        local told = {}
+        for i, c in ipairs(calls) do told[i] = c.headers["If-None-Match"] or "nothing" end
+        return table.concat(told, " "), r.ok and r.articles[1].title or r.kind
+    end
+    local function both(told, title, ...)
+        local a, b = ask(...)
+        T.eq(a, told)
+        T.eq(b, title)
+    end
+    local SAME = { status = 304 }
+    both("nothing", "One", full('"a1"', "One"))
+    both('"a1"', "One", SAME)
+    both('"a1"', "Two", full('W/"b2"', "Two"))
+    both('W/"b2"', "Two", SAME)
+    both('W/"b2"', "timeout", { kind = "timeout" })
+    both('W/"b2"', "bad_reply", { status = 200, headers = { etag = '"c3"' }, body = "oops" })
+    both('W/"b2"', "Two", SAME)
+
+    local function damage(text)
+        local f = assert(io.open(kept, "wb"))
+        f:write(text)
+        f:close()
+    end
+    damage('"b2"\n{"waiting":[],"art')
+    both('"b2" nothing', "Three", SAME, full('"d4"', "Three"))
+    damage('"b2"\n[]')
+    both('"b2" nothing', "Three", SAME, full('"d4"', "Three"))
+    damage("\0\r\n{}")
+    both("nothing", "Four", full('"e5"', "Four"))
+    both('"e5"', "Five", { status = 200, body = full("", "Five").body })
+    os.remove(kept)
+    local server = new_server({ SAME })
+    T.eq(server:inbox().kind, "status", "a 304 nobody asked for")
 end)
 
 T.case("inbox: a waiting article says so and shows no highlights", function()

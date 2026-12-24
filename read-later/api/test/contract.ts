@@ -45,6 +45,28 @@ export function contract(ask: Ask) {
       expect((await call("GET", "/messages")).json).toEqual({ version: "", messages: [] });
     });
 
+    it("is not sent again to who has it", async () => {
+      const get = async (tag?: string) => {
+        const headers: Record<string, string> = { Authorization: `Bearer ${TOKEN}` };
+        if (tag) headers["If-None-Match"] = tag;
+        const answer = await ask("/inbox", { headers });
+        return { status: answer.status, tag: answer.headers.get("ETag")!, text: await answer.text() };
+      };
+      await call("PUT", "/inbox?version=v1", [article()]);
+      const first = await get();
+      expect(first.status).toBe(200);
+      expect(await get(first.tag)).toEqual({ status: 304, tag: first.tag, text: "" });
+      expect((await get(`W/${first.tag}`)).status).toBe(304);
+      await call("POST", "/messages", [message()]);
+      const second = await get(first.tag);
+      expect(second.status).toBe(200);
+      expect(JSON.parse(second.text).waiting).toEqual([URL_A]);
+      expect((await get(second.tag)).status).toBe(304);
+      await call("PUT", "/inbox?version=v2", [article({ title: "B" })]);
+      expect((await get(second.tag)).status).toBe(200);
+      expect((await ask("/inbox", { headers: { "If-None-Match": second.tag } })).status).toBe(401);
+    });
+
     it("comes back as it was sent, with every script, and is replaced as a whole", async () => {
       const text = "نوشته 漢字 \u{1F4DA} e\u0301 \u200c \u00a0 \"\\\n";
       const articles = [
