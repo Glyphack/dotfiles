@@ -11,8 +11,7 @@ local function make(path, title, author, html)
     os.execute("mkdir -p '" .. B.docs .. "/" .. (path:match("(.*)/") or "") .. "'")
     local r = Epub.build{
         html = html, id = path, title = title, author = author, out_path = B.docs .. "/" .. path,
-        zip = Epub.koreader_zip(), fs = p.shared.fs,
-        fetch = function() return { ok = false, error = "none" } end,
+        source_url = "", fetch = function() end, progress = function() end,
     }
     B.check(r.ok, "the book was made: " .. tostring(r.error or r.kind))
     return B.docs .. "/" .. path

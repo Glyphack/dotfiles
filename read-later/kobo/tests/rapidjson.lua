@@ -30,6 +30,8 @@ local json = { _version = "0.1.2" }
 -- object, so an empty one becomes {} instead of []. __jsontype = "array"
 -- forces an array. This is the same marker lua-rapidjson uses.
 json.null = setmetatable({}, { __tostring = function() return "json.null" end })
+function json.array(t) return setmetatable(t, { __jsontype = "array" }) end
+function json.object(t) return setmetatable(t, { __jsontype = "object" }) end
 
 -------------------------------------------------------------------------------
 -- Encode

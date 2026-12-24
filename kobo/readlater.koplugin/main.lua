@@ -15,22 +15,10 @@ local logger = require("logger")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
--- LuaSocket and LuaSec for the HTTPS client. ssl is nil on a KOReader
--- build without LuaSec; the client says so when asked for a request.
-local function network()
-    local ssl, err = require("readlater.tls").load_ssl()
-    if not ssl then
-        logger.warn("readlater: LuaSec cannot be loaded:", err)
-    end
-    return { socket = require("socket"), ssl = ssl }
-end
-
 -- The newest plugin instance, the one whose screens are there: KOReader
 -- makes a new one on every switch between the file browser and a book.
 local newest
-local function current()
-    return newest
-end
+local function current() return newest end
 
 -- What the file browser's instance and the reader's share, made once per
 -- KOReader start, when first needed (see menu.lua for the fields).
@@ -41,15 +29,13 @@ local function share()
     end
     local DataStorage = require("datastorage")
     local Device = require("device")
-    local util = require("util")
     local home = (Device.home_dir or DataStorage:getDataDir()):gsub("/+$", "")
     shared = {
         home = home,
         data = DataStorage:getDataDir() .. "/readlater",
         settings = require("readlater.settings").open(home),
         fs = require("readlater.store").real_fs(),
-        net = network(),
-        make_dir = function(path) return util.makePath(path) end,
+        make_dir = require("util").makePath,
         wifi = require("readlater.dialogs").when_connected,
         online = function()
             local NetworkMgr = require("ui/network/manager")
@@ -69,10 +55,8 @@ local function pin_to_tools()
         local tools = require(name).tools
         if not util.arrayContains(tools, "readlater") then
             -- The file once more, because plugins change the loaded order.
-            local ok, first = pcall(function()
-                return dofile(assert(package.searchpath(name, package.path))).tools[1]
-            end)
-            table.insert(tools, ok and util.arrayContains(tools, first) or 1, "readlater")
+            local first = dofile(package.searchpath(name, package.path)).tools[1]
+            table.insert(tools, util.arrayContains(tools, first) or 1, "readlater")
         end
     end
 end
@@ -111,14 +95,14 @@ end
 -- plugin adds its button the same way).
 function ReadLater:add_link_button()
     local link = self.ui and self.ui.link
-    if not (link and link.addToExternalLinkDialog) then
+    if not link then
         return
     end
     link:addToExternalLinkDialog("27_readlater", function(this, link_url)
         return {
             text = _("Save to Obsidian"),
             show_in_dialog_func = function(url)
-                return require("readlater.menu").is_web_link(url)
+                return url:match("^[hH][tT][tT][pP][sS]?://[^%s]+$") ~= nil
             end,
             callback = function()
                 UIManager:close(this.external_link_dialog)

@@ -4,7 +4,7 @@ Not a scenario: the helpers of the epub, kodoc and highlights scenarios.
 
 L.ARTICLES         the fixture articles by name: title, author, site_name
 L.build(name)      writes B.docs/<name>.epub with the real Epub.build and
-                   Epub.koreader_zip(), its pictures fetched over HTTPS from
+                   its pictures fetched over HTTPS from
                    the bench's server; returns { doc, result, path, fetched }
 L.build_all()      the same for all of them, by name
 L.vis(s)           invisible and non ASCII characters as \u{XXXX}
@@ -30,13 +30,9 @@ return function(B)
             out_path = path,
             fetch = function(url, max_bytes)
                 fetched[#fetched + 1] = url
-                return Https.request{
-                    net = { socket = require("socket"), ssl = require("ssl") },
-                    url = url, max_bytes = max_bytes, cafile = B.cafile, allow = function() return true end,
-                }
+                return Https.request{ url = url, max_bytes = max_bytes, cafile = B.cafile, follow = true }.body
             end,
-            zip = assert(Epub.koreader_zip()),
-            fs = { rename = os.rename, remove = os.remove },
+            progress = function() end,
         }
         B.check(result.ok, "Epub.build " .. name .. ": " .. tostring(result.error))
         return { doc = doc, result = result, path = path, fetched = fetched }

@@ -22,6 +22,7 @@ Obsidian. Text that was changed counts as a new highlight.
 ]]
 
 local Server = require("readlater.server")
+local Text = require("readlater.text")
 
 local Books = {}
 Books.__index = Books
@@ -36,22 +37,14 @@ local function name_of(path)
     return path:match("[^/]*$")
 end
 
-local function trim(s)
-    return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
-
-local function key_of(h)
-    return Server.hash(tostring(h.datetime) .. "\0" .. h.text)
-end
-
 -- What is new in one book, added to `out`. state is what Kodoc.read gave.
 local function compare(out, path, state, record)
     local name = name_of(path)
     for _, h in ipairs(state.highlights) do
-        local key = key_of(h)
+        local key = Server.hash(tostring(h.datetime) .. "\0" .. h.text)
         local old = record and record.sent[key]
         local note = h.note or ""
-        if not old or trim(old.note) ~= trim(note) then
+        if not old or Text.trim(old.note) ~= Text.trim(note) then
             local context = old and (old.context or "") or h.context or ""
             out[#out + 1] = {
                 name = name, key = key,

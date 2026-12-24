@@ -63,7 +63,7 @@ B.eq(#L.log(), 2, "the server saw two token checks")
 local realpath = require("ffi/util").realpath
 local folder = realpath(B.docs) .. "/Read later API"
 B.check(not L.exists(folder), "no such folder yet")
-Menu.items(p)[1].callback()
+Menu.items(p)[1].callback({ closeMenu = function() end })
 B.check(L.exists(folder), "Library made the folder")
 B.eq(fm.file_chooser.path, folder, "and the file browser shows it")
 B.screenshot("library")

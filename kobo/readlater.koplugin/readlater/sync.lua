@@ -21,10 +21,9 @@ pass a fake server and a fake KOReader:
   books      optional: a Books (books.lua)
   settings   get("folder")
   kodoc      the Kodoc module (default readlater.kodoc)
-  epub, zip  the Epub module (default readlater.epub) and the zip writer
-             for Epub.build
+  epub       the Epub module (default readlater.epub)
   fetch(url, max_bytes)  a picture's bytes, or nil and an error
-  fs         mode(path), make_dir(path), and rename, remove for Epub.build
+  fs         mode(path), make_dir(path)
   ui         ReaderUI or FileManager, only handed on to kodoc (may be nil)
   progress(text)  optional: a line for the screen, only for what takes long
   cancelled(written)  optional: true to stop here; written is true once
@@ -37,8 +36,7 @@ pass a fake server and a fake KOReader:
 
 Sync.run(ctx) -> report (see new_report)
 Sync.waiting(ctx, id) -> how many changes the owner made in that article
-             that Obsidian does not have yet (its note and place are one),
-             nil when none
+             that Obsidian does not have yet (its note and place are one)
 Sync.anything_waiting(ctx) -> true when a whole sync has something to send
 Sync.place_pending(ctx, id) -> { placed, unplaced }
 Sync.apply_position(ctx, id) -> true when it went to another page
@@ -61,6 +59,8 @@ too.
 local Highlights = require("readlater.highlights")
 local Placement = require("readlater.placement")
 local Position = require("readlater.position")
+local Server = require("readlater.server")
+local Text = require("readlater.text")
 
 local Sync = {}
 
@@ -87,82 +87,21 @@ function Sync.unplaced(kind)
     return UNPLACED[kind] or tostring(kind)
 end
 
+-- Sets what ctx left out.
 local function prepare(ctx)
-    local c = {}
-    for k, v in pairs(ctx) do
-        c[k] = v
-    end
-    c.kodoc = c.kodoc or require("readlater.kodoc")
-    c.epub = c.epub or require("readlater.epub")
-    c.progress = c.progress or function() end
-    c.cancelled = c.cancelled or function() return false end
-    c.time = c.time or os.time
-    return c
-end
-
-local function is_continuation(s, i)
-    local b = s:byte(i)
-    return b ~= nil and b >= 0x80 and b < 0xC0
-end
-
--- The first `bytes` bytes of s, never cutting a UTF-8 character.
-local function cut_utf8(s, bytes)
-    if #s <= bytes then
-        return s
-    end
-    local cut = bytes
-    while cut > 0 and is_continuation(s, cut + 1) do
-        cut = cut - 1
-    end
-    return s:sub(1, cut)
+    ctx.kodoc = ctx.kodoc or require("readlater.kodoc")
+    ctx.epub = ctx.epub or require("readlater.epub")
+    ctx.progress = ctx.progress or function() end
+    ctx.cancelled = ctx.cancelled or function() return false end
+    ctx.time = ctx.time or os.time
+    return ctx
 end
 
 -- text on one line, at most n bytes, "..." when cut.
 local function quote(text, n)
-    text = tostring(text or ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
-    local cut = cut_utf8(text, n or Sync.QUOTE_CHARS)
+    text = Text.trim(text):gsub("%s+", " ")
+    local cut = Text.cut(text, n or Sync.QUOTE_CHARS)
     return cut == text and text or cut .. "..."
-end
-
-local function trim(s)
-    return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
-
-local function same_note(a, b)
-    return trim(a) == trim(b)
-end
-
--- Days since 1970-01-01 of a civil date (Howard Hinnant's algorithm), so
--- the server's times turn into seconds without the device's time zone.
-local function days_from_civil(y, m, d)
-    if m <= 2 then
-        y = y - 1
-    end
-    local era = math.floor(y / 400)
-    local yoe = y - era * 400
-    local doy = math.floor((153 * ((m + 9) % 12) + 2) / 5) + d - 1
-    local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
-    return era * 146097 + doe - 719468
-end
-
--- Seconds since the epoch of an ISO 8601 time ("2026-12-18T10:00:00.123456Z",
--- or with an offset), nil when it is not one.
-function Sync.seconds(iso)
-    if type(iso) ~= "string" then
-        return nil
-    end
-    local y, mo, d, h, mi, s, zone = iso:match("^(%d%d%d%d)-(%d%d)-(%d%d)[T ](%d%d):(%d%d):(%d%d%.?%d*)(.*)$")
-    if not y then
-        return nil
-    end
-    local t = days_from_civil(tonumber(y), tonumber(mo), tonumber(d)) * 86400
-        + tonumber(h) * 3600 + tonumber(mi) * 60 + tonumber(s)
-    local sign, oh, om = zone:match("^([+-])(%d%d):?(%d%d)$")
-    if sign then
-        local offset = tonumber(oh) * 3600 + tonumber(om) * 60
-        t = sign == "+" and t - offset or t + offset
-    end
-    return t
 end
 
 -- text as a part of a file name on a FAT file system: no / \ : * ? " < > |
@@ -172,8 +111,8 @@ local function name_part(text, bytes)
     local function strip(s)
         return (s:gsub("^[%. ]+", ""):gsub("[%. ]+$", ""))
     end
-    local part = tostring(text or ""):gsub('[%c/\\:%*%?"<>|]', " "):gsub("%s+", " ")
-    return strip(cut_utf8(strip(part), bytes))
+    local part = (text or ""):gsub('[%c/\\:%*%?"<>|]', " "):gsub("%s+", " ")
+    return strip(Text.cut(strip(part), bytes))
 end
 
 --[[
@@ -210,7 +149,6 @@ end
 local function new_report()
     return {
         ok = true,
-        stopped = nil,
         sent = { links = 0, highlights = 0, notes = 0, deleted = 0, positions = 0, edits = 0, moved = 0 },
         taken = { articles = 0, highlights = 0, notes = 0, positions = 0 },
         placed = 0, unplaced = 0, pending = 0, links = 0, waiting = 0, books = 0,
@@ -226,19 +164,15 @@ local function problem(run, item, text)
     p[#p + 1] = { id = item and item.id, title = item and item.title, text = text }
 end
 
-local function title_of(item)
-    return quote(item and item.title or "Untitled")
+local function stop(kind, err)
+    error({ sync_stop = { kind = kind, error = err } }, 0)
 end
 
-local function stop(kind, err, step)
-    error({ sync_stop = { kind = kind, error = err, step = step } }, 0)
-end
-
-local function check_cancel(run, step)
+local function check_cancel(run)
     -- What was sent together is noted down to the end, or it would be sent
     -- again.
     if not run.settling and run.ctx.cancelled(run.written) then
-        stop("cancelled", "cancelled", step)
+        stop("cancelled")
     end
 end
 
@@ -271,7 +205,7 @@ end
 local function save(run)
     local ok, err = run.store:save()
     if not ok then
-        stop("save", "the library could not be saved: " .. tostring(err), "documents")
+        stop("save", "the library could not be saved: " .. tostring(err))
     end
     run.unsaved = nil
 end
@@ -279,35 +213,39 @@ end
 -- One request: cancel is asked first, and what the last one brought to
 -- Obsidian is noted down. A fatal failure stops the sync. Returns the result,
 -- which is ok or of kind rejected.
-local function request(run, step, fn)
-    check_cancel(run, step)
+local function request(run, fn)
+    check_cancel(run)
     if run.unsaved and not run.settling then
         save(run)
     end
     local r = fn()
     if not r.ok and r.kind ~= "rejected" then
-        stop(r.kind or "error", r.error or r.kind or "the request failed", step)
+        stop(r.kind, r.error)
     end
     return r
 end
 
 -- A request that changes something in Obsidian.
-local function write(run, step, fn)
-    local r = request(run, step, fn)
+local function write(run, fn)
+    local r = request(run, fn)
     if r.ok then
         run.written, run.unsaved = true, true
     end
     return r
 end
 
+local function send(run, call)
+    return write(run, function() return run.ctx.server:send(call) end)
+end
+
 -- Several changes in one request: the calls that follow (settle) are then
 -- answered at once. A refusal says nothing about each of them, so then settle
 -- sends them itself: one by one, or in smaller lists with together again.
-local function together(run, step, calls, settle)
+local function together(run, calls, settle)
     if run.settling or #calls < 2 then
         return settle()
     end
-    run.settling = write(run, step, function() return run.ctx.server:ahead(calls) end).ok
+    run.settling = write(run, function() return run.ctx.server:ahead(calls) end).ok
     local ok, err = pcall(settle)
     run.settling = nil
     if not ok then
@@ -323,15 +261,15 @@ local function send_links(run)
     for i, url in ipairs(run.store:links()) do
         waiting[i], calls[i] = url, { "save_url", url }
     end
-    together(run, "links", calls, function()
+    together(run, calls, function()
         for _, url in ipairs(waiting) do
-            local r = write(run, "links", function() return run.ctx.server:save_url(url) end)
+            local r = send(run, { "save_url", url })
             run.store:remove_link(url)
             if r.ok then
                 run.report.sent.links = run.report.sent.links + 1
-                run.saved[r.id] = true
+                run.saved[url] = true
             else
-                problem(run, nil, "Obsidian refused a link (" .. quote(r.error or r.kind, Sync.REASON_CHARS) .. "): " .. url)
+                problem(run, nil, "Obsidian refused a link (" .. quote(r.error, Sync.REASON_CHARS) .. "): " .. url)
             end
         end
     end)
@@ -340,9 +278,9 @@ end
 -- Step 2. Sets run.doubt when the Inbox is empty while more than one file
 -- would have to leave: that can be a fault on the other side (left).
 local function list_inbox(run)
-    local r = request(run, "list", function() return run.ctx.server:inbox() end)
+    local r = request(run, function() return run.ctx.server:inbox() end)
     if not r.ok then
-        stop(r.kind, r.error, "list")
+        stop(r.kind, r.error)
     end
     for _, doc in ipairs(r.articles) do
         -- Two notes about one address are one article.
@@ -400,7 +338,7 @@ local function place(ctx, record)
                 out.placed = out.placed + 1
                 out.changed = out.changed or r.ok
             else
-                out.lines[#out.lines + 1] = "KOReader could not add a highlight (" .. tostring(r.error or r.kind)
+                out.lines[#out.lines + 1] = "KOReader could not add a highlight (" .. tostring(r.error)
                     .. "): " .. quote(entry.text)
             end
         else
@@ -436,13 +374,13 @@ local function kodoc_ok(run, d, record, r, what)
         d.touched = true
         return true
     end
-    problem(run, record, "KOReader could not " .. what .. " (" .. tostring(r.error or r.kind) .. ")")
+    problem(run, record, "KOReader could not " .. what .. " (" .. tostring(r.error) .. ")")
     d.failed = true
     return false
 end
 
 local function set_notes(run, d, record, keys, note)
-    for _, key in ipairs(keys or {}) do
+    for _, key in ipairs(keys) do
         if not kodoc_ok(run, d, record, run.ctx.kodoc.set_note(run.ctx.ui, record.file, key, note), "set a note") then
             return false
         end
@@ -451,7 +389,7 @@ local function set_notes(run, d, record, keys, note)
 end
 
 local function link_keys(run, d, record, keys, rid)
-    for _, key in ipairs(keys or {}) do
+    for _, key in ipairs(keys) do
         if not kodoc_ok(run, d, record, run.ctx.kodoc.link(run.ctx.ui, record.file, key, rid), "link a highlight") then
             return false
         end
@@ -493,12 +431,6 @@ function CALLS.delete_there(d, record, a)
     return { "delete", a.id, about(d, record, a.id) }
 end
 
-local function send(run, step, call)
-    return write(run, step, function()
-        return run.ctx.server[call[1]](run.ctx.server, unpack(call, 2, 4))
-    end)
-end
-
 function ACT.link(run, d, record, a)
     if link_keys(run, d, record, a.keys, a.id) then
         record.highlights[a.id] = { text = a.text, context = a.context, note = a.note, state = "placed" }
@@ -506,12 +438,12 @@ function ACT.link(run, d, record, a)
 end
 
 function ACT.create(run, d, record, a)
-    local r = send(run, "highlights", CALLS.create(d, record, a))
+    local r = send(run, CALLS.create(d, record, a))
     if not r.ok then
         record.rejected = record.rejected or {}
         for _, key in ipairs(a.keys) do
             record.rejected[key] = { text = quote(a.text, Sync.REASON_CHARS),
-                reason = quote(r.error or r.kind, Sync.REASON_CHARS) }
+                reason = quote(r.error, Sync.REASON_CHARS) }
         end
         problem(run, record, "Obsidian did not take this highlight: " .. quote(a.text))
         return
@@ -519,15 +451,16 @@ function ACT.create(run, d, record, a)
     run.report.sent.highlights = run.report.sent.highlights + 1
     -- The server has it now, so the record says so even when a link fails:
     -- the next plan links the device highlight by its text.
-    link_keys(run, d, record, a.keys, r.id)
-    record.highlights[r.id] = record.highlights[r.id]
+    local id = Server.highlight_id(record.id, a.text, a.context)
+    link_keys(run, d, record, a.keys, id)
+    record.highlights[id] = record.highlights[id]
         or { text = a.text, context = a.context, note = a.note, state = "placed" }
 end
 
 function ACT.send_note(run, d, record, a)
     local entry = record.highlights[a.id]
     if not entry then return end -- its link failed just before
-    local r = send(run, "highlights", CALLS.send_note(d, record, a))
+    local r = send(run, CALLS.send_note(d, record, a))
     if not r.ok then
         problem(run, record, "Obsidian refused a note (" .. quote(r.error) .. "): " .. quote(entry.text))
         d.failed = true
@@ -550,7 +483,7 @@ function ACT.take_note(run, d, record, a)
 end
 
 function ACT.delete_there(run, d, record, a)
-    local r = send(run, "highlights", CALLS.delete_there(d, record, a))
+    local r = send(run, CALLS.delete_there(d, record, a))
     if r.ok then
         record.highlights[a.id] = nil
         run.report.sent.deleted = run.report.sent.deleted + 1
@@ -654,7 +587,7 @@ local function compare_position(run, record, doc, state, update)
     end
     local verdict, agreed = Position.decide{
         base = record.progress, here = here, there = there, pages = state.pages,
-        here_time = state.last_read, there_time = doc and Sync.seconds(doc.progress_at) or nil,
+        here_time = state.last_read and Server.iso(state.last_read), there_time = doc and doc.progress_at,
     }
     if verdict == "send" then
         update.about.read_at = state.last_read
@@ -677,11 +610,11 @@ local function compare_note(run, record, doc, update)
     update.about.was = there
     if not edits.note then
         record.note = there
-    elseif same_note(there, edits.note) then
+    elseif Text.trim(there) == Text.trim(edits.note) then
         record.note, edits.note = there, nil
     else
         local note = edits.note
-        if not same_note(there, record.note) then
+        if Text.trim(there) ~= Text.trim(record.note) then
             note = Highlights.merge_notes(note, there)
         end
         add_part(update, "note", note, function()
@@ -746,7 +679,7 @@ unconfirmed, and the move is not sent after one.
 ]]
 local function send_update(run, d, record)
     local function post(parts)
-        local r = send(run, "documents", update_call(d, parts))
+        local r = send(run, update_call(d, parts))
         if r.ok then
             for _, part in ipairs(parts) do part.done() end
         end
@@ -884,7 +817,7 @@ local function sync_documents(run)
     local function settle_all()
         for _, d in ipairs(found) do
             guarded(run, d.record, function()
-                together(run, "documents", d.calls, function() settle(run, d) end)
+                together(run, d.calls, function() settle(run, d) end)
             end)
             if run.open_file then
                 -- Left by a fault: what was changed in the open book is written.
@@ -894,40 +827,33 @@ local function sync_documents(run)
         end
     end
     -- One article alone sends its own list anyway.
-    together(run, "documents", lists > 1 and calls or {}, settle_all)
+    together(run, lists > 1 and calls or {}, settle_all)
     save(run)
 end
 
 -- Step 5 for one article.
 local function download_one(run, doc, folder, label)
     local ctx = run.ctx
+    if not doc.html:match("%S") then
+        run.store:put({ id = doc.id, title = doc.title, author = doc.author, skipped = #doc.html })
+        problem(run, doc, run.saved[doc.id] and "Obsidian is still fetching this page. It comes down at a later Sync"
+            or "Obsidian has no text for this article")
+        return
+    end
     local path = file_path(run, folder, doc)
     local built = ctx.epub.build{
         html = doc.html, id = doc.id, title = doc.title, author = doc.author,
-        source_url = doc.id, site_name = doc.site_name,
-        out_path = path, zip = ctx.zip, fs = ctx.fs,
-        fetch = function(url, max_bytes)
-            local body, err = ctx.fetch(url, max_bytes)
-            if body then return { ok = true, body = body } end
-            return { ok = false, error = err }
-        end,
-        progress = function(done, total)
+        source_url = doc.id, site_name = doc.site_name, out_path = path, fetch = ctx.fetch,
+        progress = function(i, count)
             if ctx.cancelled() then return false end
-            if done < total then
-                ctx.progress(string.format("%s, picture %d of %d", label, done + 1, total))
-            end
+            ctx.progress(string.format("%s, picture %d of %d", label, i, count))
         end,
     }
     if not built.ok then
         if built.kind == "cancelled" then
-            stop("cancelled", "cancelled", "download")
-        elseif built.kind == "no_content" then
-            run.store:put({ id = doc.id, title = doc.title, author = doc.author, skipped = #doc.html })
-            problem(run, doc, run.saved[doc.id] and "Obsidian is still fetching this page. It comes down at a later Sync"
-                or "Obsidian has no text for this article")
-        else
-            problem(run, doc, "Could not make the book (" .. tostring(built.error or built.kind) .. ")")
+            stop("cancelled")
         end
+        problem(run, doc, "Could not make the book (" .. tostring(built.error) .. ")")
         return
     end
     local record = {
@@ -956,8 +882,8 @@ local function download(run)
         end
     end
     for i, doc in ipairs(run.to_download) do
-        check_cancel(run, "download")
-        local label = string.format("Downloading %d of %d: %s", i, #run.to_download, title_of(doc))
+        check_cancel(run)
+        local label = string.format("Downloading %d of %d: %s", i, #run.to_download, quote(doc.title))
         ctx.progress(label)
         guarded(run, doc, function() download_one(run, doc, folder, label) end)
         save(run)
@@ -1000,7 +926,7 @@ local function remove_left(run)
                     run.store:forget(id)
                     run.report.removed = run.report.removed + 1
                 else
-                    problem(run, record, "Could not remove the file (" .. tostring(r.error or r.kind) .. ")")
+                    problem(run, record, "Could not remove the file (" .. tostring(r.error) .. ")")
                 end
             end
         end
@@ -1057,7 +983,7 @@ end
 
 function Sync.waiting(ctx, id)
     local edits, highlights = waits(prepare(ctx), id)
-    return edits + highlights > 0 and edits + highlights or nil
+    return edits + highlights
 end
 
 function Sync.anything_waiting(ctx)
@@ -1107,18 +1033,18 @@ local function send_books(run)
     end
     local messages, change_of = {}, {}
     for i, change in ipairs(changes) do
-        messages[i] = ctx.server:book_message(change.body)
+        messages[i] = Server.book_message(change.body)
         change_of[messages[i]] = change
     end
     local function keep(all)
         local ok, err = ctx.books:save(all)
         if not ok then
-            stop("save", "the record of your books could not be saved: " .. tostring(err), "books")
+            stop("save", "the record of your books could not be saved: " .. tostring(err))
         end
     end
     local refused = false
     for _, batch in ipairs(ctx.server:batches(messages)) do
-        local r = write(run, "books", function() return ctx.server:book_highlights(batch) end)
+        local r = write(run, function() return ctx.server:post(batch) end)
         if r.ok then
             for _, message in ipairs(batch) do
                 ctx.books:sent(change_of[message])
@@ -1126,7 +1052,7 @@ local function send_books(run)
             run.report.books = run.report.books + #batch
         else
             refused = true
-            problem(run, nil, "Obsidian refused highlights in your books (" .. quote(r.error or r.kind, Sync.REASON_CHARS) .. ")")
+            problem(run, nil, "Obsidian refused highlights in your books (" .. quote(r.error, Sync.REASON_CHARS) .. ")")
         end
         keep(false)
     end
@@ -1141,7 +1067,7 @@ local function everything(run)
     sync_documents(run)
     guarded(run, { id = "books", title = "Your books" }, function() send_books(run) end)
     download(run)
-    check_cancel(run, "remove")
+    check_cancel(run)
     remove_left(run)
     save(run)
 end
@@ -1189,7 +1115,7 @@ function Sync.place_pending(ctx, id)
     if out.placed > 0 or out.unplaced > 0 then
         ctx.store:save()
     end
-    return { placed = out.placed, unplaced = out.unplaced }
+    return out
 end
 
 function Sync.apply_position(ctx, id)

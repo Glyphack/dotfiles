@@ -28,12 +28,14 @@ certificate decides, on the connection that follows.
   request  {"t":"reading_find","n":"<16 hex characters>"}
   answer   {"t":"reading_server","n":"<the same>","fp":"<64 hex>","name":"...","pair":false}
 
-Sockets, the HTTPS client, random bytes and the HMAC come in as arguments, so
-the tests run this under plain luajit. Nothing here shows or logs the code
-or the secret.
+Nothing here shows or logs the code or the secret.
 ]]
 
-local Tls = require("readlater.tls")
+local Https = require("readlater.https")
+local codec = require("readlater.jsoncodec")
+local sha2 = require("ffi/sha2")
+local Text = require("readlater.text")
+local socket = require("socket")
 
 local Pair = {}
 
@@ -45,47 +47,24 @@ Pair.TARGETS = { "255.255.255.255" }
 -- datagrams, so it is sent three times.
 Pair.LISTEN = 2
 Pair.SENDS = { 0, 0.5, 1 }
-Pair.MAX_ANSWER = 512
-Pair.MAX_FOUND = 16
--- Seconds one request of pairing may take, and bytes of its answer.
-Pair.DEADLINE = 15
-Pair.MAX_BYTES = 4096
 -- Crockford's base32 alphabet: no I, L, O or U.
-Pair.ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+local ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
--- n bytes from the system's random source, or nil and why.
-function Pair.random_bytes(n)
-    local f, err = io.open("/dev/urandom", "rb")
-    if not f then
-        return nil, err
-    end
+-- n bytes from the system's random source.
+local function random_bytes(n)
+    local f = assert(io.open("/dev/urandom", "rb"))
     local data = f:read(n)
     f:close()
-    if type(data) ~= "string" or #data ~= n then
-        return nil, "short read from the random source"
-    end
+    assert(#data == n, "short read from the random source")
     return data
 end
 
-local function to_hex(bytes)
-    return (bytes:gsub(".", function(c) return string.format("%02x", c:byte()) end))
-end
-
--- The code for 10 random bytes: 16 characters of 5 bits each.
-function Pair.code_from_bytes(bytes)
-    local out = {}
-    local acc, bits = 0, 0
-    for i = 1, #bytes do
-        acc = acc * 256 + bytes:byte(i)
-        bits = bits + 8
-        while bits >= 5 do
-            bits = bits - 5
-            local index = math.floor(acc / 2 ^ bits) % 32
-            out[#out + 1] = Pair.ALPHABET:sub(index + 1, index + 1)
-        end
-        acc = acc % 2 ^ bits
-    end
-    return table.concat(out)
+-- The code: 16 characters of 5 random bits each.
+local function new_code()
+    return (random_bytes(16):gsub(".", function(c)
+        local i = c:byte() % 32 + 1
+        return ALPHABET:sub(i, i)
+    end))
 end
 
 -- The code in four groups of four, as it is shown.
@@ -93,143 +72,88 @@ function Pair.group(code)
     return (code:gsub("(....)", "%1 "):gsub(" $", ""))
 end
 
--- HMAC-SHA256 from KOReader's sha2 module: hmac(key, message), in hex.
-function Pair.koreader_hmac()
-    local sha2 = require("ffi/sha2")
-    return function(key, message)
-        return sha2.hmac(sha2.sha256, key, message)
-    end
-end
-
 -- What one side proves: role is device or server.
-function Pair.proof(hmac, role, s)
-    return hmac(s.code, "obsidian-reader pair " .. role .. "\n" .. s.fingerprint
+local function proof(role, s)
+    return sha2.hmac(sha2.sha256, s.code, "obsidian-reader pair " .. role .. "\n" .. s.fingerprint
         .. "\n" .. s.nonce .. "\n" .. s.server_nonce):lower()
 end
 
 -- "192.168.1.20", "192.168.1.20:7323", "mac.local", with or without
 -- https:// in front, as the base of the server. nil for anything else.
 function Pair.base_of(text)
-    if type(text) ~= "string" then
-        return nil
-    end
-    local host, port = text:gsub("^%s+", ""):gsub("%s+$", ""):gsub("^[hH][tT][tT][pP][sS]://", ""):gsub("/$", ""):match("^([%w%.%-]+):?(%d*)$")
-    if not host or (port ~= "" and (tonumber(port) < 1 or tonumber(port) > 65535)) then
-        return nil
-    end
-    return "https://" .. host:lower() .. ":" .. (port ~= "" and tonumber(port) or Pair.PORT)
+    local host, port = Text.trim(text):gsub("^[hH][tT][tT][pP][sS]://", ""):match("^([%w%.%-]+):?(%d*)/?$")
+    return host and "https://" .. host:lower() .. ":" .. (tonumber(port) or Pair.PORT)
 end
 
---[[
-Calls out and listens for LISTEN seconds. net is { socket }; opts.random(n)
-gives random bytes, opts.codec decodes JSON. Returns the reading servers that
-answered, each { base, fingerprint, name, open }, at most MAX_FOUND; an empty
-list when the network does not allow it.
-]]
-function Pair.find(net, opts)
-    opts = opts or {}
-    local socket = net.socket
-    local codec = opts.codec or require("readlater.jsoncodec")
-    local udp = socket.udp and socket.udp()
-    local found = {}
-    if not udp then
-        return found
-    end
-    local nonce = to_hex((opts.random or Pair.random_bytes)(8) or tostring(os.time()):rep(8):sub(1, 8))
-    local request = string.format('{"t":"reading_find","n":"%s"}', nonce)
-    pcall(udp.setsockname, udp, "*", 0)
-    pcall(udp.setoption, udp, "broadcast", true)
+-- Calls out and listens for LISTEN seconds. Returns the reading servers that
+-- answered, each { base, fingerprint, open }.
+function Pair.find()
+    local udp = socket.udp()
+    local found, seen = {}, {}
+    local nonce = sha2.bin_to_hex(random_bytes(8))
+    udp:setsockname("*", 0)
+    udp:setoption("broadcast", true)
     udp:settimeout(0.1)
-    local clock = socket.gettime or os.time
-    local started, sent, seen = clock(), 0, {}
-    while clock() - started < Pair.LISTEN and #found < Pair.MAX_FOUND do
-        if Pair.SENDS[sent + 1] and clock() - started >= Pair.SENDS[sent + 1] then
+    local started, sent = socket.gettime(), 0
+    while socket.gettime() - started < Pair.LISTEN do
+        if Pair.SENDS[sent + 1] and socket.gettime() - started >= Pair.SENDS[sent + 1] then
             sent = sent + 1
             for _, target in ipairs(Pair.TARGETS) do
-                pcall(udp.sendto, udp, request, target, Pair.PORT)
+                udp:sendto(string.format('{"t":"reading_find","n":"%s"}', nonce), target, Pair.PORT)
             end
         end
-        local data, ip = udp:receivefrom(Pair.MAX_ANSWER)
-        local answer = type(data) == "string" and type(ip) == "string" and Tls.is_ip(ip) and codec.decode(data)
+        local data, ip = udp:receivefrom(512)
+        local answer = data and codec.decode(data)
         if type(answer) == "table" and answer.t == "reading_server" and answer.n == nonce and not seen[ip] then
-            local fingerprint = Tls.normalize_fingerprint(answer.fp)
-            if fingerprint == answer.fp then
-                seen[ip] = true
-                found[#found + 1] = {
-                    base = "https://" .. ip .. ":" .. Pair.PORT,
-                    fingerprint = fingerprint,
-                    name = type(answer.name) == "string" and answer.name:gsub("[%c]", ""):sub(1, 64) or "",
-                    open = answer.pair == true,
-                }
-            end
+            seen[ip] = true
+            found[#found + 1] = { base = "https://" .. ip .. ":" .. Pair.PORT, fingerprint = answer.fp, open = answer.pair == true }
         end
     end
-    pcall(udp.close, udp)
+    udp:close()
     return found
 end
 
 -- Where the computer with this certificate is now, as a base, or nil.
-function Pair.relocate(net, pin, opts)
-    for _, server in ipairs(Pair.find(net, opts)) do
+function Pair.relocate(pin)
+    for _, server in ipairs(Pair.find()) do
         if server.fingerprint == pin then
             return server.base
         end
     end
-    return nil
 end
 
-local function post(s, path, body, pin)
-    local target = s.base:match("^https://(.*)$")
-    local r = s.https.request{
-        net = s.net,
+local function post(base, path, body, pin)
+    local r = Https.request{
         method = "POST",
-        url = s.base .. path,
-        headers = { ["Content-Type"] = "application/json" },
-        accept = "application/json",
-        body = s.codec.encode(body),
-        allow = function(t) return t.host .. ":" .. t.port == target end,
-        max_bytes = Pair.MAX_BYTES,
-        deadline = Pair.DEADLINE,
+        url = base .. path,
+        headers = { ["Content-Type"] = "application/json", Accept = "application/json" },
+        body = codec.encode(body),
+        max_bytes = 4096,
+        deadline = 15,
         pin = pin,
     }
-    local answer = s.codec.decode(r.body or "")
+    local answer = codec.decode(r.body or "")
     return r, type(answer) == "table" and answer or {}
 end
 
 --[[
-Step 1 and 2. opts: https, net, base (Pair.base_of), name (what the computer
-shows for this device), hmac, random, codec. Returns the session, whose
-`code` is to be shown, or nil, the reason and the error: closed (pairing is
-not open on the computer), busy (another device is pairing), unreachable,
-bad_reply, or no_random.
+Step 1 and 2, with the computer at base (Pair.base_of); name is what it shows
+for this device. Returns the session, whose `code` is to be shown, or nil, the
+reason and the error: closed (pairing is not open on the computer), busy
+(another device is pairing), unreachable or bad_reply.
 ]]
-function Pair.start(opts)
-    local random = opts.random or Pair.random_bytes
-    local code, nonce = random(10), random(16)
-    if not (code and nonce) then
-        return nil, "no_random", "the device gives no random numbers"
-    end
-    local s = {
-        https = opts.https or require("readlater.https"),
-        net = opts.net,
-        codec = opts.codec or require("readlater.jsoncodec"),
-        hmac = opts.hmac or Pair.koreader_hmac(),
-        base = opts.base,
-        code = Pair.code_from_bytes(code),
-        nonce = to_hex(nonce),
-    }
+function Pair.start(base, name)
+    local s = { base = base, code = new_code(), nonce = sha2.bin_to_hex(random_bytes(16)) }
     -- Any certificate: this request holds no secret, and what comes after
     -- goes to the one seen here.
-    local r, answer = post(s, "/pair", { name = opts.name or "Kobo", nonce = s.nonce }, true)
-    if not r.ok then
-        if r.kind == "status" and r.status == 403 then
-            return nil, answer.reason == "busy" and "busy" or "closed", r.error
-        end
-        return nil, r.kind == "status" and "bad_reply" or "unreachable", r.error
+    local r, answer = post(base, "/pair", { name = name, nonce = s.nonce }, true)
+    if r.status == 403 then
+        return nil, answer.reason == "busy" and "busy" or "closed"
+    elseif not r.ok then
+        return nil, r.status and "bad_reply" or "unreachable", r.error
     end
-    s.fingerprint = r.fingerprint
-    s.server_nonce = answer.nonce
-    if not (s.fingerprint and type(s.server_nonce) == "string" and s.server_nonce:match("^%x+$") and #s.server_nonce == 32) then
+    s.fingerprint, s.server_nonce = r.fingerprint, tostring(answer.nonce)
+    if not s.server_nonce:match("^%x+$") then
         return nil, "bad_reply", "the computer sent an answer the plugin does not understand"
     end
     s.seconds = tonumber(answer.seconds) or 180
@@ -243,28 +167,23 @@ error }: wrong_code, declined, closed, unreachable, bad_reply, or mismatch
 (the computer did not prove that it knows the code: it is not kept).
 ]]
 function Pair.poll(s)
-    local r, answer = post(s, "/pair/result", { nonce = s.nonce, proof = Pair.proof(s.hmac, "device", s) }, s.fingerprint)
-    if r.ok and r.status == 202 then
+    local r, answer = post(s.base, "/pair/result", { nonce = s.nonce, proof = proof("device", s) }, s.fingerprint)
+    local function no(reason)
+        return { ok = false, reason = reason, error = r.error }
+    end
+    if r.status == 202 then
         return "waiting"
+    elseif r.status == 403 then
+        return no(answer.reason ~= "unknown" and answer.reason or "closed")
     elseif not r.ok then
-        local refused = r.kind == "status" and r.status == 403
-        local reason = refused and (answer.reason == "unknown" and "closed" or answer.reason)
-            or (r.kind == "status" and "bad_reply" or "unreachable")
-        return { ok = false, reason = reason or "closed", error = r.error }
+        return no(r.status and "bad_reply" or "unreachable")
+    elseif tostring(answer.proof):lower() ~= proof("server", s) then
+        return no("mismatch")
+    elseif not tostring(answer.secret):match("^" .. ("%x"):rep(64) .. "$") then
+        return no("bad_reply")
     end
-    if type(answer.proof) ~= "string" or answer.proof:lower() ~= Pair.proof(s.hmac, "server", s) then
-        return { ok = false, reason = "mismatch" }
-    end
-    if type(answer.secret) ~= "string" or not answer.secret:match("^%x+$") or #answer.secret ~= 64 then
-        return { ok = false, reason = "bad_reply" }
-    end
-    return {
-        ok = true,
-        secret = answer.secret,
-        fingerprint = s.fingerprint,
-        base = s.base,
-        name = type(answer.name) == "string" and answer.name:gsub("%c", ""):sub(1, 64) or "",
-    }
+    return { ok = true, secret = answer.secret, fingerprint = s.fingerprint, base = s.base,
+        name = type(answer.name) == "string" and answer.name:gsub("%c", ""):sub(1, 64) or "" }
 end
 
 return Pair

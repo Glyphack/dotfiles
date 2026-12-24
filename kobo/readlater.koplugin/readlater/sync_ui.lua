@@ -13,7 +13,7 @@ articles are downloaded. Before each request the engine asks whether to
 stop, and a tap on the message is looked for then (SyncUI.sync), so a stop
 takes effect after the request under way.
 
-`plugin` as in menu.lua. In tests plugin.shared also holds `https` and `zip`.
+`plugin` as in menu.lua.
 
 The access token is a secret: no text made here holds it.
 ]]
@@ -28,8 +28,13 @@ local time = require("ui/time")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
+local Books = require("readlater.books")
 local Dialogs = require("readlater.dialogs")
+local Epub = require("readlater.epub")
+local Kodoc = require("readlater.kodoc")
 local Sides = require("readlater.sides")
+local Store = require("readlater.store")
+local Sync = require("readlater.sync")
 
 local SyncUI = {}
 
@@ -59,34 +64,30 @@ function SyncUI.now()
     return time.to_number(time.boottime_or_monotonic())
 end
 
--- The chosen side's server (server.lua), or nil and why. hooks: deadline, the
--- seconds one request may take, and unasked, when the owner did not ask for
--- it (both optional).
+-- The chosen side's server (server.lua). hooks: deadline, the seconds one
+-- request may take, and unasked, when the owner did not ask for it.
 function SyncUI.server(plugin, hooks)
-    hooks = hooks or {}
     local shared = plugin.shared
     local settings = shared.settings
     local side = settings:side()
     return require("readlater.server").new{
         side = side,
         kept = shared.data .. "/" .. side.inbox,
-        net = shared.net,
-        https = shared.https,
-        token = function() return settings:get("token") end,
+        token = settings:get("token"),
         base = settings:get("api_base"),
+        pin = settings:get("pin"),
         cafile = settings:get("cafile"),
         deadline = hooks.deadline or SyncUI.DEADLINE,
-        pin = function() return settings:get("pin", side) end,
         -- The computer has another address now: found on the network by its
         -- certificate, and kept. Not while the owner reads and did not ask:
         -- looking takes two seconds, and away from home it finds nothing.
         relocate = side.paired and not hooks.unasked and function(pin)
-            local base = require("readlater.pair").relocate(shared.net, pin)
+            local base = require("readlater.pair").relocate(pin)
             if base then
                 settings:set("api_base", base, side)
             end
             return base
-        end or nil,
+        end,
     }
 end
 
@@ -99,24 +100,19 @@ function SyncUI.failure_text(r, side)
     elseif r.kind == "token" then
         return _("The API did not accept the access token. It must be the one the API was set up with.")
     elseif r.kind == "status" then
-        return T(_("%1 has trouble of its own right now (%2). Try again later."), side.server, r.error or r.kind)
+        return T(_("%1 has trouble of its own right now (%2). Try again later."), side.server, r.error)
     elseif r.kind == "bad_reply" then
-        return T(_("%1 sent an answer the plugin does not understand: %2"), side.server, r.error or r.kind)
+        return T(_("%1 sent an answer the plugin does not understand: %2"), side.server, r.error)
     elseif r.kind == "save" then
-        return T(_("The plugin could not write its own file: %1"), r.error or r.kind)
+        return T(_("The plugin could not write its own file: %1"), r.error)
     end
-    return T(_("%1 could not be reached: %2"), side.server, r.error or r.kind)
+    return T(_("%1 could not be reached: %2"), side.server, r.error)
 end
 
--- The store (store.lua) in `name`, a file in the plugin's data folder, or nil
--- and why it cannot be read.
-local function open_store(plugin, name)
-    return require("readlater.store").open{ path = plugin.shared.data .. "/" .. name }
-end
-
--- The chosen side's library.
-function SyncUI.store(plugin)
-    return open_store(plugin, plugin.shared.settings:side().library)
+-- The chosen side's library (store.lua), or nil and why it cannot be read.
+-- name: another of its files in the plugin's data folder.
+function SyncUI.store(plugin, name)
+    return Store.open(plugin.shared.data .. "/" .. (name or plugin.shared.settings:side().library))
 end
 
 -- Whether a file is an article, of either side or of the Readwise plugin:
@@ -127,7 +123,7 @@ local function is_article(shared)
         folders[#folders + 1] = shared.settings:get("folder", side)
     end
     for i, folder in ipairs(folders) do
-        folders[i] = require("readlater.kodoc").real_path(folder) .. "/"
+        folders[i] = Kodoc.real_path(folder) .. "/"
     end
     return function(path)
         for __, folder in ipairs(folders) do
@@ -142,43 +138,28 @@ end
 -- The record of highlights sent from the owner's own books (books.lua), or nil
 -- and why it cannot be read.
 local function open_books(plugin)
-    local store, why = open_store(plugin, plugin.shared.settings:side().books)
+    local store, why = SyncUI.store(plugin, plugin.shared.settings:side().books)
     if not store then
         return nil, why
     end
-    return require("readlater.books").new{ store = store, skip = is_article(plugin.shared) }
+    return Books.new{ store = store, skip = is_article(plugin.shared) }
 end
 
---[[
-The library's record of the book open in this plugin's reader, and the
-store; nil when no book is open or it is not one of the library's. The
-path is compared as it is, then, for a file of the same name, the way
-Kodoc.is_open does (a path through a link names the same file).
-]]
+-- The library's record of the book open in this plugin's reader, and the
+-- store; nil when no book is open or it is not one of the library's.
 function SyncUI.open_record(plugin)
     local doc = plugin.ui and plugin.ui.document
-    if not (doc and doc.file) then
-        return nil
-    end
-    local store = SyncUI.store(plugin)
+    local store = doc and SyncUI.store(plugin)
     if not store then
         return nil
     end
-    local record = store:by_file(doc.file)
-    if not record then
-        local name = doc.file:match("[^/]*$")
-        local Kodoc = require("readlater.kodoc")
-        for __, other in store:each() do
-            if other.file and other.file:match("[^/]*$") == name and Kodoc.is_open(plugin.ui, other.file) then
-                record = other
-                break
-            end
+    -- Only files of that name: whether two paths are one file asks the disk.
+    local name = doc.file:match("[^/]*$")
+    for __, record in store:each() do
+        if record.file and record.file:match("[^/]*$") == name and Kodoc.is_open(plugin.ui, record.file) then
+            return record, store
         end
     end
-    if record then
-        return record, store
-    end
-    return nil
 end
 
 --[[
@@ -188,56 +169,37 @@ article to sync, and unasked, when the owner did not ask for it (all
 optional).
 ]]
 function SyncUI.context(plugin, hooks)
-    hooks = hooks or {}
     local shared = plugin.shared
-    local settings = shared.settings
     local store, why = SyncUI.store(plugin)
     if not store then
-        return nil, T(_("The plugin's library file could not be read, so nothing was changed: %1"), tostring(why))
+        return nil, T(_("The plugin's library file could not be read, so nothing was changed: %1"), why)
     end
-    local books, books_why
+    local books
     if not hooks.only then
-        books, books_why = open_books(plugin)
+        books, why = open_books(plugin)
         if not books then
-            return nil, T(_("The plugin's record of your books could not be read, so nothing was changed: %1"), tostring(books_why))
+            return nil, T(_("The plugin's record of your books could not be read, so nothing was changed: %1"), why)
         end
     end
-    local server, server_why = SyncUI.server(plugin, hooks)
-    if not server then
-        return nil, tostring(server_why)
-    end
-    local Epub = require("readlater.epub")
-    local Https = shared.https or require("readlater.https")
     return {
-        server = server,
+        server = SyncUI.server(plugin, hooks),
         store = store,
         books = books,
-        settings = settings,
-        kodoc = require("readlater.kodoc"),
+        settings = shared.settings,
+        kodoc = Kodoc,
         epub = Epub,
-        zip = shared.zip or Epub.koreader_zip(),
-        -- A picture, from whatever host the article names. The client
-        -- takes https only and checks the certificate.
+        -- A picture, from whatever host the article names.
         fetch = function(url, max_bytes)
-            local r = Https.request{
-                net = shared.net,
+            local r = require("readlater.https").request{
                 url = url,
-                max_bytes = max_bytes or Epub.LIMITS.max_image_bytes,
+                max_bytes = max_bytes,
                 deadline = math.min(SyncUI.PICTURE_DEADLINE, hooks.deadline or SyncUI.PICTURE_DEADLINE),
-                allow = function() return true end,
-                cafile = settings:get("cafile"),
+                follow = true,
+                cafile = shared.settings:get("cafile"),
             }
-            if r.ok then
-                return r.body
-            end
-            return nil, r.error or r.kind
+            return r.ok and r.body or nil
         end,
-        fs = {
-            mode = shared.fs.mode,
-            remove = shared.fs.remove,
-            rename = shared.fs.rename,
-            make_dir = shared.make_dir,
-        },
+        fs = { mode = shared.fs.mode, make_dir = shared.make_dir },
         ui = plugin.ui,
         progress = hooks.progress,
         cancelled = hooks.cancelled,
@@ -267,13 +229,13 @@ function SyncUI.engine(plugin, hooks)
     local paused = PluginShare.pause_auto_suspend
     PluginShare.pause_auto_suspend = true
     running = true
-    local ok, report = xpcall(function() return require("readlater.sync").run(ctx) end, debug.traceback)
+    local ok, report = xpcall(function() return Sync.run(ctx) end, debug.traceback)
     running = false
     PluginShare.pause_auto_suspend = paused
     -- Files came and went, unless it was one article: the file browser
     -- shows them.
     local chooser = plugin.ui and plugin.ui.file_chooser
-    if not ctx.only and chooser and chooser.refreshPath then
+    if not ctx.only and chooser then
         chooser:refreshPath()
     end
     if not ok then
@@ -294,18 +256,15 @@ Keeps how the last whole sync went, as the setting last_sync:
 ]]
 function SyncUI.remember(plugin, before_sleep, text, finished)
     local settings = plugin.shared.settings
-    local last = settings:get("last_sync")
-    last.tried, last.before_sleep, last.text = os.time(), before_sleep or nil, text
-    if finished then
-        last.done = last.tried
-    end
-    settings:set("last_sync", last)
+    local now = os.time()
+    settings:set("last_sync", { tried = now, before_sleep = before_sleep, text = text,
+        done = finished and now or settings:get("last_sync").done })
 end
 
 -- That record as one line for the menu.
 function SyncUI.last_line(settings)
     local last = settings:get("last_sync")
-    if type(last.tried) ~= "number" then
+    if not last.tried then
         return _("Last sync: never")
     end
     return T(_("Last sync: %1"), os.date("%d %b %H:%M", last.tried))
@@ -495,7 +454,7 @@ end
 
 -- What the engine's parts without a network need.
 local function offline_context(plugin, store)
-    return { store = store, kodoc = require("readlater.kodoc"), fs = plugin.shared.fs, ui = plugin.ui }
+    return { store = store, kodoc = Kodoc, fs = plugin.shared.fs, ui = plugin.ui }
 end
 
 -- Whether a whole sync has something of the owner's to send (for the sync
@@ -507,7 +466,7 @@ function SyncUI.anything_waiting(plugin)
     end
     local ctx = offline_context(plugin, store)
     ctx.books = open_books(plugin)
-    return require("readlater.sync").anything_waiting(ctx)
+    return Sync.anything_waiting(ctx)
 end
 
 -- A book was opened (plugin.ui is the reader): when it is one of the
@@ -521,7 +480,6 @@ function SyncUI.opened(plugin)
     -- Only what these two need: opening a book must not depend on the
     -- network settings or the zip writer.
     local ctx = offline_context(plugin, store)
-    local Sync = require("readlater.sync")
     if Sync.apply_position(ctx, record.id) then
         Dialogs.notice(_("Moved to your place in Obsidian."))
     end
@@ -552,7 +510,7 @@ local queue, look, touched, leave_alone_until = {}, nil, false, 0
 -- Notes every touch, before any plugin takes it for itself.
 local watching = false
 local function watch_touches()
-    if not watching and Device.input and Device.input.registerEventAdjustHook then
+    if not watching then
         watching = true
         Device.input:registerEventAdjustHook(function() touched = true end)
     end
@@ -563,10 +521,10 @@ end
 local function send(plugin, id, asked, stop_at)
     local store = SyncUI.store(plugin)
     local function waiting()
-        return require("readlater.sync").waiting(offline_context(plugin, store), id)
+        return Sync.waiting(offline_context(plugin, store), id)
     end
-    local before = store and waiting()
-    if not before then
+    local before = store and waiting() or 0
+    if before == 0 then
         return
     end
     local close = asked and Dialogs.busy(_("Sending to Obsidian…"))
@@ -580,10 +538,10 @@ local function send(plugin, id, asked, stop_at)
         close()
     end
     local after = waiting()
-    local sent = report and report.ok and not after
+    local sent = report and report.ok and after == 0
     if not sent then
         local cut = report and report.stopped and report.stopped.kind == "cancelled"
-        if cut and (after or 0) < before then
+        if cut and after < before then
             queue[id] = false
         else
             leave_alone_until = SyncUI.now() + SyncUI.LEAVE_ALONE
@@ -669,7 +627,7 @@ end
 -- second is there because KOReader tells nobody when a note is changed.
 function SyncUI.send_soon(plugin, changed)
     if changed then
-        require("readlater.kodoc").note_contexts(plugin.ui)
+        Kodoc.note_contexts(plugin.ui)
     end
     local record = changed and SyncUI.open_record(plugin)
     if record then

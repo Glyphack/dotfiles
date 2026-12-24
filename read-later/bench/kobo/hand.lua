@@ -165,7 +165,7 @@ end
 function DO.book(a)
     local Epub = require("readlater.epub")
     local r = Epub.build{ html = a.html, id = a.file, title = a.title, author = a.author, out_path = B.docs .. "/" .. a.file,
-        zip = Epub.koreader_zip(), fs = plugin().shared.fs, fetch = function() return { ok = false, error = "none" } end }
+        source_url = "", fetch = function() end, progress = function() end }
     B.check(r.ok, "the book was made")
 end
 function DO.open_book(a) return { highlights = shown(B.open(B.docs .. "/" .. a.file)) } end
@@ -213,7 +213,7 @@ function DO.pair_start(a)
             function(result) pairing.result = result end)
         return stop and { code = pairing.code } or { refused = reason }
     end
-    PairUI.run(plugin())
+    PairUI.run(plugin(), { updateItems = function() end })
     B.sleep(0.5)
     local top = L.top()
     local shown = top and (top.title or top.text or "") or ""

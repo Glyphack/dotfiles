@@ -20,48 +20,45 @@ as the same (alike). Two different sentences are never taken for one
 because they share words.
 ]]
 
-local Placement = require("readlater.placement")
+local Text = require("readlater.text")
 
 local Context = {}
 
--- What can close after the mark that ends a sentence: " ' ) ] and the UTF-8
--- quotes ’ ” ».
-local CLOSING = { '"', "'", ")", "]", "\226\128\153", "\226\128\157", "\194\187" }
 -- Marks that end a sentence; the second value: also without white space.
 local MARKS = {
     { ".", false }, { "!", false }, { "?", false }, { "\226\128\166", false }, -- …
     { "\227\128\130", true }, { "\239\188\129", true }, { "\239\188\159", true }, -- 。！？
 }
+-- What can come after it and still be of that sentence: more marks, " ' ) ]
+-- and the quotes ’ ” ».
+local CLOSING = { '"', "'", ")", "]", "\226\128\153", "\226\128\157", "\194\187" }
+for _, mark in ipairs(MARKS) do
+    CLOSING[#CLOSING + 1] = mark[1]
+end
 
-local function starts_with(s, part, at)
-    return s:sub(at, at + #part - 1) == part
+-- The end of the first of `list` that is in `s` at `i`, or nil, and which.
+local function at(s, i, list)
+    for _, m in ipairs(list) do
+        local text = type(m) == "table" and m[1] or m
+        if s:sub(i, i + #text - 1) == text then
+            return i + #text - 1, m
+        end
+    end
 end
 
 -- The end of the sentence mark at `i` with what closes after it, when a
 -- sentence ends there, else nil.
 local function sentence_end(s, i)
-    for _, mark in ipairs(MARKS) do
-        if starts_with(s, mark[1], i) then
-            local e = i + #mark[1] - 1
-            local more = true
-            while more do
-                more = false
-                for _, list in ipairs({ MARKS, CLOSING }) do
-                    for _, m in ipairs(list) do
-                        local text = type(m) == "table" and m[1] or m
-                        if starts_with(s, text, e + 1) then
-                            e = e + #text
-                            more = true
-                        end
-                    end
-                end
-            end
-            if e >= #s or mark[2] or s:match("^ [^%l]", e + 1) then
-                return e
-            end
-            return nil
-        end
+    local e, mark = at(s, i, MARKS)
+    if not e then
+        return nil
     end
+    local more = e
+    while more do
+        e = more
+        more = at(s, e + 1, CLOSING)
+    end
+    return (e >= #s or mark[2] or s:match("^ [^%l]", e + 1)) and e or nil
 end
 
 --[[
@@ -70,10 +67,7 @@ punctuation, the general punctuation of Unicode (U+2000 to U+206F: quotes,
 dashes, the ellipsis) and footnote numbers in square brackets are left out.
 ]]
 function Context.letters(s)
-    if type(s) ~= "string" then
-        return ""
-    end
-    s = Placement.normalize(s):gsub("%[%d+%]", ""):gsub("\226[\128\129][\128-\191]", "")
+    s = Text.normalize(s):gsub("%[%d+%]", ""):gsub("\226[\128\129][\128-\191]", "")
     return (s:gsub("[%s%p]", ""):lower())
 end
 
@@ -85,9 +79,9 @@ function Context.sentence(before, passage, after)
     if passage:find("\n", 1, true) then
         return ""
     end
-    before = Placement.normalize((before:match("[^\n]*$")) .. "|"):sub(1, -2)
-    after = Placement.normalize("|" .. (after:match("^[^\n]*"))):sub(2)
-    passage = Placement.normalize("|" .. passage .. "|"):sub(2, -2)
+    before = Text.normalize((before:match("[^\n]*$")) .. "|"):sub(1, -2)
+    after = Text.normalize("|" .. (after:match("^[^\n]*"))):sub(2)
+    passage = Text.normalize("|" .. passage .. "|"):sub(2, -2)
     local s = before .. passage .. after
     local first, last = #before + 1, #before + #passage
     while last > first and s:sub(last, last) == " " do
@@ -107,7 +101,7 @@ function Context.sentence(before, passage, after)
         end
         i = (e or i) + 1
     end
-    local sentence = Placement.normalize(s:sub(from, to))
+    local sentence = Text.normalize(s:sub(from, to))
     if Context.letters(sentence) == Context.letters(passage) then
         return ""
     end

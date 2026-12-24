@@ -73,28 +73,20 @@ is never imported again.
 ]]
 
 local Context = require("readlater.context")
-local Placement = require("readlater.placement")
+local Text = require("readlater.text")
 
 local Highlights = {}
-
-local function clean(note)
-    if type(note) ~= "string" then
-        return ""
-    end
-    return (note:gsub("^%s+", ""):gsub("%s+$", ""))
-end
 
 -- A KOReader annotation that is a highlight: it has text and a drawer.
 -- Plain bookmarks (no drawer) are not.
 function Highlights.is_highlight(item)
-    return type(item) == "table" and type(item.text) == "string" and item.text ~= ""
-        and item.drawer ~= nil and item.drawer ~= false
+    return item.drawer and item.text and item.text ~= ""
 end
 
 -- One note keeping both texts, saying which is which. When they are the
 -- same, or one is empty, there is nothing to merge.
 function Highlights.merge_notes(here, there)
-    local h, t = clean(here), clean(there)
+    local h, t = Text.trim(here), Text.trim(there)
     if h == t or t == "" then
         return h
     end
@@ -108,29 +100,22 @@ end
 -- their different non-empty notes joined. An empty note only counts when
 -- all are empty, so clearing one of two copies loses nothing.
 local function group_note(group)
-    local seen, parts, first_raw = {}, {}, nil
+    local seen, parts = {}, {}
     for _, item in ipairs(group) do
-        local c = clean(item.note)
-        if c ~= "" and not seen[c] then
-            seen[c] = true
-            parts[#parts + 1] = c
-            first_raw = first_raw or item.note
+        local note = Text.trim(item.note)
+        if note ~= "" and not seen[note] then
+            seen[note] = true
+            parts[#parts + 1] = item.note
         end
-    end
-    if #parts == 0 then
-        return ""
-    end
-    if #parts == 1 then
-        return first_raw
     end
     return table.concat(parts, "\n\n")
 end
 
 -- The members of the group whose note is not `note` yet.
 local function keys_to_write(group, note)
-    local c, out = clean(note), {}
+    local c, out = Text.trim(note), {}
     for _, item in ipairs(group) do
-        if clean(item.note) ~= c then
+        if Text.trim(item.note) ~= c then
             out[#out + 1] = item.key
         end
     end
@@ -140,7 +125,7 @@ end
 -- The three way decision for one highlight's note. Returns the op and
 -- the note, or nil when nothing changed.
 local function decide_note(base, here, there)
-    local b, h, t = clean(base), clean(here), clean(there)
+    local b, h, t = Text.trim(base), Text.trim(here), Text.trim(there)
     if h == b and t == b then
         return nil
     elseif t == b then
@@ -153,20 +138,6 @@ local function decide_note(base, here, there)
     return "merge_note", Highlights.merge_notes(here, there)
 end
 
-local function sorted_keys(...)
-    local set, out = {}, {}
-    for i = 1, select("#", ...) do
-        for k in pairs(select(i, ...)) do
-            if not set[k] then
-                set[k] = true
-                out[#out + 1] = k
-            end
-        end
-    end
-    table.sort(out)
-    return out
-end
-
 --[[
 A highlight's id is made of the passage and its sentence (server.lua). When
 the two sides see the sentence a little differently, that id is not the one
@@ -177,7 +148,7 @@ nothing of its own to say. known, as for plan. Returns the new list.
 function Highlights.match(known, there)
     local taken, by_text, out, rest = {}, {}, {}, {}
     for id, entry in pairs(known) do
-        local t = Placement.normalize(entry.text)
+        local t = Text.normalize(entry.text)
         by_text[t] = by_text[t] or {}
         table.insert(by_text[t], id)
     end
@@ -190,7 +161,7 @@ function Highlights.match(known, there)
         end
     end
     for _, h in ipairs(rest) do
-        local ids = by_text[Placement.normalize(h.text)] or {}
+        local ids = by_text[Text.normalize(h.text)] or {}
         table.sort(ids)
         local free, same
         for _, id in ipairs(ids) do
@@ -205,7 +176,7 @@ function Highlights.match(known, there)
         if free then
             h.id, taken[free] = free, h
             out[#out + 1] = h
-        elseif not (same and (clean(h.note) == "" or clean(h.note) == clean(same.note))) then
+        elseif not (same and (Text.trim(h.note) == "" or Text.trim(h.note) == Text.trim(same.note))) then
             out[#out + 1] = h
         end
     end
@@ -239,7 +210,7 @@ function Highlights.plan(args)
     -- by passage and id, to link instead of create.
     local by_text = {}
     local function offer(id, h)
-        local t = Placement.normalize(h.text)
+        local t = Text.normalize(h.text)
         if t ~= "" then
             by_text[t] = by_text[t] or {}
             by_text[t][id] = Context.letters(h.context)
@@ -270,7 +241,7 @@ function Highlights.plan(args)
     -- distinct place).
     local to_link, create_at = {}, {}
     for _, item in ipairs(unlinked) do
-        local t, context = Placement.normalize(item.text), Context.letters(item.context)
+        local t, context = Text.normalize(item.text), Context.letters(item.context)
         local id = the_same(t, context)
         if id then
             groups[id] = groups[id] or {}
@@ -310,7 +281,17 @@ function Highlights.plan(args)
         imports[#imports + 1] = { op = "import", id = id, text = from.text, context = from.context, note = from.note }
     end
 
-    for _, id in ipairs(sorted_keys(known, groups, there)) do
+    local ids = {}
+    for _, list in ipairs({ known, groups, there }) do
+        for id in pairs(list) do
+            if not ids[id] then
+                ids[id] = true
+                ids[#ids + 1] = id
+            end
+        end
+    end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
         local K, G, R = known[id], groups[id], there[id]
         if K == nil then
             if G then
@@ -330,13 +311,13 @@ function Highlights.plan(args)
                 end
                 note_action(id, G, K.note, R and R.note or K.note)
             elseif here == nil then
-                if R and clean(R.note) ~= clean(K.note) then
+                if R and Text.trim(R.note) ~= Text.trim(K.note) then
                     holds[#holds + 1] = { op = "hold", id = id }
                 end
             elseif args.lost then
                 -- Not in a sidecar that never held the link: place it again.
                 import(id, R or K)
-            elseif R and clean(R.note) ~= clean(K.note) then
+            elseif R and Text.trim(R.note) ~= Text.trim(K.note) then
                 -- Deleted on the device, note changed in Obsidian since:
                 -- keep the newer note.
                 import(id, R)
@@ -350,7 +331,7 @@ function Highlights.plan(args)
                 -- device, so compare from empty.
                 link(id, K, "")
                 note_action(id, G, "", R and R.note or K.note)
-            elseif R and clean(R.note) ~= clean(K.note) then
+            elseif R and Text.trim(R.note) ~= Text.trim(K.note) then
                 notes[#notes + 1] = { op = "take_note", id = id, keys = {}, note = R.note }
             end
         end

@@ -16,7 +16,10 @@ A book's text is the HTML Epub.build was given, without tags. A book is
 in the open book are byte offsets in its text, as strings.
 ]]
 
-local Kodoc = require("readlater.kodoc")
+-- As Kodoc.key.
+local function key_of(item)
+    return item.datetime .. "|" .. item.pos0 .. "|" .. item.pos1
+end
 
 local FakeDevice = {}
 FakeDevice.__index = FakeDevice
@@ -53,14 +56,11 @@ function FakeDevice.new()
     dev.epub = {
         build = function(args)
             dev.built[#dev.built + 1] = args
-            if type(args.html) ~= "string" or not args.html:match("%S") then
-                return { ok = false, kind = "no_content", error = "the document has no HTML content" }
-            end
             local fail = dev.epub_fail[args.id]
             if fail then
                 return { ok = false, kind = fail, error = "could not build" }
             end
-            if args.progress and args.progress(0, 1) == false then
+            if args.progress(1, 1) == false then
                 return { ok = false, kind = "cancelled", error = "cancelled" }
             end
             local text = plain(args.html)
@@ -76,7 +76,7 @@ function FakeDevice.new()
     local function fail(kind, msg) return { ok = false, kind = kind, error = msg } end
     local function find(book, key)
         for _, item in ipairs(book.items) do
-            if Kodoc.key(item) == key then return item end
+            if key_of(item) == key then return item end
         end
     end
     function kodoc.is_open(ui, file)
@@ -93,7 +93,7 @@ function FakeDevice.new()
         end
         local list = {}
         for _, item in ipairs(book.items) do
-            list[#list + 1] = { key = Kodoc.key(item), readlater_id = item.readlater_id, context = item.readlater_context, text = item.text, note = item.note,
+            list[#list + 1] = { key = key_of(item), readlater_id = item.readlater_id, context = item.readlater_context, text = item.text, note = item.note,
                 pos0 = item.pos0, pos1 = item.pos1 }
         end
         return { ok = true, open = open, known = true, linked = book.linked, highlights = list,
@@ -118,24 +118,22 @@ function FakeDevice.new()
         local item = find(book, key)
         if not item then return fail("not_found", "no highlight " .. key) end
         local value = (note ~= "" and note) or nil
-        if item.note == value then return { ok = true, changed = false } end
+        if item.note == value then return { ok = true } end
         item.note = value
-        return { ok = true, changed = true }
+        return { ok = true }
     end
     function kodoc.add(ui, file, h)
         if not kodoc.is_open(ui, file) then return fail("not_open", "the book is not open") end
         local book = dev.books[file]
         for _, item in ipairs(book.items) do
             if h.readlater_id ~= nil and item.readlater_id == h.readlater_id then
-                local r = fail("exists", "already there")
-                r.key = Kodoc.key(item)
-                return r
+                return fail("exists", "already there")
             end
         end
         local item = dev:new_item(book, h.text, h.note, h.pos0, h.pos1)
         item.readlater_id, item.readlater_context = h.readlater_id, h.context
         book.linked = true
-        return { ok = true, key = Kodoc.key(item) }
+        return { ok = true }
     end
     function kodoc.book(ui)
         local book = dev.open_file and dev.books[dev.open_file]

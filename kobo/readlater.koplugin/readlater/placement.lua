@@ -24,10 +24,8 @@ as few as possible: one for a short passage, two for most others, and at most
 Placement.MAX_SEARCHES.
 
 A candidate counts only when the book's text between its ends, after
-normalize(), equals the passage after normalize(): only whitespace may
-differ (runs of white space, non-breaking spaces, soft hyphens, zero
-width characters). The stored text is never changed; normalize() only
-builds patterns and comparisons.
+Text.normalize, equals the passage after it: only what cannot be seen may
+differ.
 
 A single word is often in a text many times, and the search also finds it
 inside longer words. The candidate whose surroundings are the sentence around
@@ -44,6 +42,9 @@ Placement.find{ text, context, book } returns
 "not_found": no search hit at all; "mismatch": hits, but the book's text
 between them is not the passage; "invalid": no text to look for.
 ]]
+
+local Context = require("readlater.context")
+local Text = require("readlater.text")
 
 local Placement = {}
 
@@ -62,42 +63,16 @@ Placement.MAX_CHECKS = 200
 Placement.CONTEXT_WORDS = 12
 Placement.FITS = 0.5
 
-local NBSP = "\194\160"
-local SOFT_HYPHEN = "\194\173"
--- Zero width space, non-joiner, joiner, word joiner, byte order mark.
-local INVISIBLE = { "\226\128\139", "\226\128\140", "\226\128\141", "\226\129\160", "\239\187\191" }
-
--- The text as it is compared and searched: non-breaking spaces become
--- spaces, soft hyphens and zero width characters go, runs of white space
--- become one space, and the ends are trimmed.
-function Placement.normalize(s)
-    if type(s) ~= "string" then
-        return ""
-    end
-    s = s:gsub(NBSP, " "):gsub(SOFT_HYPHEN, "")
-    for _, c in ipairs(INVISIBLE) do
-        s = s:gsub(c, "")
-    end
-    s = s:gsub("%s+", " ")
-    return (s:gsub("^ ", ""):gsub(" $", ""))
-end
-
 -- The normalized paragraphs of a passage, empty ones left out.
 local function paragraphs(text)
     local out = {}
     for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-        local p = Placement.normalize(line)
+        local p = Text.normalize(line)
         if p ~= "" then
             out[#out + 1] = p
         end
     end
     return out
-end
-
--- Never cut inside a UTF-8 sequence: continuation bytes are 0x80..0xBF.
-local function is_continuation(s, i)
-    local b = s:byte(i)
-    return b ~= nil and b >= 0x80 and b < 0xC0
 end
 
 -- The first `size` bytes of p, cut back to the last space when that
@@ -106,11 +81,7 @@ local function head(p, size)
     if #p <= size then
         return p
     end
-    local cut = size
-    while cut > 1 and is_continuation(p, cut + 1) do
-        cut = cut - 1
-    end
-    local s = p:sub(1, cut)
+    local s = Text.cut(p, size)
     local space = s:match("^.*() ")
     if space and space - 1 >= size / 2 then
         s = s:sub(1, space - 1)
@@ -125,7 +96,7 @@ local function tail(p, size)
         return p
     end
     local from = #p - size + 1
-    while from < #p and is_continuation(p, from) do
+    while Text.goes_on(p, from) do
         from = from + 1
     end
     local s = p:sub(from)
@@ -171,11 +142,9 @@ local function fitting(hits, context, passage, whole)
     if #hits < 2 then
         return hits
     end
-    -- Loaded here: context.lua uses normalize of this module.
-    local fit = require("readlater.context").fit
     local out, score, at = {}, {}, {}
     for i, h in ipairs(hits) do
-        score[h], at[h] = fit(context, passage, h.before, whole and h.after or nil), i
+        score[h], at[h] = Context.fit(context, passage, h.before, whole and h.after or nil), i
         if score[h] >= Placement.FITS then
             out[#out + 1] = h
         end
@@ -208,7 +177,7 @@ end
 
 function Placement.find(args)
     local book = args.book
-    local wanted = Placement.normalize(args.text)
+    local wanted = Text.normalize(args.text)
     if wanted == "" then
         return fail("invalid", "no text to look for")
     end
@@ -225,7 +194,7 @@ function Placement.find(args)
     local function check(a, b)
         checks = checks + 1
         local text = book.text(a, b)
-        local got = Placement.normalize(text)
+        local got = Text.normalize(text)
         if got == wanted then
             found = { ok = true, pos0 = a, pos1 = b, text = text }
             return "match"

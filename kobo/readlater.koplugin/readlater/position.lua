@@ -18,7 +18,8 @@ gives the same page and "none", so a position never bounces; nor does a
 article finished in Obsidian, which opens the last page here and stays
 agreed.
 
-Obsidian may round what it stores, so page() allows a hair of a page (Position.TOLERANCE) before it counts as the next page down.
+Obsidian may round what it stores, so page() allows a hair of a page before it
+counts as the next page down.
 ]]
 
 local Position = {}
@@ -31,41 +32,21 @@ Position.TOLERANCE = 0.01
 -- known: about a page of a 100 page document.
 Position.UNKNOWN_STEP = 0.01
 
-local function valid_pages(pages)
-    return type(pages) == "number" and pages >= 1
-end
-
 -- The fraction to send for `page` of `pages`; 1 when finished.
 function Position.fraction(page, pages, finished)
-    if finished then
-        return 1
-    end
-    if not valid_pages(pages) or type(page) ~= "number" then
-        return 0
-    end
-    pages = math.floor(pages)
-    page = math.max(1, math.min(math.floor(page), pages))
-    return (page - 1) / pages
+    return finished and 1 or (page - 1) / pages
 end
 
 -- The page, 1 to pages, that holds `fraction`.
 function Position.page(fraction, pages)
-    if not valid_pages(pages) then
-        return 1
-    end
-    pages = math.floor(pages)
-    if type(fraction) ~= "number" or fraction ~= fraction then
-        return 1
-    end
-    local page = math.floor(fraction * pages + Position.TOLERANCE) + 1
-    return math.max(1, math.min(page, pages))
+    return math.max(1, math.min(math.floor(fraction * pages + Position.TOLERANCE) + 1, pages))
 end
 
 -- Whether a and b are different places: on different pages, or, when the
 -- page count is not known, UNKNOWN_STEP apart. Position.page's tolerance
 -- keeps a value sent and fetched back (or rounded by Obsidian) on its page.
 local function apart(a, b, pages)
-    if valid_pages(pages) then
+    if pages then
         return Position.page(a, pages) ~= Position.page(b, pages)
     end
     return math.abs(a - b) >= Position.UNKNOWN_STEP * (1 - Position.TOLERANCE)
@@ -73,9 +54,6 @@ end
 
 -- Whether `value` left the agreed `base` (0 before the first sync).
 local function moved(value, base, pages)
-    if value == nil then
-        return false
-    end
     base = base or 0
     -- The end is past the last page: finished, where the agreed value is not.
     return apart(value, base, pages) or (value >= 1 and base < 1)
@@ -84,11 +62,11 @@ end
 --[[
 Position.decide{ base, here, there, pages, here_time, there_time }
   base        the last agreed fraction, nil before the first sync of it
-  here        the device's fraction, nil when it could not be read
+  here        the device's fraction
   there       Obsidian's fraction, nil when it has none (counts as 0)
   pages       the device's page count, for what one page is
-  here_time, there_time  when each side last moved (any comparable
-              numbers, for example seconds), nil when unknown
+  here_time, there_time  when each side last moved, as ISO times in UTC,
+              nil when unknown
 Returns "send", "take" or "none", and the value both sides hold after
 that step (here for send, there for take; for none the base, or there
 when both moved to the same page), for the caller to keep as the new
@@ -114,16 +92,11 @@ function Position.decide(args)
         return "none", there
     end
     local ht, tt = args.here_time, args.there_time
-    if type(ht) == "number" and type(tt) == "number" and ht ~= tt then
-        if ht > tt then
-            return "send", here
-        end
-        return "take", there
+    local here_wins = here > there
+    if ht and tt and ht ~= tt then
+        here_wins = ht > tt
     end
-    if here > there then
-        return "send", here
-    end
-    return "take", there
+    return here_wins and "send" or "take", here_wins and here or there
 end
 
 return Position

@@ -39,194 +39,95 @@ again or forget what was deleted. Hence:
 - A record keeps fields this version does not know, and the file keeps top
   level fields it does not know: a newer version may have written them.
 
-KOReader makes one plugin instance for the file manager and another for
-the reader. Both get this same module table: plugin modules are loaded
-once through require (package.loaded is process wide; pluginloader.lua
-runs main.lua once and makes each instance with plugin:new), so the
-`opened` table below gives every caller the same store for a path, and
-two copies never overwrite each other's changes.
-
-The file operations come in as `fs` (Store.real_fs() inside KOReader), so
-tests pass a fake that can fill the disk or break a rename.
+KOReader makes one plugin instance for the file browser and another for the
+reader. The `opened` table below gives both the same store for a path, so two
+copies never overwrite each other's changes.
 ]]
+
+local codec = require("readlater.jsoncodec")
 
 local Store = {}
 Store.__index = Store
 
--- The format written; files of other versions are read all the same.
-Store.VERSION = 1
-
 -- The store of each path opened in this KOReader process.
 local opened = {}
 
---[[
-The file operations Store uses, on the real file system:
-  mode(path)          "file", "directory" or nil
-  read(path)          the whole file, or nil and an error
-  write_open(path)    a file opened for writing (write, flush, close), or
-                      nil and an error
-  fsync(file)         the opened file's data goes to storage (optional)
-  rename(from, to)    true, or nil and an error; replaces `to`
-  remove(path)        true, or nil and an error
-  mkdir(path)         true, or nil and an error
-  sync_dir(path)      the folder's entries go to storage (optional)
-]]
+-- The file operations of the store: mode and read (nil and an error when it
+-- cannot), write_open, fsync(file), rename, remove, mkdir and sync_dir.
 function Store.real_fs()
-    local has_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
-    if not has_lfs then
-        has_lfs, lfs = pcall(require, "lfs")
-    end
-    local has_util, util = pcall(require, "ffi/util")
-    local fs = { rename = os.rename, remove = os.remove }
-    function fs.mode(path)
-        if has_lfs then
-            return lfs.attributes(path, "mode")
-        end
-        local f = io.open(path, "rb")
-        if not f then
-            return nil
-        end
-        f:close()
-        return "file"
-    end
-    function fs.read(path)
-        local f, err = io.open(path, "rb")
-        if not f then
-            return nil, err
-        end
-        local data, rerr = f:read("*a")
-        f:close()
-        if not data then
-            return nil, rerr or "cannot read " .. path
-        end
-        return data
-    end
-    function fs.write_open(path)
-        return io.open(path, "wb")
-    end
-    function fs.mkdir(path)
-        if not has_lfs then
-            return nil, "cannot create folders without lfs"
-        end
-        return lfs.mkdir(path)
-    end
-    if has_util and type(util) == "table" then
-        function fs.fsync(f)
-            if util.fsyncOpenedFile then
-                pcall(util.fsyncOpenedFile, f)
+    local lfs = require("libs/libkoreader-lfs")
+    local ffiutil = require("ffi/util")
+    return {
+        rename = os.rename,
+        remove = os.remove,
+        mkdir = lfs.mkdir,
+        fsync = ffiutil.fsyncOpenedFile,
+        sync_dir = ffiutil.fsyncDirectory,
+        mode = function(path) return lfs.attributes(path, "mode") end,
+        read = function(path)
+            local f, err = io.open(path, "rb")
+            if not f then
+                return nil, err
             end
-        end
-        function fs.sync_dir(path)
-            if util.fsyncDirectory then
-                pcall(util.fsyncDirectory, path)
-            end
-        end
-    end
-    return fs
+            local data, read_err = f:read("*a")
+            f:close()
+            return data, read_err
+        end,
+        write_open = function(path) return io.open(path, "wb") end,
+    }
 end
 
-local function folder_of(path)
-    return path:match("^(.*)/[^/]*$")
-end
-
--- The library in `path` as { doc } (the decoded file, records and links
--- tables present), "missing" when there is no file, or nil and why.
-local function read_library(fs, codec, path)
+-- The library in `path`, "missing" when there is no file, or nil and why.
+local function read_library(fs, path)
     if not fs.mode(path) then
         return "missing"
     end
     local data, err = fs.read(path)
-    if not data then
-        return nil, "cannot read " .. path .. ": " .. tostring(err)
+    local doc
+    if data then
+        doc, err = codec.decode(data)
     end
-    local doc, derr = codec.decode(data)
-    if type(doc) ~= "table" then
-        return nil, path .. " is damaged: " .. tostring(derr)
+    if type(doc) ~= "table" or type(doc.records) ~= "table" or type(doc.links) ~= "table" then
+        return nil, path .. " is damaged: " .. tostring(err)
     end
-    if doc.records ~= nil and type(doc.records) ~= "table"
-        or doc.links ~= nil and type(doc.links) ~= "table" then
-        return nil, path .. " is not a library"
-    end
-    for id, record in pairs(doc.records or {}) do
-        if type(record) ~= "table" or type(id) ~= "string" then
-            return nil, path .. " has a damaged record"
-        end
-    end
-    doc.records = doc.records or {}
-    doc.links = doc.links or {}
-    return { doc = doc }
+    return doc
 end
 
--- The library for `path`: the file, else its backup (see the top). Returns
--- the decoded document and where it came from ("file", "backup" or "new"),
--- or nil and why.
-local function load(fs, codec, path)
-    local main, err = read_library(fs, codec, path)
-    if type(main) == "table" then
-        return main.doc, "file"
-    end
-    local backup, berr = read_library(fs, codec, path .. ".bak")
-    if type(backup) == "table" then
-        return backup.doc, "backup"
-    end
-    if main == "missing" and backup == "missing" then
-        return { version = Store.VERSION, records = {}, links = {} }, "new"
-    end
-    return nil, table.concat({
-        err or (path .. " is missing"),
-        berr or (path .. ".bak is missing"),
-    }, "; ")
-end
-
---[[
-opts: path (the library file), fs (Store.real_fs() when not given), codec
-(readlater.jsoncodec when not given). Returns the store, or nil and why
-the library cannot be loaded (see the top). Opening a path again returns
-the same store.
-]]
-function Store.open(opts)
-    local path = opts.path
+-- The store in the file `path`, or nil and why the library cannot be loaded
+-- (see the top). fs: Store.real_fs() when not given.
+function Store.open(path, fs)
     if opened[path] then
         return opened[path]
     end
-    local fs = opts.fs or Store.real_fs()
-    local codec = opts.codec or require("readlater.jsoncodec")
-    local doc, source = load(fs, codec, path)
-    if not doc then
-        return nil, source
+    fs = fs or Store.real_fs()
+    local source = "file"
+    local doc, err = read_library(fs, path)
+    if type(doc) ~= "table" then
+        source = "backup"
+        local backup, backup_err = read_library(fs, path .. ".bak")
+        if backup == "missing" and doc == "missing" then
+            backup = { records = {}, links = {} }
+        elseif type(backup) ~= "table" then
+            return nil, (err or path .. " is missing") .. "; " .. (backup_err or path .. ".bak is missing")
+        end
+        doc = backup
     end
-    local store = setmetatable({ path = path, fs = fs, codec = codec, doc = doc, source = source }, Store)
+    local store = setmetatable({ path = path, fs = fs, doc = doc, source = source }, Store)
     opened[path] = store
     return store
 end
 
--- The record of document `id`, or nil. The record itself: change it, then
--- put() it (or save()).
+-- The record of document `id` itself, or nil: change it, then save().
 function Store:get(id)
     return self.doc.records[id]
 end
 
--- Adds or replaces the record of record.id. Returns true, or nil and why.
 function Store:put(record)
-    if type(record) ~= "table" or type(record.id) ~= "string" or record.id == "" then
-        return nil, "a record needs an id"
-    end
     self.doc.records[record.id] = record
-    return true
 end
 
 function Store:forget(id)
     self.doc.records[id] = nil
-end
-
--- The record whose file is `path`, or nil.
-function Store:by_file(path)
-    for _, record in self:each() do
-        if record.file == path then
-            return record
-        end
-    end
-    return nil
 end
 
 -- Iterates over (id, record) in the order of the ids. Records may be put
@@ -239,17 +140,12 @@ function Store:each()
     table.sort(ids)
     local i = 0
     return function()
-        while true do
+        local record
+        repeat
             i = i + 1
-            local id = ids[i]
-            if id == nil then
-                return nil
-            end
-            local record = self.doc.records[id]
-            if record then
-                return id, record
-            end
-        end
+            record = self.doc.records[ids[i]]
+        until record or i > #ids
+        return record and ids[i], record
     end
 end
 
@@ -274,10 +170,9 @@ function Store:remove_link(url)
     for i, waiting in ipairs(self.doc.links) do
         if waiting == url then
             table.remove(self.doc.links, i)
-            return true
+            return
         end
     end
-    return false
 end
 
 -- Writes `data` to `tmp` and checks it arrived whole. true, or nil and why;
@@ -291,13 +186,12 @@ local function write_checked(fs, tmp, data)
     if ok then
         ok, werr = f:flush()
     end
-    if ok and fs.fsync then
+    if ok then
         fs.fsync(f)
     end
     local closed, cerr = f:close()
     if ok and closed then
-        local back = fs.read(tmp)
-        if back == data then
+        if fs.read(tmp) == data then
             return true
         end
         werr = "the written file does not read back the same"
@@ -312,18 +206,18 @@ the file on disk is the one before.
 ]]
 function Store:save()
     local fs, path = self.fs, self.path
-    local dir = folder_of(path)
-    if dir and dir ~= "" and not fs.mode(dir) and fs.mkdir then
+    local dir = path:match("^(.*)/")
+    if not fs.mode(dir) then
         local ok, err = fs.mkdir(dir)
-        if not ok and not fs.mode(dir) then
+        if not ok then
             return nil, "cannot create " .. dir .. ": " .. tostring(err)
         end
     end
     local doc = self.doc
-    doc.version = Store.VERSION
-    doc.records = self.codec.object(doc.records)
-    doc.links = self.codec.array(doc.links)
-    local encoded, data = pcall(self.codec.encode, doc)
+    doc.version = 1
+    doc.records = codec.object(doc.records)
+    doc.links = codec.array(doc.links)
+    local encoded, data = pcall(codec.encode, doc)
     if not encoded then
         return nil, "cannot write the library: " .. tostring(data)
     end
@@ -350,9 +244,7 @@ function Store:save()
         fs.remove(tmp)
         return nil, "cannot replace " .. path .. ": " .. tostring(rerr)
     end
-    if fs.sync_dir then
-        fs.sync_dir(dir or ".")
-    end
+    fs.sync_dir(dir)
     self.source = "file"
     return true
 end

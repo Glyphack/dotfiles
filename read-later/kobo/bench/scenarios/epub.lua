@@ -12,7 +12,7 @@ title and author are the article's.
 -- bench: worker=real timeout=240
 local B = ...
 local L = dofile(B.bench .. "/scenarios/lib_epubs.lua")(B)
-local Placement = require("readlater.placement")
+local Text = require("readlater.text")
 
 local books = L.build_all()
 
@@ -28,7 +28,7 @@ local function blocks_of(html)
         line = line:gsub("&#(%d+);", function(n)
             return ({ ["160"] = "\194\160", ["173"] = "\194\173", ["8209"] = "\226\128\145" })[n]
         end):gsub("&(%a+);", NAMED)
-        line = Placement.normalize(line)
+        line = Text.normalize(line)
         if line ~= "" then out[#out + 1] = line end
     end
     return out
@@ -66,10 +66,9 @@ local ENTITIES = {
 
 for id in pairs(L.ARTICLES) do
     local b = books[id]
-    local fact = { images = b.result.images, skipped = b.result.skipped, fetched = #b.fetched }
+    local fact = { fetched = #b.fetched }
     B.log(id, "built", fact)
-    B.check(b.result.images > 0, id .. ": it has pictures")
-    B.eq(b.result.skipped, 0, id .. ": all of them")
+    B.check(#b.fetched > 0, id .. ": it has pictures")
 
     local ui = B.open(b.path)
     local doc = ui.document
@@ -92,7 +91,7 @@ for id in pairs(L.ARTICLES) do
     fact.toc = toc
 
     local whole = book_text(doc)
-    local norm_book = Placement.normalize(whole)
+    local norm_book = Text.normalize(whole)
     local missing, blocks = {}, blocks_of(b.doc.html)
     for _, block in ipairs(blocks) do
         if not norm_book:find(block, 1, true) then

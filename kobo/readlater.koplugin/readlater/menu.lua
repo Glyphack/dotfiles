@@ -7,8 +7,7 @@ reader's share:
   settings  readlater.settings
   home      the top folder of the device's storage
   data      the plugin's data folder, with its stores (sides.lua)
-  fs        mode, read, remove, rename (Store.real_fs)
-  net       { socket, ssl } for the HTTPS client
+  fs        mode, read, remove (Store.real_fs)
   make_dir  function(path): true, or nil and why
   wifi      function(text, fn, failed): runs fn once Wi-Fi is connected
             (Dialogs.when_connected)
@@ -36,14 +35,10 @@ local Menu = {}
 -- its own screens, or leaves the book the menu belongs to.
 local function closing(action)
     return function(touchmenu)
-        if touchmenu and touchmenu.closeMenu then
-            touchmenu:closeMenu()
-        end
+        touchmenu:closeMenu()
         action()
     end
 end
-
--- The token.
 
 local function side_of(plugin)
     return plugin.shared.settings:side()
@@ -86,13 +81,10 @@ function Menu.edit_token(plugin, touchmenu)
         description = T(_("The one the API was set up with.\n\nEasier from a computer: save a text file named %1 at the top of the e-reader's drive, with the address of the API on the first line and the token on the second. The plugin reads the file when this menu opens, and deletes it."), side_of(plugin).token_file),
         hint = settings:get("token") ~= "" and _("a token is set; type a new one to replace it") or _("access token"),
         save = function(text)
-            local ok = settings:set("token", text)
-            if not ok then
+            if not settings:set("token", text) then
                 return nil, _("That is not an access token: it is one word without spaces.")
             end
-            if touchmenu then
-                touchmenu:updateItems()
-            end
+            touchmenu:updateItems()
             return true
         end,
     }
@@ -112,9 +104,7 @@ function Menu.edit_address(plugin, touchmenu)
             if not settings:set("api_base", Settings.address(text)) then
                 return nil, _("That is not an address the plugin can use. It looks like https://name.example.com, without anything after it.")
             end
-            if touchmenu then
-                touchmenu:updateItems()
-            end
+            touchmenu:updateItems()
             return true
         end,
     }
@@ -125,8 +115,7 @@ function Menu.check_token(plugin)
     local side = side_of(plugin)
     plugin.shared.wifi(_("Waiting for Wi-Fi to check the access token…"), function()
         local done = Dialogs.busy(_("Asking the server…"))
-        local server, why = SyncUI.server(plugin)
-        local r = server and server:check_token() or { ok = false, kind = "bug", error = why }
+        local r = SyncUI.server(plugin, {}):inbox()
         done()
         if r.ok then
             Dialogs.tell(side.paired and _("The reading server on your computer answers, and knows this e-reader.")
@@ -173,12 +162,6 @@ end
 
 -- The open article.
 
--- The record of the open book and the library, or nil when no book of
--- the library is open.
-function Menu.open_record(plugin)
-    return SyncUI.open_record(plugin)
-end
-
 --[[
 Keeps what the owner changed for an article until it is sent. key is "note" or
 "location" ("archive", "later"); nil, or the value Obsidian already has, takes
@@ -204,20 +187,16 @@ end
 
 -- The note on the open article, to read and change.
 function Menu.edit_note(plugin)
-    local record, store = Menu.open_record(plugin)
+    local record, store = SyncUI.open_record(plugin)
     if not record then
         return
     end
-    local note = record.note or ""
-    if record.edits and record.edits.note ~= nil then
-        note = record.edits.note
-    end
     Dialogs.ask_text{
         title = _("Note on this article"),
-        text = note,
+        text = record.edits and record.edits.note or record.note,
         multiline = true,
         save = function(text)
-            return Menu.set_edit(plugin, store, record, "note", text) or nil
+            return Menu.set_edit(plugin, store, record, "note", text)
         end,
     }
 end
@@ -225,19 +204,19 @@ end
 -- The entries for the open article, none when the book is not one of the
 -- library's.
 function Menu.document_items(plugin)
-    if not Menu.open_record(plugin) then
+    if not SyncUI.open_record(plugin) then
         return {}
     end
     local function location_item(now, later, value)
         local function chosen()
-            local record = Menu.open_record(plugin)
-            return record ~= nil and record.edits ~= nil and record.edits.location == value
+            local record = SyncUI.open_record(plugin)
+            return record and record.edits and record.edits.location == value
         end
         return {
             text_func = function() return plugin.shared.online() and now or later end,
             checked_func = chosen,
             callback = function()
-                local record, store = Menu.open_record(plugin)
+                local record, store = SyncUI.open_record(plugin)
                 if record then
                     Menu.set_edit(plugin, store, record, "location", not chosen() and value or nil)
                 end
@@ -372,11 +351,6 @@ function Menu.settings(plugin)
     return items
 end
 
--- A link to the web, as KOReader gives one from a book.
-function Menu.is_web_link(url)
-    return type(url) == "string" and url:match("^[hH][tT][tT][pP][sS]?://[^%s]+$") ~= nil
-end
-
 --[[
 The owner tapped a link in a book and chose Save to Obsidian: the link
 waits in the library and the next Sync sends it (Sync's send_links), so it
@@ -385,25 +359,20 @@ works without Wi-Fi like everything else. Says what happened.
 function Menu.save_link(plugin, url)
     local store, err = SyncUI.store(plugin)
     if not store then
-        Dialogs.tell(T(_("The link was not saved: %1"), tostring(err)))
-        return false
-    end
-    if not Menu.is_web_link(url) then
-        Dialogs.tell(_("Only links to the web (http or https) can be saved to Obsidian."))
-        return false
+        Dialogs.tell(T(_("The link was not saved: %1"), err))
+        return
     end
     if not store:add_link(url) then
         Dialogs.notice(_("This link already waits for the next Sync."))
-        return false
+        return
     end
     local saved, save_err = store:save()
     if not saved then
         store:remove_link(url)
-        Dialogs.tell(T(_("The link was not saved: %1"), tostring(save_err)))
-        return false
+        Dialogs.tell(T(_("The link was not saved: %1"), save_err))
+        return
     end
     Dialogs.notice(_("Saved. It goes to Obsidian at the next Sync."))
-    return true
 end
 
 -- The entries of the menu, built each time it opens. That is

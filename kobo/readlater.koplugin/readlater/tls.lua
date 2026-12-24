@@ -1,117 +1,107 @@
 --[[
-What the TLS connections share: loading LuaSec, the fingerprint of a
-certificate, the kinds of socket errors, looking up a name and closing. The
-checks of certificates are in verified_tls.lua.
-
-LuaSocket and LuaSec come in as a `net` table { socket, ssl }, so tests can
-pass fakes.
+TLS with the server checked before anything is sent: a server on the internet
+against the authorities and its name, the reading server on the owner's
+computer by its very certificate, kept at pairing (pair.lua).
 ]]
+
+local ssl = require("ssl")
 
 local Tls = {}
 
--- Settings for ssl.wrap for a server with a certificate of its own. verify is
--- none because the certificate is checked by its fingerprint after the
--- handshake (VerifiedTls.wrap_pinned).
-Tls.PARAMS = {
-    mode = "client",
-    protocol = "any",
-    verify = "none",
-    options = { "all", "no_sslv2", "no_sslv3" },
-}
-
--- Loads LuaSec. Returns the module, or nil and the load error when this
--- KOReader build has none.
-function Tls.load_ssl()
-    local ok, mod = pcall(require, "ssl")
-    if ok and type(mod) == "table" and type(mod.wrap) == "function" then
-        return mod
-    end
-    return nil, ok and "ssl has no wrap function" or tostring(mod)
-end
-
 -- Errors that leave a socket usable: no data or no room right now.
-local SOFT_ERRORS = { timeout = true, wantread = true, wantwrite = true }
+local SOFT = { timeout = true, wantread = true, wantwrite = true }
 
--- True when a LuaSocket or LuaSec error means the connection is gone.
-function Tls.is_fatal(err)
-    return err ~= nil and not SOFT_ERRORS[err]
-end
-
--- The failure kind of a socket error: lost when the connection is gone,
--- else timeout.
+-- The failure kind of a socket error.
 function Tls.io_kind(err)
-    return Tls.is_fatal(err) and "lost" or "timeout"
+    return SOFT[err] and "timeout" or "lost"
 end
 
--- A fingerprint as 64 lowercase hex characters, or nil when the text is
--- not one. Colons and upper case are accepted.
-function Tls.normalize_fingerprint(text)
-    if type(text) ~= "string" then
-        return nil
-    end
-    local fp = (text:lower():gsub("[^0-9a-f]", ""))
-    if #fp ~= 64 then
-        return nil
-    end
-    return fp
+local function is_ip(host)
+    return host:match("^%d+%.%d+%.%d+%.%d+$") ~= nil
 end
 
--- SHA-256 fingerprint of the certificate the peer sent: the digest of its
--- DER form as 64 lowercase hex characters. Returns nil and an error when
--- there is none.
-function Tls.peer_fingerprint(conn)
-    local cert, err = conn:getpeercertificate()
+-- LuaSec does not check names. A wildcard stands for one label, the first,
+-- above at least two more.
+local function name_matches(host, name)
+    host, name = host:lower(), name:lower()
+    local rest = name:match("^%*(%.[^%.]+%..+)$")
+    return host == name or rest ~= nil and host:match("^[^%.]+(%..+)$") == rest
+end
+
+-- What the certificate of a server on the internet has against it, as failure
+-- kind and text, or nil.
+local function check(conn, cert, host)
+    local verified, errors = conn:getpeerverification()
+    if not verified then
+        local _, first = next(type(errors) == "table" and errors or {})
+        return "cert", tostring(type(first) == "table" and first[1] or first or "certificate not trusted")
+    end
+    local names = cert:extensions()["2.5.29.17"] or {}
+    names = names[is_ip(host) and "iPAddress" or "dNSName"] or {}
+    for _, name in ipairs(names) do
+        if name_matches(host, name) then
+            return nil
+        end
+    end
+    return "hostname", "certificate is for " .. (names[1] and table.concat(names, ", ") or "another name")
+end
+
+--[[
+Turns a connected TCP socket into a checked TLS connection to `host`. Every
+step waits at most `timeout` seconds. pin: the fingerprint of the one
+certificate to accept, whatever name or address it has; true takes any, for
+the first request of pairing. cafile: instead of KOReader's own authorities.
+Returns the connection and, with a pin, the fingerprint it saw; or nil, the
+failure kind, the error, and the connection when there is one to close.
+]]
+function Tls.wrap(tcp, host, timeout, pin, cafile)
+    tcp:setoption("tcp-nodelay", true)
+    local conn, err = ssl.wrap(tcp, pin and {
+        mode = "client", protocol = "any", verify = "none", options = { "all", "no_sslv2", "no_sslv3" },
+    } or {
+        mode = "client", protocol = "any", verify = "peer",
+        -- So that what is wrong with a certificate is told after the
+        -- handshake, in words.
+        verifyext = { "lsec_continue" },
+        options = { "all", "no_sslv2", "no_sslv3", "no_tlsv1" },
+        cafile = cafile or "data/ca-bundle.crt",
+    })
+    if not conn then
+        return nil, "tls", tostring(err)
+    end
+    if not pin and not is_ip(host) then
+        conn:sni(host)
+    end
+    conn:settimeout(timeout)
+    local ok, handshake_err = conn:dohandshake()
+    if not ok then
+        return nil, SOFT[handshake_err] and "timeout" or "tls", tostring(handshake_err), conn
+    end
+    local cert = conn:getpeercertificate()
     if not cert then
-        return nil, err or "no certificate"
+        return nil, "cert", "the server sent no certificate", conn
+    elseif pin then
+        local fingerprint = cert:digest("sha256"):lower()
+        if pin ~= true and fingerprint ~= pin then
+            return nil, "cert", "this is not the computer this e-reader is paired with", conn
+        end
+        return conn, fingerprint
     end
-    local hex, derr = cert:digest("sha256")
-    if not hex then
-        return nil, derr or "no certificate digest"
+    local kind, wrong = check(conn, cert, host)
+    if kind then
+        return nil, kind, wrong, conn
     end
-    local fp = Tls.normalize_fingerprint(hex)
-    if not fp then
-        return nil, "unexpected certificate digest " .. tostring(hex)
-    end
-    return fp
+    return conn
 end
 
--- True when the host is written as an IPv4 or IPv6 address.
-function Tls.is_ip(host)
-    return host:match("^%d+%.%d+%.%d+%.%d+$") ~= nil or host:find(":", 1, true) ~= nil
-end
-
--- Turns a host name into an IP address. Blocks while a name is looked up;
--- an IP address comes back at once. Returns nil and an error when the name
--- is unknown.
-function Tls.resolve(socket, host)
-    if type(host) ~= "string" or host == "" then
-        return nil, "no address"
-    end
-    if Tls.is_ip(host) then
-        return host
-    end
-    local dns = socket.dns
-    if not (dns and dns.toip) then
-        return nil, "no resolver"
-    end
-    local ip, err = dns.toip(host)
-    if not ip then
-        return nil, err or "host not found"
-    end
-    return ip
-end
-
--- Closes a TLS connection and the plain socket `tcp` it was made from,
--- without waiting. LuaSec's close writes a close_notify on a blocking socket,
--- which hangs while the send buffer is full on a dead link. Shutting the
--- socket down first makes that write fail at once.
+-- Closes a TLS connection and the socket it was made from, without waiting.
+-- LuaSec's close writes to the socket, which hangs while the send buffer is
+-- full on a dead link. Shutting the socket down first makes that fail at once.
 function Tls.close(conn, tcp)
-    if tcp and tcp.setfd and tcp.getfd and tcp.shutdown and conn.getfd then
-        local invalid = tcp:getfd()
-        tcp:setfd(conn:getfd())
-        pcall(tcp.shutdown, tcp, "both")
-        tcp:setfd(invalid)
-    end
+    local fd = tcp:getfd()
+    tcp:setfd(conn:getfd())
+    pcall(tcp.shutdown, tcp, "both")
+    tcp:setfd(fd)
     conn:close()
 end
 

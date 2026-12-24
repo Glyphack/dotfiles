@@ -8,7 +8,7 @@
 local B = ...
 local L = dofile(B.bench .. "/scenarios/lib_obsidian.lua")(B)
 local Kodoc = require("readlater.kodoc")
-local Placement = require("readlater.placement")
+local Text = require("readlater.text")
 
 L.setup_api()
 
@@ -65,12 +65,12 @@ B.eq(r.pending, all, "they wait for their books")
 for name, list in pairs(FROM_OBSIDIAN) do
     local ui = L.open(url[name])
     local by_text = {}
-    for _, item in ipairs(ui.annotation.annotations) do by_text[Placement.normalize(item.text)] = item end
+    for _, item in ipairs(ui.annotation.annotations) do by_text[Text.normalize(item.text)] = item end
     for id, entry in pairs(L.record(url[name]).highlights) do
         B.eq(entry.state, "placed", name .. ": " .. id .. " " .. tostring(entry.reason))
     end
     for _, h in ipairs(list) do
-        local item = B.check(by_text[Placement.normalize(h.text)], "in the book: " .. h.text)
+        local item = B.check(by_text[Text.normalize(h.text)], "in the book: " .. h.text)
         B.eq(item.pos0, L.hit(ui, h.at, h.nth).start, "it starts at the right place: " .. h.text)
         if h.ends then B.eq(item.pos1, L.hit(ui, h.ends)["end"], "and ends there") end
         B.eq(item.note or "", h.note or "")
@@ -103,12 +103,12 @@ local ferries, sent = {}, {}
 for _, m in ipairs(L.messages()) do
     if m.kind == "highlight" then
         if m.body.text == "ferry" then ferries[#ferries + 1] = m.body end
-        sent[Placement.normalize(m.body.text)] = true
+        sent[Text.normalize(m.body.text)] = true
     end
 end
 B.eq(#ferries, 2, "two highlights, one for each place")
 B.check(ferries[1].context ~= ferries[2].context and ferries[1].context:find("ferry", 1, true), "each with its sentence")
-for _, pattern in ipairs(INVISIBLE) do B.check(sent[Placement.normalize(pattern)], "sent: " .. pattern) end
+for _, pattern in ipairs(INVISIBLE) do B.check(sent[Text.normalize(pattern)], "sent: " .. pattern) end
 
 -- Obsidian took them: nothing is doubled on either side.
 L.dots()
