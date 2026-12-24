@@ -37,7 +37,7 @@ out of every error text this module returns.
 ]]
 
 local Text = require("readlater.text")
-local codec = require("readlater.jsoncodec")
+local json = require("rapidjson")
 local bit = require("bit")
 
 local Server = {}
@@ -111,7 +111,7 @@ function Server:request(method, path, body, etag)
             url = self.base .. path,
             headers = { Authorization = "Bearer " .. self.token, Accept = "application/json", ["If-None-Match"] = etag,
                 ["Content-Type"] = body and "application/json" },
-            body = body and codec.encode(body),
+            body = body and json.encode(body),
             max_bytes = Server.MAX_ANSWER,
             deadline = self.deadline,
             cafile = self.cafile,
@@ -206,7 +206,7 @@ function Server:inbox()
         return r
     end
     body = same and body or r.body
-    local doc, err = codec.decode(body)
+    local doc, err = json.decode(body)
     if type(doc) ~= "table" or type(doc.articles) ~= "table" or type(doc.waiting) ~= "table" then
         if same then
             -- The file is damaged: without it the whole answer comes.
@@ -262,7 +262,7 @@ end
 function Server:batches(messages)
     local out, bytes = {}, 0
     for _, m in ipairs(messages) do
-        local size = #codec.encode(m) + 1
+        local size = #json.encode(m) + 1
         local last = out[#out]
         if not last or bytes + size > Server.MAX_BYTES then
             last, bytes = {}, 0
@@ -288,7 +288,7 @@ function Server:post(messages, early)
         end
     end
     for _, batch in ipairs(self:batches(left)) do
-        local r = self:request("POST", "/messages", codec.array(batch))
+        local r = self:request("POST", "/messages", json.array(batch))
         if not r.ok then
             return r
         end

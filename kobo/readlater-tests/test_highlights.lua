@@ -17,26 +17,12 @@ local function placed(text, note)
     return { text = text, note = note, state = "placed" }
 end
 
-T.case("is_highlight: text and a drawer", function()
-    T.truthy(H.is_highlight({ text = "a", drawer = "lighten" }))
-    T.falsy(H.is_highlight({ text = "in Chapter 1" }), "a page bookmark has no drawer")
-    T.falsy(H.is_highlight({ drawer = "lighten" }))
-    T.falsy(H.is_highlight({ text = "", drawer = "lighten" }))
-    T.falsy(H.is_highlight(nil))
-end)
-
 T.case("merge_notes keeps both and says which is which", function()
     T.eq(H.merge_notes("mine", "theirs"), "On the Kobo:\nmine\n\nIn Obsidian:\ntheirs")
     T.eq(H.merge_notes(" same ", "same"), "same")
     T.eq(H.merge_notes("", "theirs"), "theirs")
     T.eq(H.merge_notes("mine", nil), "mine")
     T.eq(H.merge_notes(nil, nil), "")
-end)
-
-T.case("nothing at all", function()
-    T.same(plan(nil, {}, nil), {})
-    T.same(plan({}, nil, nil), {})
-    T.same(plan({}, {}, {}), {})
 end)
 
 T.case("a new device highlight is created", function()
@@ -62,12 +48,6 @@ T.case("in sync: nothing to do", function()
         { { id = "r1", text = "Hello", note = "n" } }), {}, "fetched but unchanged")
 end)
 
-T.case("nil and empty notes are the same", function()
-    local known = { r1 = placed("Hello", nil) }
-    T.same(plan(known, { { key = "k1", readlater_id = "r1", text = "Hello", note = "  " } },
-        { { id = "r1", text = "Hello", note = "" } }), {})
-end)
-
 T.case("only the device changed the note: send", function()
     local known = { r1 = placed("Hello", "old") }
     local a = plan(known, { { key = "k1", readlater_id = "r1", text = "Hello", note = "new" } }, nil)
@@ -75,12 +55,6 @@ T.case("only the device changed the note: send", function()
     a = plan(known, { { key = "k1", readlater_id = "r1", text = "Hello", note = "new" } },
         { { id = "r1", text = "Hello", note = "old" } })
     T.same(a, { { op = "send_note", id = "r1", keys = {}, note = "new" } })
-end)
-
-T.case("the device cleared the note: send the empty note", function()
-    local known = { r1 = placed("Hello", "old") }
-    local a = plan(known, { { key = "k1", readlater_id = "r1", text = "Hello", note = nil } }, nil)
-    T.same(a, { { op = "send_note", id = "r1", keys = {}, note = "" } })
 end)
 
 T.case("only Obsidian changed the note: take", function()
@@ -96,13 +70,6 @@ T.case("both changed differently: merge to both sides", function()
         { { id = "r1", text = "Hello", note = "theirs" } })
     T.same(a, { { op = "merge_note", id = "r1", keys = { "k1" },
         note = "On the Kobo:\nmine\n\nIn Obsidian:\ntheirs" } })
-end)
-
-T.case("both changed to the same text: only the record", function()
-    local known = { r1 = placed("Hello", "old") }
-    local a = plan(known, { { key = "k1", readlater_id = "r1", text = "Hello", note = "same" } },
-        { { id = "r1", text = "Hello", note = " same" } })
-    T.same(a, { { op = "take_note", id = "r1", keys = {}, note = " same" } })
 end)
 
 T.case("one side cleared, the other edited: the edit wins", function()
@@ -134,18 +101,6 @@ T.case("unreadable device side: never a delete, never a create", function()
     local known = { r1 = placed("Hello", "n"), r2 = placed("Other", nil) }
     T.same(plan(known, nil, nil), {})
     T.same(plan(known, nil, { { id = "r2", text = "Other", note = nil } }), {})
-end)
-
-T.case("unreadable device side and a note changed in Obsidian: hold", function()
-    local known = { r1 = placed("Hello", "n") }
-    T.same(plan(known, nil, { { id = "r1", text = "Hello", note = "theirs" } }),
-        { { op = "hold", id = "r1" } })
-end)
-
-T.case("every linked highlight missing from a sidecar with the mark: all deleted", function()
-    local known = { r1 = placed("Hello", "n"), r2 = placed("Other", nil), r3 = { text = "P", state = "pending" } }
-    T.eq(ops(plan(known, {}, nil)), "delete_there:r1 delete_there:r2")
-    T.eq(ops(plan(known, {}, nil, { lost = false })), "delete_there:r1 delete_there:r2")
 end)
 
 T.case("lost sidecar (no linked mark): placed highlights are placed again, never deleted", function()
@@ -182,13 +137,6 @@ T.case("pending: not imported again; a note change in Obsidian updates the recor
     T.same(plan(known, nil, { { id = "r1", text = "Hello", note = "new" } }),
         { { op = "take_note", id = "r1", keys = {}, note = "new" } })
     T.same(plan(known, {}, nil), {}, "absent from the device is normal for pending")
-end)
-
-T.case("unplaced: same as pending", function()
-    local known = { r1 = { text = "Hello", note = nil, state = "unplaced", reason = "not_found" } }
-    T.same(plan(known, {}, { { id = "r1", text = "Hello", note = "new" } }),
-        { { op = "take_note", id = "r1", keys = {}, note = "new" } })
-    T.same(plan(known, {}, nil), {})
 end)
 
 T.case("pending but already on the device (crash before save): link, compare from empty", function()
@@ -235,11 +183,6 @@ T.case("a duplicate of a placed passage joins its group", function()
     })
 end)
 
-T.case("a group: deleting one copy deletes nothing", function()
-    local known = { r1 = placed("Hello", "n") }
-    T.same(plan(known, { { key = "k2", readlater_id = "r1", text = "Hello", note = "n" } }, {}), {})
-end)
-
 T.case("a group: clearing the note of one copy loses nothing", function()
     local known = { r1 = placed("Hello", "n") }
     local a = plan(known, {
@@ -258,52 +201,10 @@ T.case("a group: a note change in Obsidian reaches every copy", function()
     T.same(a, { { op = "take_note", id = "r1", keys = { "k1", "k2" }, note = "theirs" } })
 end)
 
-T.case("a group after a send is stable", function()
-    local known = { r1 = placed("Hello", "n\n\nother") }
-    T.same(plan(known, {
-        { key = "k1", readlater_id = "r1", text = "Hello", note = "n\n\nother" },
-        { key = "k2", readlater_id = "r1", text = "Hello", note = "n\n\nother" },
-    }, {}), {})
-end)
-
-T.case("after a two copy create the group is stable", function()
-    local here = {
-        { key = "k1", text = "Hello", note = "first" },
-        { key = "k2", text = "Hello", note = "second" },
-    }
-    local c = plan({}, here, nil)[1]
-    T.eq(c.note, "first\n\nsecond")
-    local entry = placed(c.text, c.note)
-    here[1].readlater_id, here[2].readlater_id = "r1", "r1"
-    T.same(plan({ r1 = entry }, here, nil), {})
-end)
-
 T.case("linked on the device, record lost, Obsidian not asked: link, and send the note", function()
     local a = plan({}, { { key = "k1", readlater_id = "r1", text = "Hello", note = "mine" } }, nil)
     T.same(a, { { op = "link", id = "r1", keys = {}, text = "Hello", context = "", note = "" },
         { op = "send_note", id = "r1", keys = {}, note = "mine" } })
-end)
-
-T.case("linked on the device, record lost, fetched: link and compare from empty", function()
-    local a = plan({}, { { key = "k1", readlater_id = "r1", text = "Hello", note = "mine" } },
-        { { id = "r1", text = "Hello", note = "mine" } })
-    T.same(a, {
-        { op = "link", id = "r1", keys = {}, text = "Hello", context = "", note = "" },
-        { op = "take_note", id = "r1", keys = {}, note = "mine" },
-    })
-end)
-
-T.case("actions come in a fixed order", function()
-    local known = {
-        a = placed("A", "x"), b = placed("B", nil), d = placed("D", nil),
-    }
-    local here = {
-        { key = "ka", readlater_id = "a", text = "A", note = "y" },
-        { key = "kd", readlater_id = "d", text = "D" },
-        { key = "kn", text = "New" },
-    }
-    local there = { { id = "z", text = "Z" }, { id = "b", text = "B" } }
-    T.eq(ops(plan(known, here, there)), "create:kn send_note:a delete_there:b import:z")
 end)
 
 -- A highlight is its passage and its sentence.

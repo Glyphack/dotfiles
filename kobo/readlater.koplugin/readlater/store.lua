@@ -44,7 +44,7 @@ reader. The `opened` table below gives both the same store for a path, so two
 copies never overwrite each other's changes.
 ]]
 
-local codec = require("readlater.jsoncodec")
+local json = require("rapidjson")
 
 local Store = {}
 Store.__index = Store
@@ -85,7 +85,7 @@ local function read_library(fs, path)
     local data, err = fs.read(path)
     local doc
     if data then
-        doc, err = codec.decode(data)
+        doc, err = json.decode(data)
     end
     if type(doc) ~= "table" or type(doc.records) ~= "table" or type(doc.links) ~= "table" then
         return nil, path .. " is damaged: " .. tostring(err)
@@ -215,9 +215,9 @@ function Store:save()
     end
     local doc = self.doc
     doc.version = 1
-    doc.records = codec.object(doc.records)
-    doc.links = codec.array(doc.links)
-    local encoded, data = pcall(codec.encode, doc)
+    doc.records = json.object(doc.records)
+    doc.links = json.array(doc.links)
+    local encoded, data = pcall(json.encode, doc)
     if not encoded then
         return nil, "cannot write the library: " .. tostring(data)
     end

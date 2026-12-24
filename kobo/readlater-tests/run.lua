@@ -1,12 +1,5 @@
---[[
-Runs every test_*.lua here under plain luajit and exits non zero on any
-failure. Usage, from anywhere:
-  luajit read-later/kobo/tests/run.lua [pattern]
-]]
-
--- The compiler of LuaJIT 2.1.0-beta3, which many systems still have, now and
--- then loses a value in epub.lua's loop. KOReader's own LuaJIT does not.
-jit.off()
+-- The tests of what could lose or double a highlight: the sync, and finding a
+-- passage again. Run them with: luajit kobo/readlater-tests/run.lua [name]
 
 local script = debug.getinfo(1, "S").source:sub(2)
 if script:sub(1, 1) ~= "/" then
@@ -14,9 +7,8 @@ if script:sub(1, 1) ~= "/" then
     script = pwd .. "/" .. script
 end
 local tests_dir = script:match("^(.*)/[^/]+$")
-local plugin_dir = tests_dir .. "/../../../kobo/readlater.koplugin"
+local plugin_dir = tests_dir .. "/../readlater.koplugin"
 
--- The plugin's folder as KOReader puts it there.
 package.path = plugin_dir .. "/?.lua;" .. tests_dir .. "/?.lua;" .. package.path
 
 local T = require("helper")

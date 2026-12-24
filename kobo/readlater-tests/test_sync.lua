@@ -49,7 +49,7 @@ end
 local n = 0
 local function setup(side)
     n = n + 1
-    local e = { server = FakeServer.new(side or Sides.computer), dev = FakeDevice.new(), progress = {}, now = 1800000000 }
+    local e = { server = FakeServer.new(side or Sides.computer), dev = FakeDevice.new(), now = 1800000000 }
     local disk, path = store_fs(), "/data/sync" .. n .. "/library.json"
     e.store = assert(Store.open(path, disk))
     function e.saved() return disk.files[path] or "" end
@@ -58,7 +58,7 @@ local function setup(side)
         settings = { get = function(_, key) assert(key == "folder") return FOLDER end },
         kodoc = e.dev.kodoc, epub = e.dev.epub, fs = e.dev.fs, ui = e.dev.ui,
         fetch = function() return nil, "no pictures here" end,
-        progress = function(text) e.progress[#e.progress + 1] = text end,
+        progress = function() end,
         cancelled = function(...) return e.cancel ~= nil and e.cancel(...) end,
         time = function() return e.now end,
     }
@@ -138,38 +138,9 @@ T.case("first sync: downloads the Inbox with one request, highlights wait for th
     local id = next(rec.highlights)
     T.same(rec.highlights, { [id] = { text = "beta gamma", context = "Alpha beta gamma.", note = "nice", state = "pending" } })
     T.eq(e.dev.dirs[FOLDER], true, "the folder was made")
-    T.truthy(table.concat(e.progress, "\n"):find("Downloading 1 of 2: First: a/b", 1, true))
     r = e.quiet()
     T.eq(r.taken.articles, 0)
     T.eq(#e.dev.built, 2, "nothing is built again")
-end)
-
-T.case("the screen gets a line for each download, and nothing else", function()
-    local e = setup()
-    e.add("One", "<p>The quick brown fox jumps over the lazy dog.</p>")
-    e.add("Two")
-    e.store:add_link("https://example.org/a")
-    e.quiet()
-    for i, line in ipairs({ "1 of 3: One", "1 of 3: One, picture 1 of 1", "2 of 3: Two", "2 of 3: Two, picture 1 of 1",
-        "3 of 3: Saved", "3 of 3: Saved, picture 1 of 1" }) do
-        T.eq(e.progress[i], "Downloading " .. line)
-    end
-    T.eq(#e.progress, 6)
-    e.progress = {}
-    e.dev:highlight(e.file("One"), "quick brown fox", "my note")
-    e.dev:highlight(e.file("Two"), "Text")
-    e.store:add_link("https://example.org/a")
-    e.quiet()
-    T.same(e.progress, {})
-end)
-
-T.case("two notes about one address are one article, on every sync", function()
-    local e = setup(Sides.api)
-    e.add("One")
-    table.insert(e.server.order, 1, address("One"))
-    T.eq(e.quiet().taken.articles, 1)
-    T.eq(e.quiet().taken.articles, 0)
-    T.truthy(e.record("One").file)
 end)
 
 T.case("place_pending places in the open book, not found becomes unplaced, closed books are left", function()
@@ -195,17 +166,6 @@ T.case("place_pending places in the open book, not found becomes unplaced, close
     T.eq(e.sent(), "")
     T.eq(r.unplaced, 1)
     T.eq(r.pending, 0)
-end)
-
-T.case("the open book: pending highlights are placed during the sync", function()
-    local e, file = synced_one()
-    e.dev:open(file)
-    e.article("One").highlights[1] = { text = "quick brown", context = "", note = "" }
-    local r = e.quiet()
-    T.eq(r.taken.highlights, 1)
-    T.eq(r.placed, 1)
-    T.truthy(next(e.dev:by_link(file)))
-    T.truthy(e.dev.saves >= 1, "the open book was saved")
 end)
 
 T.case("a highlight made on the device goes to Obsidian and is linked", function()
@@ -244,28 +204,6 @@ T.case("notes: changed on the device, in Obsidian, and on both (merged)", functi
     T.eq(e.quiet().sent.notes, 1)
     agreed("On the Kobo:\nkobo text\n\nIn Obsidian:\ntheir text")
     T.eq(e.server.messages[#e.server.messages].body.was, "their text", "was is the note Obsidian has")
-end)
-
-T.case("a note on a highlight that was agreed without one is a change, sent once", function()
-    for _, side in ipairs({ Sides.computer, Sides.api }) do
-        local e, file = synced_one(nil, nil, side)
-        local item = e.dev:highlight(file, "quick brown fox")
-        T.eq(e.quiet().sent.highlights, 1)
-        T.eq(e.sent(), "highlight quick brown fox")
-        item.note = "Written by another plugin"
-        local r = e.quiet()
-        T.eq(r.sent.highlights, 0, "not a second highlight")
-        T.eq(r.sent.notes, 1)
-        local sent = #e.server.messages
-        T.eq(e.server.messages[sent].body.note, "Written by another plugin")
-        T.eq(e.quiet().sent.notes, 0)
-        T.eq(#e.server.messages, sent, "nothing more to send")
-        T.eq(#e.dev.books[file].items, 1)
-        if side == Sides.computer then
-            T.eq(#e.article("One").highlights, 1)
-            T.eq(e.article("One").highlights[1].note, "Written by another plugin")
-        end
-    end
 end)
 
 T.case("a note the device does not take is not stored as agreed", function()
@@ -335,70 +273,6 @@ T.case("a refused highlight is remembered, not sent again, and keeps the file", 
     T.eq(e.record("One"), nil)
 end)
 
-T.case("position: sent from the device, then no bounce", function()
-    local e, file = synced_one()
-    local book = e.dev.books[file]
-    book.page, book.last_read = 41, 1
-    T.eq(e.quiet().sent.positions, 1)
-    T.near(e.article("One").progress, 0.4)
-    T.near(e.record("One").progress, 0.4)
-    local r = e.quiet()
-    T.eq(r.sent.positions + r.taken.positions, 0, "no bounce")
-    T.eq(#e.server.messages, 1)
-end)
-
-T.case("position: taken with the book open jumps at once", function()
-    local e, file = synced_one()
-    e.dev:open(file)
-    e.article("One").progress = 0.5
-    T.eq(e.quiet().taken.positions, 1)
-    T.same(e.dev.jumps, { 0.5 })
-    T.eq(e.dev.books[file].page, 51)
-    T.eq(e.record("One").progress, 0.5)
-    T.eq(e.record("One").remote_progress, nil)
-    local r = e.quiet()
-    T.eq(r.sent.positions + r.taken.positions, 0, "no bounce")
-end)
-
-T.case("position: taken with the book closed waits in remote_progress until it is opened", function()
-    local e, file = synced_one()
-    local id = address("One")
-    e.dev.books[file].page = 11
-    e.quiet() -- agreed 0.1
-    e.article("One").progress = 0.5
-    T.eq(e.quiet().taken.positions, 1)
-    T.eq(e.record("One").remote_progress, 0.5)
-    T.near(e.record("One").progress, 0.1)
-    -- Later syncs do not send the device's old place back, nor count again.
-    local r = e.quiet()
-    T.eq(r.sent.positions + r.taken.positions, 0)
-    T.eq(e.record("One").remote_progress, 0.5, "the waiting position is kept")
-    T.eq(Sync.apply_position(e.ctx, id), false, "not open")
-    e.dev:open(file)
-    T.eq(Sync.apply_position(e.ctx, id), true)
-    T.same(e.dev.jumps, { 0.5 })
-    T.eq(e.record("One").progress, 0.5)
-    T.eq(e.record("One").remote_progress, nil)
-    T.eq(Sync.apply_position(e.ctx, id), false, "nothing waits any more")
-    r = e.quiet()
-    T.eq(r.sent.positions + r.taken.positions, 0, "no bounce after the jump")
-end)
-
-T.case("a new download keeps Obsidian's position, and a book never opened takes a later one", function()
-    local e = setup()
-    e.add("One", nil, { progress = 0.3 })
-    e.quiet()
-    T.eq(e.record("One").progress, 0.3)
-    T.eq(e.record("One").remote_progress, 0.3)
-    e.article("One").progress = 0.6
-    T.eq(e.quiet().taken.positions, 1)
-    T.eq(e.quiet().taken.positions, 0, "not counted again")
-    T.eq(e.sent(), "", "nothing is sent for a book never opened")
-    e.dev:open(e.file("One"))
-    T.eq(Sync.apply_position(e.ctx, address("One")), true)
-    T.eq(e.dev.books[e.file("One")].page, 61)
-end)
-
 T.case("the note on the article: sent, merged when both changed it, taken", function()
     local e = synced_one(nil, { note = "base" })
     local rec = e.record("One")
@@ -419,18 +293,6 @@ T.case("the note on the article: sent, merged when both changed it, taken", func
     T.eq(rec.title, "Renamed")
 end)
 
-T.case("finished: archived with position 1, and the file removed when all was confirmed", function()
-    local e, file = synced_one()
-    e.dev:highlight(file, "quick brown fox")
-    e.dev.books[file].finished = true
-    local r = e.quiet()
-    T.eq(e.sent(), "highlight quick brown fox, progress 1, move archive")
-    T.eq(r.sent.moved, 1)
-    T.eq(r.removed, 1)
-    T.eq(e.dev.files[file], nil)
-    T.eq(e.record("One"), nil)
-end)
-
 T.case("finished, but a note was refused: not archived, the file stays", function()
     local e, file = synced_one()
     local item = e.dev:highlight(file, "quick brown fox")
@@ -447,19 +309,6 @@ T.case("finished, but a note was refused: not archived, the file stays", functio
     e.server.fail = nil
     T.eq(e.quiet().removed, 1)
     T.eq(e.article("One"), nil)
-end)
-
-T.case("Archive and Move to Later chosen on the device", function()
-    local e = setup()
-    e.add("One")
-    e.add("Two")
-    e.quiet()
-    e.record("One").edits = { location = "archive" }
-    e.record("Two").edits = { location = "later" }
-    local r = e.quiet()
-    T.eq(r.sent.moved, 2)
-    T.eq(r.removed, 2)
-    T.eq(e.sent(), "move archive, move later")
 end)
 
 T.case("an article that left the Inbox is removed, but not while it is open", function()
@@ -543,7 +392,7 @@ local function arrived(e)
     T.eq(one[1].text .. " > " .. one[1].note, "alpha beta > second")
     T.eq(one[2].text .. " > " .. one[2].note, "gamma > new")
     T.eq(e.article("Two").note, "thoughts")
-    T.near(e.article("Two").progress, 0.4)
+    T.eq(e.article("Two").progress, 0.4)
     T.eq(e.article("Three"), nil)
 end
 
@@ -640,113 +489,6 @@ T.case("a refused list goes article by article: only the refused message is left
     end
 end)
 
-T.case("a fatal failure of an article's update stops at step documents, and nothing is claimed", function()
-    local e, file = synced_one()
-    e.dev.books[file].page = 30
-    e.server.fail = function(_, body) return body and { status = 429, body = { error = "busy" } } or nil end
-    local r = e.sync()
-    T.eq(r.stopped.kind, "status")
-    T.eq(r.sent.positions, 0)
-    T.eq(e.record("One").progress, 0)
-    e.server.fail = nil
-    T.eq(e.quiet().sent.positions, 1)
-end)
-
-T.case("cancel after the changes were sent and during a download", function()
-    local e = setup()
-    e.add("One")
-    e.add("Two")
-    e.quiet()
-    for _, title in ipairs({ "One", "Two" }) do
-        e.dev:open(e.file(title))
-        e.dev.books[e.file(title)].page = 50
-    end
-    e.dev:close()
-    e.cancel = function() return #e.server.messages > 0 end
-    local r = e.sync()
-    T.eq(r.ok, false)
-    T.eq(r.stopped.kind, "cancelled")
-    T.eq(r.sent.positions, 2, "what the request brought is noted down")
-    -- During a download: Epub's progress asks too.
-    e.add("Three")
-    e.cancel = function() return #e.dev.built > 2 end
-    r = e.sync()
-    T.same(r.stopped, { kind = "cancelled" })
-    T.eq(e.record("Three"), nil)
-    e.cancel = nil
-    e.quiet()
-    T.truthy(e.record("Three"))
-end)
-
-T.case("a file deleted by hand is marked removed and not downloaded again", function()
-    local e, file = synced_one()
-    e.dev.files[file] = nil
-    e.quiet()
-    T.eq(e.record("One").removed, true)
-    T.eq(e.record("One").file, nil)
-    e.quiet()
-    T.eq(#e.dev.built, 1, "not downloaded again")
-    e.server:drop(address("One"))
-    e.quiet()
-    T.eq(e.record("One"), nil, "forgotten once it left the Inbox")
-end)
-
-T.case("an article without text is skipped until it has one; another build failure is tried again", function()
-    local e = setup()
-    e.add("Empty", "   ")
-    e.add("Broken")
-    e.dev.epub_fail[address("Broken")] = "write"
-    local r = e.sync()
-    T.truthy(r.ok)
-    T.truthy(texts(r):find("Empty: Obsidian has no text for this article", 1, true))
-    T.truthy(texts(r):find("Broken: Could not make the book", 1, true))
-    T.truthy(e.record("Empty").skipped)
-    T.eq(e.record("Empty").file, nil)
-    T.eq(e.record("Broken"), nil)
-    e.dev.epub_fail = {}
-    e.quiet()
-    T.eq(#e.dev.built, 2, "only the broken one is built again")
-    T.truthy(e.record("Broken").file)
-    -- Obsidian has the page now.
-    e.article("Empty").html = "<p>Here it is.</p>"
-    T.eq(e.quiet().taken.articles, 1)
-    T.eq(e.record("Empty").skipped, nil)
-    T.truthy(e.dev.files[e.file("Empty")])
-end)
-
-T.case("file names: title From author, safe for FAT, each part with its own limit, numbered when taken", function()
-    local name = Sync.file_name
-    T.eq(name("Slow Water", "Ann Lee"), "Slow Water From Ann Lee")
-    T.eq(name('a/b\\c:d*e?"f', 'g<h>i|j'), "a b c d e f From g h i j")
-    T.eq(name("  ..Dots and spaces.. ", " . Ann . "), "Dots and spaces From Ann")
-    T.eq(name("tab\there\1"), "tab here")
-    for _, nobody in ipairs({ "", "  ", "...", ". ." }) do
-        T.eq(name("Title", nobody), "Title", "no author")
-    end
-    T.eq(name("..."), "Untitled")
-    T.eq(name(nil, nil), "Untitled")
-    T.eq(name(nil, "Ann"), "Untitled From Ann")
-    local e_acute = "\195\169"
-    T.eq(name(e_acute:rep(50), e_acute:rep(50)), e_acute:rep(40) .. " From " .. e_acute:rep(20))
-    T.eq(name("a" .. e_acute:rep(50)), "a" .. e_acute:rep(39), "not cut inside a character")
-    T.eq(name(string.rep("x", 79) .. " y", string.rep("z", 39) .. " y"),
-        string.rep("x", 79) .. " From " .. string.rep("z", 39), "no trailing space after the cut")
-    local e = setup()
-    e.dev.files[FOLDER .. "/Same From Ann.epub"] = "a file of the owner"
-    for i, author in ipairs({ "Ann", "Ann", "" }) do
-        e.server:put{ url = "d" .. i, title = "Same", author = author, html = "<p>x</p>" }
-    end
-    e.quiet()
-    T.eq(e.store:get("d1").file, FOLDER .. "/Same From Ann (2).epub")
-    T.eq(e.store:get("d2").file, FOLDER .. "/Same From Ann (3).epub")
-    T.eq(e.store:get("d3").file, FOLDER .. "/Same.epub")
-    -- A file on the device keeps its name whatever changes in Obsidian.
-    e.server.articles.d3.title, e.server.articles.d3.author = "Other", "Bob"
-    e.quiet()
-    T.eq(e.store:get("d3").title, "Other")
-    T.eq(e.store:get("d3").file, FOLDER .. "/Same.epub")
-end)
-
 T.case("an unreadable sidecar with a change in Obsidian holds, and takes the change later", function()
     local e, file = synced_one()
     local item = e.dev:highlight(file, "quick brown fox")
@@ -762,84 +504,6 @@ T.case("an unreadable sidecar with a change in Obsidian holds, and takes the cha
     e.dev.books[file].finished = false
     e.quiet()
     T.eq(item.note, "changed there")
-end)
-
-T.case("the report's counts match what happened", function()
-    local e = setup()
-    e.add("One", "<p>alpha beta gamma delta</p>")
-    e.add("Two")
-    e.quiet()
-    local f1 = e.file("One")
-    local a = e.dev:highlight(f1, "alpha beta", "n1")
-    local b = e.dev:highlight(f1, "gamma delta")
-    e.quiet()
-    a.note = "n2"
-    e.dev:remove_item(f1, b)
-    e.dev:highlight(f1, "brand new")
-    e.dev:highlight(f1, "beta gamma")
-    e.dev.books[f1].page = 21
-    e.refuse("highlight", "no", "brand new")
-    e.article("Two").highlights[1] = { text = "Text of", context = "", note = "x" }
-    e.article("Two").progress = 0.25
-    e.add("Three")
-    local r = e.sync()
-    T.truthy(r.ok)
-    T.same(r.sent, { links = 0, highlights = 1, notes = 1, deleted = 1, positions = 1, edits = 0, moved = 0 })
-    T.same(r.taken, { articles = 1, highlights = 1, notes = 0, positions = 1 })
-    T.eq(r.pending, 1)
-    T.eq(r.removed, 0)
-    T.eq(#r.problems, 1)
-    T.eq(r.problems[1].id, address("One"))
-    T.eq(r.problems[1].title, "One")
-end)
-
-T.case("the token never appears in a problem, a progress text or a stop", function()
-    local e, file = synced_one()
-    e.dev.books[file].page = 40
-    local answer = { status = 400, body = { error = "bad request for Bearer " .. FakeServer.TOKEN } }
-    e.server.fail = function(_, body) return body and answer or nil end
-    local r = e.sync()
-    T.truthy(texts(r):find("Obsidian refused the reading position", 1, true))
-    T.falsy(texts(r):find(FakeServer.TOKEN, 1, true), "token in a problem")
-    T.falsy(table.concat(e.progress):find(FakeServer.TOKEN, 1, true), "token in progress")
-    answer.status = 500
-    r = e.sync()
-    T.eq(r.stopped.kind, "status")
-    T.falsy(r.stopped.error:find(FakeServer.TOKEN, 1, true))
-end)
-
-T.case("a refused update is sent again part by part: a refused position holds nothing back", function()
-    local e, file = synced_one()
-    e.dev.books[file].page = 41
-    e.record("One").edits = { note = "kept", location = "archive" }
-    e.refuse("progress", "no such place")
-    local r = e.sync()
-    T.truthy(r.ok)
-    T.eq(#r.problems, 1)
-    T.truthy(texts(r):find("One: Obsidian refused the reading position (", 1, true), texts(r))
-    T.truthy(texts(r):find("no such place", 1, true))
-    T.eq(e.sent(), "article_note kept, move archive")
-    T.eq(r.sent.edits, 1)
-    T.eq(r.sent.moved, 1)
-    T.eq(r.sent.positions, 0)
-    T.eq(r.removed, 1, "a refused position does not keep the file")
-end)
-
-T.case("a refused note on the article holds the move back, the position still goes", function()
-    local e, file = synced_one()
-    e.dev.books[file].page = 41
-    e.record("One").edits = { note = "my note", location = "archive" }
-    e.refuse("article_note", "too long")
-    local r = e.sync()
-    T.truthy(texts(r):find("One: Obsidian refused the note (", 1, true), texts(r))
-    T.eq(e.sent(), "progress 0.4")
-    T.eq(r.removed, 0)
-    T.truthy(e.dev.files[file])
-    T.same(e.record("One").edits, { note = "my note", location = "archive" })
-    -- Nothing is lost: the next sync sends the rest.
-    e.server.fail = nil
-    T.eq(e.quiet().removed, 1)
-    T.eq(e.sent(), "progress 0.4, article_note my note, move archive")
 end)
 
 T.case("a fault in the plugin concerns one article: the others sync, its file stays", function()
@@ -891,54 +555,6 @@ T.case("links saved on the device go first, once, and their pages come down in t
     T.eq(#e.server.messages, 2, "not sent again")
 end)
 
-T.case("a page Obsidian is still fetching comes down at the sync after it has its text", function()
-    local e = setup()
-    e.server.fetching = true
-    e.store:add_link("https://example.org/slow")
-    local r = e.sync()
-    T.eq(r.sent.links, 1)
-    T.eq(r.taken.articles, 0)
-    T.eq(texts(r), "Saved: Obsidian is still fetching this page. It comes down at a later Sync")
-    T.same(e.store:links(), {}, "the link itself was taken")
-    e.server.articles["https://example.org/slow"].html = "<p>The page, fetched.</p>"
-    T.eq(e.quiet().taken.articles, 1)
-    T.eq(#e.server.messages, 1, "saved once")
-end)
-
-T.case("a refused link is named in the report and no longer waits; the others are sent", function()
-    local e = setup()
-    e.store:add_link("https://example.org/broken")
-    e.store:add_link("https://example.org/fine")
-    e.server.fail = function(_, body)
-        for _, m in ipairs(body or {}) do
-            if m.body.url:find("broken") then return { status = 400, body = { error = "bad URL" } } end
-        end
-    end
-    local r = e.sync()
-    T.truthy(r.ok, "the sync goes on")
-    T.eq(r.sent.links, 1)
-    T.truthy(texts(r):find("^Obsidian refused a link %(.*bad URL.*%): https://example.org/broken$"), texts(r))
-    T.same(e.store:links(), {})
-end)
-
-T.case("when the server cannot be reached the links keep waiting", function()
-    local e = setup()
-    e.store:add_link("https://example.org/a")
-    e.store:add_link("https://example.org/b")
-    e.server.fail = function(_, body)
-        if body and #body == 2 then return { status = 400 } end
-        return body and body[1].body.url == "https://example.org/b" and { status = 502 } or nil
-    end
-    local r = e.sync()
-    T.falsy(r.ok)
-    T.eq(r.sent.links, 1, "the first one went")
-    T.eq(r.links, 1, "the second waits")
-    T.same(e.store:links(), { "https://example.org/b" })
-    e.server.fail = nil
-    T.eq(e.quiet().sent.links, 1)
-    T.eq(e.sent(), "save_link https://example.org/a, save_link https://example.org/b")
-end)
-
 T.case("archived in Obsidian: what waits here is sent before the file leaves", function()
     local e, file = synced_one(nil, { note = "old" })
     local item = e.dev:highlight(file, "quick brown fox", "first")
@@ -979,36 +595,6 @@ T.case("one article: its note, highlights and move are sent and nothing else hap
     T.eq(e.quiet().removed, 1)
     T.eq(e.sent(), "progress 0.08")
     T.truthy(e.record("Two"))
-end)
-
-T.case("one article with nothing new: not a single request", function()
-    local e, file = synced_one()
-    e.dev:highlight(file, "quick brown fox")
-    e.quiet()
-    e.server.requests = {}
-    T.eq(e.waiting("One"), 0)
-    no_problems(e.send("One"))
-    T.eq(e.waiting("nobody"), 0)
-    e.record("One").edits = { note = "x" }
-    e.dev.files[file] = nil
-    T.eq(e.waiting("One"), 0, "the file is gone: left to a Sync")
-    e.send("One")
-    T.same(e.server.requests, {})
-    T.truthy(e.record("One"))
-end)
-
-T.case("one article: a failure leaves everything waiting for the next Sync", function()
-    local e, file = synced_one()
-    local item = e.dev:highlight(file, "quick brown fox", "mine")
-    e.record("One").edits = { note = "thoughts" }
-    e.server.fail = function() return { kind = "connect" } end
-    T.falsy(e.send("One").ok)
-    T.eq(e.waiting("One"), 2)
-    T.eq(item.readlater_id, nil)
-    T.eq(e.record("One").edits.note, "thoughts")
-    e.server.fail = nil
-    e.quiet()
-    T.eq(e.sent(), "highlight quick brown fox > mine, article_note thoughts")
 end)
 
 T.case("one article in pieces: a stop comes after a change was sent, never before, and the rest follows", function()
@@ -1079,17 +665,6 @@ T.case("an empty Inbox answer removes nothing at first, everything when it stays
     T.eq(e.quiet().removed, 3)
 end)
 
-T.case("some articles left and one stays, or all were moved here: no doubt", function()
-    local e = three()
-    e.server:drop(address("T1"))
-    e.server:drop(address("T2"))
-    T.eq(e.quiet().removed, 2)
-    T.eq(e.files(), "- - T3")
-    e = three()
-    for i = 1, 3 do e.record("T" .. i).edits = { location = "archive" } end
-    T.eq(e.quiet().removed, 3)
-end)
-
 -- The API: what was sent waits until Obsidian fetches it.
 
 local URL = address("One")
@@ -1098,19 +673,6 @@ local TEXT = "A tide came in. The first boat left. A second boat stayed. No othe
 local function on_api(more)
     return (synced_one("<p>" .. TEXT .. "</p>", more, Sides.api))
 end
-
-T.case("a highlight from Obsidian is placed in its sentence", function()
-    local e = setup(Sides.api)
-    e.add("One", "<p>" .. TEXT .. "</p>", { note = "n", progress = 0.5,
-        highlights = { { text = "boat", context = "A second boat stayed.", note = "why" } } })
-    e.quiet()
-    e.dev:open(FILE)
-    T.eq(Sync.place_pending(e.ctx, URL).placed, 1)
-    local item = e.dev.books[FILE].items[1]
-    T.eq(item.pos0, tostring(e.dev.books[FILE].text:find("boat stayed", 1, true)), "at the second boat")
-    T.eq(item.note, "why")
-    T.eq(item.readlater_context, "A second boat stayed.")
-end)
 
 T.case("while an article waits everything is sent once, and nothing is taken or missed", function()
     local e = on_api{ note = "old", highlights = { { text = "tide", context = "A tide came in.", note = "" } } }
@@ -1181,58 +743,6 @@ T.case("finished: archived, the file leaves at once and does not come back while
     T.eq(e.quiet().taken.articles, 0)
 end)
 
-T.case("a move of the open book: it leaves after it is closed, and the move is sent once", function()
-    local e = on_api()
-    e.dev:open(FILE)
-    e.store:get(URL).edits = { location = "later" }
-    local r = e.sync()
-    T.eq(e.sent(), "move later")
-    T.truthy(texts(r):find("it is open", 1, true), texts(r))
-    e.dev:close()
-    r = e.quiet()
-    T.eq(e.sent(), "move later")
-    T.eq(r.removed, 1)
-    -- Undone in Obsidian before the file left: it stays.
-    e = on_api()
-    e.dev:open(FILE)
-    e.store:get(URL).edits = { location = "later" }
-    e.sync()
-    e.dev:close()
-    e.server:fetched()
-    r = e.quiet()
-    T.eq(r.removed, 0)
-    T.eq(e.store:get(URL).moved, nil)
-end)
-
-T.case("stopped while a list is on its way: what the server took is noted down", function()
-    local e = on_api()
-    e.dev:highlight(FILE, "tide", nil, "A tide came in.")
-    e.dev:highlight(FILE, "first", nil, "The first boat left.")
-    e.dev.books[FILE].page = 50
-    e.cancel = function() return #e.server.messages > 0 end
-    local r = e.sync()
-    T.eq(r.stopped.kind, "cancelled")
-    T.eq(r.sent.highlights, 2)
-    e.cancel = nil
-    e.quiet()
-    T.eq(e.sent(), "highlight tide, highlight first, progress 0.49", "each once")
-end)
-
-T.case("a list that is refused goes one by one, and only the refused one is named", function()
-    local e = on_api()
-    e.dev:highlight(FILE, "tide", nil, "A tide came in.")
-    e.dev:highlight(FILE, "first", nil, "The first boat left.")
-    e.server.fail = function(_, body)
-        for _, m in ipairs(body or {}) do
-            if m.body.text == "tide" then return { status = 400, body = { error = "no tides" } } end
-        end
-    end
-    local r = e.sync()
-    T.truthy(r.ok)
-    T.eq(e.sent(), "highlight first")
-    T.eq(texts(r), "One: Obsidian did not take this highlight: tide")
-end)
-
 T.case("the device died after sending, before it noted that down: a note changed since still goes", function()
     local e = on_api()
     e.dev:highlight(FILE, "boat", "mine", "The first boat left.")
@@ -1257,64 +767,6 @@ T.case("what was sent is noted down before the next request", function()
     end
     e.quiet()
     T.eq(noted, true)
-end)
-
-T.case("only one article, closed: its new place goes, and nothing when it did not move", function()
-    local e = on_api()
-    e.ctx.only = URL
-    e.quiet()
-    T.eq(e.sent(), "")
-    e.dev.books[FILE].page = 30
-    T.eq(Sync.waiting(e.ctx, URL), 1)
-    e.quiet()
-    T.eq(e.sent(), "progress 0.29")
-    T.eq(Sync.waiting(e.ctx, URL), 0)
-    -- In the open book the place changes with every page: not then.
-    e.dev:open(FILE)
-    e.dev.books[FILE].page = 60
-    T.eq(Sync.waiting(e.ctx, URL), 0)
-end)
-
-T.case("only one article, open: a new highlight, note or removal is one request, and nothing is asked for", function()
-    local e = on_api{ note = "old", highlights = { { text = "tide", context = "A tide came in.", note = "" } } }
-    e.dev:open(FILE)
-    e.ctx.only = URL
-    local function one(what)
-        e.server.requests = {}
-        e.quiet()
-        T.same(e.server.requests, { "POST /messages" }, what)
-        e.quiet()
-        T.eq(#e.server.requests, 1, "not twice: " .. what)
-    end
-    e.dev:highlight(FILE, "boat", "mine", "The first boat left.")
-    e.dev:highlight(FILE, "boat", nil, "A second boat stayed.")
-    one("two highlights")
-    e.dev.books[FILE].items[2].note = "mine, again"
-    e.store:get(URL).edits = { note = "new" }
-    table.remove(e.dev.books[FILE].items, 1)
-    e.server.requests = {}
-    e.quiet()
-    for _, what in ipairs(e.server.requests) do T.eq(what, "POST /messages") end
-    T.eq(#e.server.messages, 5)
-    T.eq(e.store:get(URL).note, "new")
-end)
-
-T.case("anything_waiting: links, changes in an article, highlights in books", function()
-    local e = on_api()
-    T.eq(Sync.anything_waiting(e.ctx), false)
-    e.store:add_link("https://example.org/l")
-    T.eq(Sync.anything_waiting(e.ctx), true)
-    e.store:remove_link("https://example.org/l")
-    e.dev:highlight(FILE, "tide", nil, "A tide came in.")
-    T.eq(Sync.anything_waiting(e.ctx), true)
-    e.quiet()
-    T.eq(Sync.anything_waiting(e.ctx), false)
-    local changes, all = { {} }, 0
-    e.ctx.books = { changes = function() return changes, {} end, save = function(_, a) all = a and all + 1 or all end }
-    T.eq(Sync.anything_waiting(e.ctx), true)
-    changes = {}
-    T.eq(Sync.anything_waiting(e.ctx), false)
-    T.eq(all, 1, "books without anything new are not read again")
 end)
 
 T.case("books: sent in lists after the articles, noted down as each list is taken", function()

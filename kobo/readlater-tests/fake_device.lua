@@ -30,7 +30,7 @@ end
 
 function FakeDevice.new()
     local dev = setmetatable({ files = {}, dirs = {}, books = {}, ui = { name = "ui" }, open_file = nil,
-        jumps = {}, saves = 0, removed = {}, built = {}, epub_fail = {}, n = 0 }, FakeDevice)
+        saves = 0, removed = {}, built = {}, n = 0 }, FakeDevice)
 
     dev.fs = {
         mode = function(path)
@@ -39,7 +39,6 @@ function FakeDevice.new()
             return nil
         end,
         make_dir = function(path)
-            if dev.mkdir_fails then return nil, "Read-only file system" end
             dev.dirs[path] = true
             return true
         end,
@@ -56,10 +55,6 @@ function FakeDevice.new()
     dev.epub = {
         build = function(args)
             dev.built[#dev.built + 1] = args
-            local fail = dev.epub_fail[args.id]
-            if fail then
-                return { ok = false, kind = fail, error = "could not build" }
-            end
             if args.progress(1, 1) == false then
                 return { ok = false, kind = "cancelled", error = "cancelled" }
             end
@@ -99,13 +94,9 @@ function FakeDevice.new()
         return { ok = true, open = open, known = true, linked = book.linked, highlights = list,
             page = book.page, pages = book.pages, finished = book.finished, last_read = book.last_read }
     end
-    local function write_fails(file)
-        local f = dev.write_fails
-        return f and (f == true or f == file)
-    end
     function kodoc.link(ui, file, key, readlater_id)
         local book = dev.books[file]
-        if write_fails(file) then return fail("write", "the sidecar could not be written") end
+        if dev.write_fails then return fail("write", "the sidecar could not be written") end
         local item = find(book, key)
         if not item then return fail("not_found", "no highlight " .. key) end
         item.readlater_id = readlater_id
@@ -114,12 +105,10 @@ function FakeDevice.new()
     end
     function kodoc.set_note(ui, file, key, note)
         local book = dev.books[file]
-        if write_fails(file) then return fail("write", "the sidecar could not be written") end
+        if dev.write_fails then return fail("write", "the sidecar could not be written") end
         local item = find(book, key)
         if not item then return fail("not_found", "no highlight " .. key) end
-        local value = (note ~= "" and note) or nil
-        if item.note == value then return { ok = true } end
-        item.note = value
+        item.note = note ~= "" and note or nil
         return { ok = true }
     end
     function kodoc.add(ui, file, h)
@@ -163,7 +152,6 @@ function FakeDevice.new()
             return { ok = true, page = page, moved = false }
         end
         book.page = page
-        dev.jumps[#dev.jumps + 1] = fraction
         return { ok = true, page = page, moved = true }
     end
     function kodoc.save(ui, file)

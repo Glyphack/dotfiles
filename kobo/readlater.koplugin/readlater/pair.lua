@@ -32,7 +32,7 @@ Nothing here shows or logs the code or the secret.
 ]]
 
 local Https = require("readlater.https")
-local codec = require("readlater.jsoncodec")
+local json = require("rapidjson")
 local sha2 = require("ffi/sha2")
 local Text = require("readlater.text")
 local socket = require("socket")
@@ -103,7 +103,7 @@ function Pair.find()
             end
         end
         local data, ip = udp:receivefrom(512)
-        local answer = data and codec.decode(data)
+        local answer = data and json.decode(data)
         if type(answer) == "table" and answer.t == "reading_server" and answer.n == nonce and not seen[ip] then
             seen[ip] = true
             found[#found + 1] = { base = "https://" .. ip .. ":" .. Pair.PORT, fingerprint = answer.fp, open = answer.pair == true }
@@ -127,12 +127,12 @@ local function post(base, path, body, pin)
         method = "POST",
         url = base .. path,
         headers = { ["Content-Type"] = "application/json", Accept = "application/json" },
-        body = codec.encode(body),
+        body = json.encode(body),
         max_bytes = 4096,
         deadline = 15,
         pin = pin,
     }
-    local answer = codec.decode(r.body or "")
+    local answer = json.decode(r.body or "")
     return r, type(answer) == "table" and answer or {}
 end
 

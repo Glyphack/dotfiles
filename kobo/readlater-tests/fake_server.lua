@@ -1,6 +1,6 @@
 --[[
 The server in memory, behind the request function of https.lua, for the tests
-of server.lua and of the sync. The bench runs the real one.
+of the sync.
 
   local s = FakeServer.new(side)
   s.api                       a Server (server.lua) talking to it
@@ -16,7 +16,7 @@ of server.lua and of the sync. The bench runs the real one.
 ]]
 
 local Server = require("readlater.server")
-local codec = require("readlater.jsoncodec")
+local json = require("rapidjson")
 
 local FakeServer = {}
 FakeServer.__index = FakeServer
@@ -36,7 +36,7 @@ end
 
 function FakeServer:put(a)
     if not self.articles[a.url] then table.insert(self.order, a.url) end
-    a.highlights = codec.array(a.highlights or {})
+    a.highlights = json.array(a.highlights or {})
     self.articles[a.url] = a
 end
 
@@ -63,7 +63,7 @@ function FakeServer:waiting()
             out[#out + 1] = m.article
         end
     end
-    return codec.array(out)
+    return json.array(out)
 end
 
 -- The highlight of an article a message is about, and its place.
@@ -78,7 +78,7 @@ end
 function FakeServer:apply(m)
     local a, b = self.articles[m.article], m.body
     if m.kind == "save_link" then
-        self:put{ url = b.url, title = "Saved", html = self.fetching and "" or "<p>A saved page.</p>" }
+        self:put{ url = b.url, title = "Saved", html = "<p>A saved page.</p>" }
     elseif not a then
         return
     elseif m.kind == "highlight" then
@@ -104,7 +104,7 @@ function FakeServer:answer(req)
     local path = req.url:sub(#FakeServer.BASE + 1)
     local what = req.method .. " " .. path
     self.requests[#self.requests + 1] = what
-    local body = req.body and codec.decode(req.body)
+    local body = req.body and json.decode(req.body)
     local other = self.fail and self.fail(what, body)
     if other and other.kind then
         return { ok = false, kind = other.kind, error = other.error }
@@ -117,7 +117,7 @@ function FakeServer:answer(req)
     elseif what == "GET /inbox" then
         local rows = {}
         for i, url in ipairs(self.order) do rows[i] = self.articles[url] end
-        answer = { waiting = self:waiting(), articles = codec.array(rows) }
+        answer = { waiting = self:waiting(), articles = json.array(rows) }
     elseif what == "POST /messages" then
         for _, m in ipairs(body) do
             table.insert(self.messages, m)
@@ -131,7 +131,7 @@ function FakeServer:answer(req)
         status, answer = 404, { error = "There is nothing here." }
     end
     return { ok = status == 200, kind = status ~= 200 and "status" or nil, status = status, headers = {},
-        body = codec.encode(answer) }
+        body = json.encode(answer) }
 end
 
 return FakeServer

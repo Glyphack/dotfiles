@@ -36,32 +36,16 @@ function T.eq(a, b, msg)
     end
 end
 
-function T.near(a, b, eps, msg)
-    eps = eps or 1e-9
-    if type(a) ~= "number" or math.abs(a - b) > eps then
-        error((msg or "numbers differ") .. ": got " .. show(a) .. ", want " .. show(b), 2)
-    end
-end
-
 function T.truthy(v, msg)
     if not v then
         error(msg or "expected a true value", 2)
     end
 end
 
-function T.falsy(v, msg)
-    if v then
-        error((msg or "expected a false value") .. ": got " .. show(v), 2)
-    end
-end
-
 -- Deep equality for plain tables.
 function T.same(a, b, msg, path)
     path = path or "value"
-    if type(a) ~= type(b) then
-        error((msg or "tables differ") .. " at " .. path .. ": " .. show(a) .. " vs " .. show(b), 2)
-    end
-    if type(a) ~= "table" then
+    if type(a) ~= "table" or type(b) ~= "table" then
         if a ~= b then
             error((msg or "tables differ") .. " at " .. path .. ": " .. show(a) .. " vs " .. show(b), 2)
         end
@@ -75,16 +59,6 @@ function T.same(a, b, msg, path)
             error((msg or "tables differ") .. " at " .. path .. "." .. tostring(k) .. ": missing", 2)
         end
     end
-end
-
--- Sorted keys of a table, for comparing field lists.
-function T.keys(t)
-    local out = {}
-    for k in pairs(t) do
-        out[#out + 1] = k
-    end
-    table.sort(out)
-    return out
 end
 
 function T.report()
