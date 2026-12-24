@@ -116,19 +116,15 @@ The icon after a passage opens its entry, and `Show in article` goes back.
 
 ### Kobo
 
-`Reading/Inbox` can be on a Kobo too, see [read-later](../read-later/README.md). With the API: set the address of the server and its token in Dots settings. The token is in Obsidian's secret storage, which does not sync, so set it on each device. Without both nothing is synced.
+`Reading/Inbox` can be on a Kobo too, see [read-later](../read-later/README.md). A program on the Mac, [read-later](../read-later/server/README.md), syncs the files in the vault with it. It has to run, and the Mac has to be awake on the same Wi-Fi when the Kobo syncs. Obsidian does not need to be open: Dots itself sends nothing.
 
-It syncs when you open Obsidian or come back to it, a few seconds after an article comes into Inbox, Later or Archive or moves between them, and with the command `Sync reading`. When you leave or quit Obsidian it sends the Inbox if that changed. Nothing is sent while you read. The server takes 1.9 MB: when the Inbox is larger, the largest articles stay out.
-Articles in the Inbox go to the Kobo with their highlights, notes and position. Videos and articles over 1.9 MB do not.
-
-What you do on the Kobo comes back:
+What you do on the Kobo is in the files right after its sync, and an article that is open shows it:
 
 - Highlights and notes are added to the highlights file. A note that you changed on both sides keeps both texts.
 - Highlights in books go to `Clippings/<book>.md`.
-- The position, moving to Later or Archive, and saved links work like in Obsidian.
-
-Something from the Kobo that cannot be applied is kept in `Reading/Sync problems.md`.
-You only hear about a sync when it fails, once.
+- An article goes to the most recent position.
+- An article moves to Later or Archive.
+- A saved link goes to `Reading/Links.md`, and Dots downloads it when Obsidian is open.
 
 ### Drawings
 

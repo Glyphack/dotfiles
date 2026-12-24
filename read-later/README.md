@@ -4,9 +4,9 @@ Save links with [Obsidian Web Clipper](https://obsidian.md/clipper) into Obsidia
 
 Articles are notes in the vault: `Reading/Inbox` is what I am reading now, `Reading/Later` is saved, `Reading/Archive` is done. Highlights go to `Reading/Highlights`. The format is in [Dots](../obsidian/README.md#reading), the Obsidian plugin.
 
-A KOReader plugin, [readlater.koplugin](../kobo/readlater.koplugin), fetches the Inbox and sends highlights, notes and the position back, through [an API](api/) on your Cloudflare account.
+A KOReader plugin, [readlater.koplugin](../kobo/readlater.koplugin), syncs with a program on the Mac, [read-later](server/README.md). It gives the Kobo the Inbox from the files in the vault, and writes the highlights, notes, positions, moves and saved links of the Kobo into them. They are there right after the sync.
 
-A Sync asks for the whole Inbox in one request, and sends what changed in all articles in one other. The Kobo shows one message meanwhile and says at the end what was done. Tap the message to stop.
+The program has to run, and the Mac has to be awake and on the same Wi-Fi as the Kobo. Obsidian does not need to be open.
 
 ## Install
 
@@ -16,8 +16,8 @@ On the Mac, with the Kobo connected:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/Glyphack/dotfiles/master/read-later/install.sh)"
 ```
 
-It installs Dots in the vault, the plugin on the Kobo and the API on your Cloudflare account. It needs Node, and asks you to log in to Cloudflare the first time. Run it again to update. It says at the end what is left to do.
+It installs Dots in the vault, the plugin on the Kobo and the program in `~/.local/bin`. It needs Node and Go. Run it again to update. It says at the end what is left to do.
 
 To try a branch, take the script from that branch and name it at the end: `-- <owner/repo> <branch>`.
 
-Nothing here starts or deploys by itself.
+Pair the Kobo once: run `read-later pair "$vault"` on the Mac, choose pair in the Read later menu on the Kobo, and type the code it shows into the terminal. After that run `read-later "$vault"`. Nothing starts by itself.
