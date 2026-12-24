@@ -1,6 +1,7 @@
 --[[
-TLS with the server checked before anything is sent, against the authorities
-and its name.
+TLS with the server checked before anything is sent: a server on the internet
+(pictures) against the authorities and its name, the owner's computer by its
+very certificate, kept at pairing (pair.lua).
 ]]
 
 local ssl = require("ssl")
@@ -27,8 +28,8 @@ local function name_matches(host, name)
     return host == name or rest ~= nil and host:match("^[^%.]+(%..+)$") == rest
 end
 
--- What the certificate of a server has against it, as failure kind and text,
--- or nil.
+-- What the certificate of a server on the internet has against it, as failure
+-- kind and text, or nil.
 local function check(conn, cert, host)
     local verified, errors = conn:getpeerverification()
     if not verified then
@@ -47,12 +48,18 @@ end
 
 --[[
 Turns a connected TCP socket into a checked TLS connection to `host`. Every
-step waits at most `timeout` seconds. Returns the connection; or nil, the
+step waits at most `timeout` seconds. pin: the fingerprint of the one
+certificate to accept, whatever name or address it has; true takes any, for
+the first request of pairing.
+Returns the connection and, with a pin, the fingerprint it saw; or nil, the
 failure kind, the error, and the connection when there is one to close.
 ]]
-function Tls.wrap(tcp, host, timeout)
+function Tls.wrap(tcp, host, timeout, pin)
     tcp:setoption("tcp-nodelay", true)
-    local conn, err = ssl.wrap(tcp, {
+    local conn, err = ssl.wrap(tcp, pin and {
+        mode = "client", protocol = "any", verify = "none",
+        options = { "all", "no_sslv2", "no_sslv3", "no_tlsv1", "no_tlsv1_1" },
+    } or {
         mode = "client", protocol = "any", verify = "peer",
         -- So that what is wrong with a certificate is told after the
         -- handshake, in words.
@@ -63,7 +70,7 @@ function Tls.wrap(tcp, host, timeout)
     if not conn then
         return nil, "tls", tostring(err)
     end
-    if not is_ip(host) then
+    if not pin and not is_ip(host) then
         conn:sni(host)
     end
     conn:settimeout(timeout)
@@ -74,6 +81,12 @@ function Tls.wrap(tcp, host, timeout)
     local cert = conn:getpeercertificate()
     if not cert then
         return nil, "cert", "the server sent no certificate", conn
+    elseif pin then
+        local fingerprint = cert:digest("sha256"):lower()
+        if pin ~= true and fingerprint ~= pin then
+            return nil, "cert", "this is not the computer this e-reader is paired with", conn
+        end
+        return conn, fingerprint
     end
     local kind, wrong = check(conn, cert, host)
     if kind then

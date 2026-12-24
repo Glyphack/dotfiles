@@ -1,28 +1,26 @@
 --[[
-The API between the device and Obsidian. It has two requests:
+read-later on the owner's computer, as the device sees it. It reads and
+writes the notes of the Obsidian vault at once and has two requests:
 
   GET /inbox       every article in the Inbox with its text and its
-                   highlights, and `waiting`: the articles with messages that
-                   are not in Obsidian yet. Its ETag is sent back the next
-                   time, and while it is the same the answer is only a 304
+                   highlights. Its ETag is sent back the next time, and while
+                   it is the same the answer is only a 304
   POST /messages   what the owner did on the device, a list of messages
-
-So a waiting article can be older than what the device already sent. The
-engine then sends but takes nothing.
 
 An article's id is its address. A highlight has none on the server:
 Server.highlight_id makes one from the article, the passage and the sentence
 around it, so it is the same each time.
 
 A change needs `about`, what the message must say besides it: for a highlight
-{ article, text, context, was }, for an article { was, read_at }. was is the note the device last knew: Obsidian replaces a note, or
-removes a highlight, only when its file still has that one.
+{ article, text, context, was }, for an article { was, read_at }. was is the
+note the device last knew: a note is replaced, or a highlight removed, only
+when the file still has that one.
 
 Every call is one HTTPS request through the injected client (https.lua), so
 tests pass a fake. Results are { ok = true, ... } or { ok = false, kind,
 error, status }. The kinds this module adds to the transport kinds of the
 client:
-  token         no token set, or the server answered 401 or 403
+  secret        not paired, or the server does not know this device
   rejected      the server refused what was sent: 4xx (error says what it
                 said, shortened). It concerns that message, not the
                 connection
@@ -30,9 +28,9 @@ client:
                 is another server's, and 429
   bad_reply     a 2xx answer that is not what is expected
 
-The access token is a
-secret: it goes into the Authorization header and nowhere else, and is cut
-out of every error text this module returns.
+The secret from pairing goes into the Authorization header and nowhere else,
+and only to the certificate the device is paired with. It is cut out of every
+error text this module returns.
 ]]
 
 local Text = require("readlater.text")
@@ -42,27 +40,27 @@ local bit = require("bit")
 local Server = {}
 Server.__index = Server
 
--- What the server takes in one request (the API's limit is 1.9 MB; some room
--- is left).
+-- What the server takes in one request (its limit is 2 MB; some room is left).
 Server.MAX_BYTES = 1800000
 -- Largest answer read: the Inbox with every text.
 Server.MAX_ANSWER = 16 * 1024 * 1024
 -- Characters of the server's error text kept in an error.
 Server.ERROR_CHARS = 300
+-- The failures after which the computer is looked for on the network: nothing
+-- answers at its address, or another computer does.
+Server.MOVED = { connect = true, timeout = true, resolve = true, cert = true, tls = true }
 
 local function failure(kind, err, status)
     return { ok = false, kind = kind, error = err, status = status }
 end
 
--- Whether `base` is an address the plugin can use: https://host[:port].
-function Server.is_base(base)
-    return (base or ""):match("^[hH][tT][tT][pP][sS]://[%w%.%-]+:?%d*/?$") ~= nil
-end
-
 --[[
 opts:
-  token     the access token
-  base      the address, https://host[:port]
+  base      the address, https://host:port
+  secret    what the computer gave this device at pairing
+  pin       the fingerprint of the certificate of that computer
+  relocate  optional: function(pin) returning the new base when the computer
+            is found at another address, or nil
   kept      optional: the file that keeps the last Inbox, so that it is not
             downloaded again while it is the same
   deadline  passed to every request
@@ -75,9 +73,9 @@ function Server.new(opts)
     return setmetatable(opts, Server)
 end
 
--- `text` shortened on one line, with the token cut out.
+-- `text` shortened on one line, with the secret cut out.
 function Server:clean(text)
-    text = (text or ""):gsub("%s+", " "):gsub((self.token:gsub("%p", "%%%0")), "[token]")
+    text = (text or ""):gsub("%s+", " "):gsub(self.secret, "[secret]")
     return #text > Server.ERROR_CHARS and text:sub(1, Server.ERROR_CHARS) .. "..." or text
 end
 
@@ -87,25 +85,40 @@ answer the caller still has. Returns the client's result for a 2xx answer,
 else a failure of this module's kinds (status 304 when that ETag is right).
 ]]
 function Server:request(method, path, body, etag)
-    if self.token == "" then
-        return failure("token", "no access token is set")
+    -- Without the certificate from pairing nothing is sent.
+    if not self.pin then
+        return failure("secret", "this e-reader is not paired with a computer")
     end
-    local r = self.https.request{
-        method = method,
-        url = self.base .. path,
-        headers = { Authorization = "Bearer " .. self.token, Accept = "application/json", ["If-None-Match"] = etag,
-            ["Content-Type"] = body and "application/json" },
-        body = body and json.encode(body),
-        max_bytes = Server.MAX_ANSWER,
-        deadline = self.deadline,
-    }
+    local function ask()
+        return self.https.request{
+            method = method,
+            url = self.base .. path,
+            headers = { Authorization = "Bearer " .. self.secret, Accept = "application/json", ["If-None-Match"] = etag,
+                ["Content-Type"] = body and "application/json" },
+            body = body and json.encode(body),
+            max_bytes = Server.MAX_ANSWER,
+            deadline = self.deadline,
+            pin = self.pin,
+        }
+    end
+    local r = ask()
+    if not r.ok and self.relocate and Server.MOVED[r.kind] then
+        -- The computer may have another address now. It is looked for once;
+        -- the certificate decides whether it is the one.
+        local base = self.relocate(self.pin)
+        self.relocate = nil
+        if base and base ~= self.base then
+            self.base = base
+            r = ask()
+        end
+    end
     local status = r.status
     if r.ok then
         return r
     elseif r.kind ~= "status" then
         return failure(r.kind, r.error)
-    elseif status == 401 or status == 403 then
-        return failure("token", "the access token was not accepted", status)
+    elseif status == 401 then
+        return failure("secret", "the computer does not know this e-reader", status)
     elseif status == 404 then
         -- No answer of such a server: the address is another one's.
         return failure("status", "HTTP 404, is the address right?", status)
@@ -131,20 +144,19 @@ end
 -- Reading.
 
 -- An article of the server as the engine takes it.
-local function article(a, waiting)
+local function article(a)
     local function text(v)
         return type(v) == "string" and v ~= "" and v or nil
     end
     local highlights = {}
-    -- What the device already sent may be missing in one that waits.
-    for i, h in ipairs(waiting and {} or a.highlights) do
+    for i, h in ipairs(a.highlights) do
         highlights[i] = { id = Server.highlight_id(a.url, h.text, text(h.context)), text = h.text,
             context = text(h.context) or "", note = text(h.note) or "" }
     end
     return {
         id = a.url, title = text(a.title), author = text(a.author), site_name = text(a.site),
         note = text(a.note) or "", progress = tonumber(a.progress) or 0, progress_at = text(a.progress_at),
-        html = text(a.html) or "", waiting = waiting, highlights = highlights,
+        html = text(a.html) or "", highlights = highlights,
     }
 end
 
@@ -165,8 +177,8 @@ end
 
 --[[
 The Inbox: { ok = true, articles }, each { id, title, author, site_name, note,
-progress, progress_at, html, waiting, highlights }, a highlight being { id,
-text, context, note }.
+progress, progress_at, html, highlights }, a highlight being { id, text,
+context, note }.
 ]]
 function Server:inbox()
     local etag, body = read_kept(self.kept)
@@ -177,7 +189,7 @@ function Server:inbox()
     end
     body = same and body or r.body
     local doc, err = json.decode(body)
-    if type(doc) ~= "table" or type(doc.articles) ~= "table" or type(doc.waiting) ~= "table" then
+    if type(doc) ~= "table" or type(doc.articles) ~= "table" then
         if same then
             -- The file is damaged: without it the whole answer comes.
             os.remove(self.kept)
@@ -197,12 +209,9 @@ function Server:inbox()
             end
         end
     end
-    local waiting, articles = {}, {}
-    for _, url in ipairs(doc.waiting) do
-        waiting[url] = true
-    end
+    local articles = {}
     for i, a in ipairs(doc.articles) do
-        articles[i] = article(a, waiting[a.url] == true)
+        articles[i] = article(a)
     end
     return { ok = true, articles = articles }
 end

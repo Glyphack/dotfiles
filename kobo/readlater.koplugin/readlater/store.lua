@@ -11,7 +11,7 @@ A record of an article:
   remote_progress  a position from Obsidian the device has not jumped to yet
   edits            made on the device, not sent yet: { note, location =
                    "archive" or "later" }
-  moved            where the device moved it, while Obsidian still lists it
+  moved            where the device moved it, while its file is still open here
   highlights       { [id] = { text, context, note, state, reason } }: state
                    is placed, pending (waits for the book to be opened) or
                    unplaced (reason: Placement.find's kind)

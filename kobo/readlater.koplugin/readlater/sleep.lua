@@ -81,7 +81,7 @@ end
 
 function Sleep.due(plugin)
     local settings = plugin.shared.settings
-    if not settings:get("sleep_sync") or not settings:has_token() or SyncUI.is_running() then
+    if not settings:get("sleep_sync") or not settings:is_paired() or SyncUI.is_running() then
         return false
     end
     local power = Device:getPowerDevice()

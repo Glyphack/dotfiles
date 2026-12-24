@@ -1,0 +1,127 @@
+--[[
+Settings > Pair with your computer (pair.lua does the exchange).
+
+The owner runs `read-later pair` on the computer and taps here. The computer is looked
+for on the network; when it does not answer, its address can be typed. Then
+the code shows until the owner typed it on the computer, or cancels. When
+it fits, the address, the secret and the certificate are stored and the
+plugin syncs with that computer from then on. The secret is never shown.
+]]
+
+local ButtonDialog = require("ui/widget/buttondialog")
+local Device = require("device")
+local UIManager = require("ui/uimanager")
+local Dialogs = require("readlater.dialogs")
+local Pair = require("readlater.pair")
+local _ = require("gettext")
+local T = require("ffi/util").template
+
+local PairUI = {}
+
+-- Seconds between two questions whether the code was typed.
+PairUI.EVERY = 2
+-- Seconds pairing stays open on the computer.
+PairUI.OPEN = 180
+
+local HOW = _("On the computer, run:\nread-later pair <the folder of your vault>")
+
+-- What to say when pairing did not work.
+function PairUI.failure_text(reason, err)
+    local texts = {
+        closed = _("Pairing is not open on the computer.") .. "\n\n" .. HOW .. "\n\n" .. _("Then tap Pair again, within three minutes."),
+        busy = _("Another e-reader is pairing with the computer right now. Try again in a moment."),
+        wrong_code = _("The code typed on the computer was not the one shown here. Nothing was paired. Tap Pair to try again."),
+        declined = _("Pairing was refused on the computer."),
+        mismatch = _("The computer that answered does not know the code, so it is not the one you typed it on. Nothing was paired. Somebody else on this network may have answered: try again, and on a network you do not trust, do not."),
+    }
+    return texts[reason] or T(_("The computer could not be reached: %1\n\nIt has to be awake and on the same Wi-Fi, with read-later running."), err or reason)
+end
+
+local function with(plugin, base, touchmenu)
+    local done = Dialogs.busy(_("Asking the computer…"))
+    -- What the computer shows for this device.
+    local session, reason, err = Pair.start(base, "Kobo " .. Device.model:gsub("^Kobo_?", ""))
+    done()
+    if not session then
+        Dialogs.tell(PairUI.failure_text(reason, err))
+        return
+    end
+    local running = true
+    local dialog
+    dialog = ButtonDialog:new{
+        title = T(_("Type this code on the computer:\n\n%1\n\nIt waits there for three minutes."), Pair.group(session.code)),
+        title_align = "center",
+        modal = true,
+        dismissable = false,
+        buttons = { { { text = _("Cancel"), callback = function()
+            running = false
+            UIManager:close(dialog)
+        end } } },
+    }
+    UIManager:show(dialog)
+    local left = PairUI.OPEN + 10
+    local function ask()
+        if not running then
+            return
+        end
+        local result = Pair.poll(session)
+        left = left - PairUI.EVERY
+        if result == "waiting" and left > 0 then
+            UIManager:scheduleIn(PairUI.EVERY, ask)
+            return
+        end
+        UIManager:close(dialog)
+        if result == "waiting" then
+            result = { reason = "closed" }
+        end
+        if result.ok then
+            local settings = plugin.shared.settings
+            settings:set("address", result.base)
+            settings:set("pin", result.fingerprint)
+            settings:set("secret", result.secret)
+        end
+        touchmenu:updateItems()
+        Dialogs.tell(result.ok and T(_("Paired with %1. The plugin syncs with Obsidian through that computer now."), result.name ~= "" and result.name or _("the computer"))
+            or PairUI.failure_text(result.reason, result.error))
+    end
+    UIManager:scheduleIn(0, ask)
+end
+
+-- Asks for the address when the computer was not found by itself.
+local function ask_address(plugin, touchmenu, found)
+    Dialogs.ask_text{
+        title = _("Address of your computer"),
+        description = (found and _("Your computer answered, but pairing is not open there.") or _("Your computer did not answer on this network."))
+            .. "\n\n" .. HOW .. "\n\n" .. _("Then tap Pair again. When that does not find it, type the address read-later shows here, like 192.168.1.20:7323."),
+        text = (plugin.shared.settings:get("address") or ""):gsub("^https://", ""),
+        hint = "192.168.1.20:7323",
+        save = function(text)
+            local base = Pair.base_of(text)
+            if not base then
+                return nil, _("That is not an address. It looks like 192.168.1.20:7323.")
+            end
+            UIManager:nextTick(function() with(plugin, base, touchmenu) end)
+            return true
+        end,
+    }
+end
+
+function PairUI.run(plugin, touchmenu)
+    plugin.shared.wifi(_("Waiting for Wi-Fi to pair…"), function()
+        local done = Dialogs.busy(_("Looking for your computer…"))
+        local found = Pair.find()
+        done()
+        for _, server in ipairs(found) do
+            if server.open then
+                with(plugin, server.base, touchmenu)
+                return
+            end
+        end
+        ask_address(plugin, touchmenu, #found > 0)
+    end, {
+        no_wifi = _("Wi-Fi did not connect, so the e-reader could not pair. Check Wi-Fi and try again."),
+        busy = _("Wi-Fi is still connecting from an earlier request. Try again in a moment."),
+    })
+end
+
+return PairUI

@@ -6,10 +6,7 @@ of the sync.
   s.api                       a Server (server.lua) talking to it
   s:put{ url, title, html, note, highlights, progress, ... }
   s:drop(url)                 the article left the Inbox
-  s.messages                  what it was sent
-  s.closed = true             Obsidian is closed, so the messages wait. Else it
-                              is open and applies each one at once
-  s:fetched()                 Obsidian took the messages; returns them
+  s.messages                  what it was sent; each is applied at once
   s.requests                  "GET /inbox" and so on
   s.lose = true               POST /messages is taken, but its answer is lost
   s.fail = function(what, body)  an answer { status, body } or a failure of
@@ -22,14 +19,14 @@ local json = require("rapidjson")
 local FakeServer = {}
 FakeServer.__index = FakeServer
 
-FakeServer.TOKEN = "made-up-token-for-the-tests-0123456789"
+FakeServer.SECRET = "made up for the tests"
 FakeServer.BASE = "https://server.example"
 
 function FakeServer.new()
     local s = setmetatable({ articles = {}, order = {}, messages = {}, requests = {} }, FakeServer)
     s.api = assert(Server.new{
         https = { request = function(req) return s:answer(req) end }, base = FakeServer.BASE,
-        token = FakeServer.TOKEN,
+        secret = FakeServer.SECRET, pin = "made up too",
     })
     return s
 end
@@ -47,24 +44,6 @@ function FakeServer:drop(url)
     end
 end
 
-function FakeServer:fetched()
-    local out = self.messages
-    self.messages = {}
-    return out
-end
-
--- The addresses of the articles with messages that wait.
-function FakeServer:waiting()
-    local out, seen = {}, {}
-    for _, m in ipairs(self.closed and self.messages or {}) do
-        if m.article ~= "" and not seen[m.article] then
-            seen[m.article] = true
-            out[#out + 1] = m.article
-        end
-    end
-    return json.array(out)
-end
-
 -- The highlight of an article a message is about, and its place.
 function FakeServer:highlight(url, text, context)
     local a = self.articles[url]
@@ -73,7 +52,7 @@ function FakeServer:highlight(url, text, context)
     end
 end
 
--- What Obsidian makes of a message.
+-- What the computer makes of a message.
 function FakeServer:apply(m)
     local a, b = self.articles[m.article], m.body
     if m.kind == "save_link" then
@@ -109,18 +88,18 @@ function FakeServer:answer(req)
         return { ok = false, kind = other.kind, error = other.error }
     end
     local status, answer = 200, nil
-    if req.headers.Authorization ~= "Bearer " .. FakeServer.TOKEN then
-        status, answer = 401, { error = "The token is missing or wrong." }
+    if req.headers.Authorization ~= "Bearer " .. FakeServer.SECRET then
+        status, answer = 401, { error = "This Kobo is not paired with this computer." }
     elseif other then
         status, answer = other.status, other.body or { error = "no" }
     elseif what == "GET /inbox" then
         local rows = {}
         for i, url in ipairs(self.order) do rows[i] = self.articles[url] end
-        answer = { waiting = self:waiting(), articles = json.array(rows) }
+        answer = { articles = json.array(rows) }
     elseif what == "POST /messages" then
         for _, m in ipairs(body) do
             table.insert(self.messages, m)
-            if not self.closed then self:apply(m) end
+            self:apply(m)
         end
         if self.lose then
             return { ok = false, kind = "closed", error = "the answer was lost" }

@@ -141,7 +141,7 @@ function ReadLater:guarded(say, action)
 end
 
 function ReadLater:onReadLaterSync()
-    self:guarded(true, function() require("readlater.menu").sync(self) end)
+    self:guarded(true, function() require("readlater.sync_ui").run(self) end)
     return true
 end
 

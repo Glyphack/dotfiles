@@ -49,11 +49,7 @@ saved, and the next run picks up, because every step is safe to repeat.
 Stopping is an error({ sync_stop = ... }) caught in Sync.run, so the steps
 read straight through.
 
-An article can be `waiting`: messages about it are not in Obsidian yet, so
-the server's copy may be older than what was sent. Then everything is sent
-as always, but nothing is taken from it: no note, no highlight, no position,
-no file that is not here. An article that is not in the Inbox takes messages
-too.
+An article that is not in the Inbox takes messages too.
 ]]
 
 local Highlights = require("readlater.highlights")
@@ -151,7 +147,7 @@ local function new_report()
         ok = true,
         sent = { links = 0, highlights = 0, notes = 0, deleted = 0, positions = 0, edits = 0, moved = 0 },
         taken = { articles = 0, highlights = 0, notes = 0, positions = 0 },
-        placed = 0, unplaced = 0, pending = 0, links = 0, waiting = 0, books = 0,
+        placed = 0, unplaced = 0, pending = 0, links = 0, books = 0,
         removed = 0,
         problems = {},
     }
@@ -290,13 +286,9 @@ local function list_inbox(run)
         if record then
             record.missing_since = nil
         end
-        if first and doc.waiting then
-            run.report.waiting = run.report.waiting + 1
-        end
-        -- One that waits and has no record left the device, and Obsidian does
-        -- not know it yet. One that had no text is tried again once it has
-        -- another text (the page may be fetched only later).
-        if first and not doc.waiting and (not record or (record.skipped and record.skipped ~= #doc.html)) then
+        -- One that had no text is tried again once it has another text (the
+        -- page may be fetched only later).
+        if first and (not record or (record.skipped and record.skipped ~= #doc.html)) then
             run.to_download[#run.to_download + 1] = doc
         end
     end
@@ -579,10 +571,10 @@ local function compare_position(run, record, doc, state, update)
         -- Never opened on the device: it has not moved, Obsidian may have.
         here = record.progress or 0
     end
-    -- When the article left the Inbox, or waits, the other side is unknown:
-    -- it has not moved.
+    -- When the article left the Inbox the other side is unknown: it has not
+    -- moved.
     local there = record.progress
-    if doc and not doc.waiting then
+    if doc then
         there = doc.progress
     end
     local verdict, agreed = Position.decide{
@@ -606,7 +598,7 @@ end
 local function compare_note(run, record, doc, update)
     local edits = record.edits or {}
     -- Obsidian's note, or the agreed one while that is not known.
-    local there = doc and not doc.waiting and doc.note or record.note or ""
+    local there = doc and doc.note or record.note or ""
     update.about.was = there
     if not edits.note then
         record.note = there
@@ -640,7 +632,6 @@ local function compare_location(run, record, state, update)
     elseif location then
         add_part(update, "location", location, function()
             edits.location = nil
-            -- Its place in the Inbox shows this only later.
             record.moved = location
             run.moved[record.id] = true
             run.report.sent.moved = run.report.sent.moved + 1
@@ -731,16 +722,9 @@ local function compare(run, id, record)
         state = nil
     end
     d.open = state and state.open
-    -- Moved from here already: it leaves the device now, unless Obsidian has
-    -- seen that and it was put back.
-    if doc and record.moved then
-        if doc.waiting then
-            run.moved[id] = true
-        else
-            record.moved = nil
-        end
-    end
     if doc then
+        -- Moved from here once, and put back in the Inbox.
+        record.moved = nil
         record.title = doc.title or record.title
         record.author = doc.author or record.author
     end

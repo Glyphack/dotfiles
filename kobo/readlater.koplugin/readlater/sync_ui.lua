@@ -15,7 +15,7 @@ takes effect after the request under way.
 
 `plugin` as in menu.lua.
 
-The access token is a secret: no text made here holds it.
+No text made here holds the secret from pairing.
 ]]
 
 local Device = require("device")
@@ -63,30 +63,44 @@ function SyncUI.now()
     return time.to_number(time.boottime_or_monotonic())
 end
 
--- The API (server.lua). hooks: deadline, the seconds one request may take.
+-- The computer (server.lua). hooks: deadline, the seconds one request may
+-- take, and unasked, when the owner did not ask for it.
 function SyncUI.server(plugin, hooks)
     local shared = plugin.shared
     local settings = shared.settings
     return require("readlater.server").new{
         kept = shared.data .. "/api-inbox",
-        token = settings:get("token"),
-        base = settings:get("api_base"),
+        base = settings:get("address"),
+        secret = settings:get("secret"),
+        pin = settings:get("pin"),
         deadline = hooks.deadline or SyncUI.DEADLINE,
+        -- The computer has another address now: found on the network by its
+        -- certificate, and kept. Not while the owner reads and did not ask:
+        -- looking takes two seconds, and away from home it finds nothing.
+        relocate = not hooks.unasked and function(pin)
+            local base = require("readlater.pair").relocate(pin)
+            if base then
+                settings:set("address", base)
+            end
+            return base
+        end,
     }
 end
 
 -- What to say after a call to a server failed (a failure of server.lua).
 function SyncUI.failure_text(r)
-    if r.kind == "token" then
-        return _("The API did not accept the access token. It must be the one the API was set up with.")
+    if r.kind == "secret" then
+        return _("Your computer does not know this e-reader. Pair it again: Settings > Pair with your computer.")
+    elseif r.kind == "cert" then
+        return _("The computer that answers is not the one this e-reader is paired with, so nothing was sent to it. If read-later was set up anew there, pair again: Settings > Pair with your computer.")
     elseif r.kind == "status" then
-        return T(_("The API has trouble of its own right now (%1). Try again later."), r.error)
+        return T(_("Your computer could not do it (%1). Try again later."), r.error)
     elseif r.kind == "bad_reply" then
-        return T(_("The API sent an answer the plugin does not understand: %1"), r.error)
+        return T(_("Your computer sent an answer the plugin does not understand: %1"), r.error)
     elseif r.kind == "save" then
         return T(_("The plugin could not write its own file: %1"), r.error)
     end
-    return T(_("The API could not be reached: %1"), r.error)
+    return T(_("Your computer could not be reached: %1\n\nIt has to be awake and on the same Wi-Fi, with read-later running."), r.error)
 end
 
 -- The library (store.lua), or nil and why it cannot be read.
@@ -143,7 +157,8 @@ end
 --[[
 What the sync engine works with (sync.lua's ctx), or nil and what to tell
 the owner. hooks: progress, cancelled, deadline, only, the one
-article to sync (all optional).
+article to sync, and unasked, when the owner did not ask for it (all
+optional).
 ]]
 function SyncUI.context(plugin, hooks)
     local shared = plugin.shared
@@ -276,7 +291,6 @@ local function standing(report)
         { report.links, _("Links that wait for the next Sync") },
         { report.pending, _("Highlights that wait for their book to be opened") },
         { report.unplaced, _("Highlights not found in the text") },
-        { report.waiting, _("Articles with changes that wait until Obsidian opens") },
     }
 end
 
@@ -399,12 +413,12 @@ function SyncUI.sync(plugin)
     end
 end
 
--- Read later > Sync: needs a token and Wi-Fi, then runs, unless a sync is
+-- Read later > Sync: needs pairing and Wi-Fi, then runs, unless a sync is
 -- running already.
 function SyncUI.run(plugin)
     local shared = plugin.shared
-    if not shared.settings:has_token() then
-        Dialogs.tell(_("The address of the API or its access token is not set yet. Read later > Settings says how."))
+    if not shared.settings:is_paired() then
+        Dialogs.tell(_("This e-reader is not paired with your computer yet. Settings > Pair with your computer says how."))
         return
     end
     shared.wifi(_("Waiting for Wi-Fi to sync with Obsidian…"), function()
@@ -498,6 +512,7 @@ local function send(plugin, id, asked, stop_at)
     local report = SyncUI.engine(plugin, {
         only = id,
         deadline = SyncUI.SEND_DEADLINE,
+        unasked = not asked,
         cancelled = not asked and function(written) return written and SyncUI.now() >= stop_at end or nil,
     })
     if close then
@@ -521,7 +536,7 @@ end
 local schedule
 
 local function send_queue(plugin)
-    if not plugin.shared.settings:has_token() or not plugin.shared.online() then
+    if not plugin.shared.settings:is_paired() or not plugin.shared.online() then
         queue = {}
         return
     end
