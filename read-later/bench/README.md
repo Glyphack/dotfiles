@@ -52,6 +52,6 @@ The plugin in the real KOReader, paired with the server of `../server`, and for 
 KOBO_DRAW=~/projects/kobo-draw ./run.sh drawing   # a drawing on an article, from the Kobo to its highlights in Obsidian
 ```
 
-`drawing` also loads kobo-draw from that checkout and builds its hub, which needs Go. With `main.js`, `manifest.json` and `styles.css` of the [Excalidraw plugin](https://github.com/zsviczian/obsidian-excalidraw-plugin/releases) in `app/obsidian-excalidraw-plugin/`, its screenshots show the drawing too.
+`drawing` also loads kobo-draw from that checkout and builds its hub, which needs Go. Read later sends only the highlight; the bench asks kobo-draw to send the drawing. With `main.js`, `manifest.json` and `styles.css` of the [Excalidraw plugin](https://github.com/zsviczian/obsidian-excalidraw-plugin/releases) in `app/obsidian-excalidraw-plugin/`, its screenshots show the drawing too.
 
 `computer-random` keeps a list as `both-random` does. In it answers get lost, the Kobo dies around a request, and the server is killed in the middle of a sync.

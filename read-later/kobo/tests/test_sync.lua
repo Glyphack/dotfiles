@@ -241,6 +241,28 @@ T.case("notes: changed on the device, in Obsidian, and on both (merged)", functi
     T.eq(e.server.messages[#e.server.messages].body.was, "their text", "was is the note Obsidian has")
 end)
 
+T.case("a note on a highlight that was agreed without one is a change, sent once", function()
+    for _, side in ipairs({ Sides.computer, Sides.api }) do
+        local e, file = synced_one(nil, nil, side)
+        local item = e.dev:highlight(file, "quick brown fox")
+        T.eq(e.quiet().sent.highlights, 1)
+        T.eq(e.sent(), "highlight quick brown fox")
+        item.note = "Written by another plugin"
+        local r = e.quiet()
+        T.eq(r.sent.highlights, 0, "not a second highlight")
+        T.eq(r.sent.notes, 1)
+        local sent = #e.server.messages
+        T.eq(e.server.messages[sent].body.note, "Written by another plugin")
+        T.eq(e.quiet().sent.notes, 0)
+        T.eq(#e.server.messages, sent, "nothing more to send")
+        T.eq(#e.dev.books[file].items, 1)
+        if side == Sides.computer then
+            T.eq(#e.article("One").highlights, 1)
+            T.eq(e.article("One").highlights[1].note, "Written by another plugin")
+        end
+    end
+end)
+
 T.case("a note the device does not take is not stored as agreed", function()
     local e, file = synced_one()
     local item = e.dev:highlight(file, "quick brown fox", "first")

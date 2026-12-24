@@ -61,20 +61,18 @@ local function share()
 end
 
 -- Puts Read later at the top of the Tools tab, in the file browser and in the
--- reader. Draw (kobo-draw) puts itself first the same way, so with both
--- installed Draw comes first whichever loads first.
+-- reader: just above KOReader's own first entry, so below what plugins that
+-- loaded earlier put there.
 local function pin_to_tools()
+    local util = require("util")
     for __, name in ipairs({ "ui/elements/filemanager_menu_order", "ui/elements/reader_menu_order" }) do
         local tools = require(name).tools
-        local at, pinned = 1, false
-        for i, id in ipairs(tools) do
-            pinned = pinned or id == "readlater"
-            if id == "kobodraw" then
-                at = i + 1
-            end
-        end
-        if not pinned then
-            table.insert(tools, at, "readlater")
+        if not util.arrayContains(tools, "readlater") then
+            -- The file once more, because plugins change the loaded order.
+            local ok, first = pcall(function()
+                return dofile(assert(package.searchpath(name, package.path))).tools[1]
+            end)
+            table.insert(tools, ok and util.arrayContains(tools, first) or 1, "readlater")
         end
     end
 end

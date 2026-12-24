@@ -7,6 +7,7 @@ local L = dofile(B.bench .. "/scenarios/lib_obsidian.lua")(B)
 local Api = require("readlater.server")
 local Event = require("ui/event")
 local Menu = require("readlater.menu")
+local UIManager = require("ui/uimanager")
 local rapidjson = require("rapidjson")
 
 -- A picture of each report takes longer than the sync.
@@ -293,6 +294,19 @@ function DO.draw(a)
     B.sleep(1)
     B.close_dialogs()
     return { note = ui.annotation.annotations[index].note or "" }
+end
+
+-- What Draw sends by itself: its drawings, to its own program on the Mac.
+function DO.draw_send()
+    local answer
+    UIManager:broadcastEvent(Event:new("KoboDrawSendNotes", function(result) answer = result end))
+    return answer or { ok = false, reason = "nobody answered", sent = 0 }
+end
+-- The first entries of Tools, as the menu shows them.
+function DO.tools()
+    local ui = B.ui() or B.fm()
+    local _, _, tab = L.find_entry(ui.menu)
+    return { first = L.texts({ tab[1], tab[2], tab[3] }) }
 end
 
 local last = { hello = B.worker_control_url }

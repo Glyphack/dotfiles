@@ -1,7 +1,6 @@
 --[[
-Pairing with the reading server on the owner's computer, and finding that
-computer on the network at home. The way of kobo-draw (pairing.lua and
-discovery.lua there), over HTTPS requests.
+Pairing with the reading server on the owner's computer, over HTTPS
+requests, and finding that computer on the network at home.
 
 Pairing. The owner runs `pair` on the computer, which opens pairing there for
 three minutes, and taps Pair here.

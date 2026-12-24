@@ -27,9 +27,6 @@ given again.
 
 Blocking: the caller shows a message first. LuaSocket and LuaSec come in
 as a `net` table { socket, ssl }, so tests can pass fakes.
-
-The same client as kobo-draw's https_get.lua, with methods,
-headers and bodies added.
 ]]
 
 local Tls = require("readlater.tls")

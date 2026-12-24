@@ -134,7 +134,7 @@ You only hear about a sync when it fails, once.
 
 Drawings come from [kobo-draw](https://github.com/glyphack-morph/kobo-draw), an app for the pen on the Kobo with its own program on the Mac. Let that program write in the vault, for example in `excalidraw/`, and draw on an article: select text, `Draw note`.
 
-There is one drawing for each article or book. Dots puts it at the top of the highlights file, and the article has a button that opens it. `Sync` in Read later also sends the drawings, and a drawing you change on the Kobo changes here. To see it as a drawing you need the Excalidraw plugin.
+There is one drawing for each article or book. Dots puts it at the top of the highlights file, and the article has a button that opens it. kobo-draw sends the drawings itself, with its `Sync notes` or its option to send when the Kobo goes to sleep, and a drawing you change on the Kobo changes here. A highlight with a drawing comes with Read later's `Sync` like any other, with the note kobo-draw gave it. To see it as a drawing you need the Excalidraw plugin.
 
 A drawing is found by its title, so two articles with the same title show the same drawings. Take the drawing out of the highlights and it stays out until it changes again.
 

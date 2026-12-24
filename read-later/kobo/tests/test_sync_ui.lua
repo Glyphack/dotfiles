@@ -274,30 +274,6 @@ T.case("the report: every count that is not zero, nothing to do, a stop with its
     T.falsy(text:find("Nothing had changed", 1, true))
 end)
 
-T.case("after a good sync kobo-draw is asked for its drawings, and the report says what came of it", function()
-    local p = plugin()
-    local function sync(result, engine_report)
-        local asked = 0
-        KO.draw = result and function(callback)
-            asked = asked + 1
-            callback(result)
-        end
-        with_engine({ run = function() return engine_report or report() end }, function() SyncUI.run(p) end)
-        KO.draw = nil
-        return KO.top().text, asked
-    end
-    local nothing = "Sync finished.\nNothing had changed on either side."
-    T.eq(sync(nil), nothing, "without kobo-draw")
-    T.eq(sync{ ok = true, sent = 2 }, "Sync finished.\n\nPages of drawings sent: 2")
-    T.eq(sync{ ok = true, sent = 0 }, nothing)
-    T.eq(sync{ ok = false, reason = "not_paired", sent = 0 }, nothing, "kobo-draw without a Mac")
-    T.eq(sync{ ok = false, reason = "no_answer", sent = 0 },
-        nothing .. "\n\nDraw could not reach the Mac. New drawings go with the next Sync.")
-    local _, asked = sync({ ok = true, sent = 1 },
-        report{ ok = false, stopped = { kind = "timeout", error = "no answer", step = "documents" } })
-    T.eq(asked, 0, "not after a sync that stopped")
-end)
-
 T.case("a report with problems opens as a text to page through", function()
     local p = plugin()
     with_engine({

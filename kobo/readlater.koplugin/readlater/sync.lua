@@ -190,8 +190,8 @@ end
 
 -- folder/<file name>.epub for a new article, with " (2)", " (3)" when the
 -- file exists or another record uses that path. A file that is there keeps
--- its name for good: kobo-draw's page notes name their book by its path, and
--- Draw could not open them from its list any more after a rename.
+-- its name for good: other plugins may know a book by its path, and would lose
+-- what they keep about it after a rename.
 local function file_path(run, folder, doc)
     local used = {}
     for _, record in run.store:each() do

@@ -62,12 +62,6 @@ UIManager.event_handlers = {}
 function UIManager:scheduleIn(seconds, fn)
     KO.tasks[#KO.tasks + 1] = { at = KO.clock + seconds, fn = fn }
 end
--- KO.draw(callback), when a test sets it, is kobo-draw next to this plugin.
-function UIManager:broadcastEvent(event)
-    if event.handler == "onKoboDrawSendNotes" and KO.draw then
-        KO.draw(event.args[1])
-    end
-end
 function UIManager:nextTick(fn) self:scheduleIn(0, fn) end
 function UIManager:unschedule(fn)
     local found = false
@@ -176,7 +170,6 @@ local stubs = {
     ["ui/widget/buttondialog"] = widget("ButtonDialog"),
     ["ui/widget/notification"] = widget("Notification"),
     ["ui/widget/textviewer"] = widget("TextViewer"),
-    ["ui/event"] = { new = function(_, name, ...) return { handler = "on" .. name, args = { ... } } end },
     ["ui/uimanager"] = UIManager,
     ["ui/trapper"] = Trapper,
     ["pluginshare"] = KO.PluginShare,
