@@ -105,6 +105,7 @@ const OPERATIONS = [
 		const state = await kobo.do('state');
 		check('the Inbox is on the Kobo, and not Later', state.length === 5 && r.taken.articles === 5 && !state.some(({ url }) => url.includes('waits')), state.map(({ url }) => url));
 		check('with one request', same(names(requests), ['GET /inbox 200']), names(requests));
+		check('without kobo-draw the report says nothing about drawings', !/draw/i.test(r.said), r.said);
 	},
 	async function fromKobo() {
 		chapter('Highlights made on the Kobo');

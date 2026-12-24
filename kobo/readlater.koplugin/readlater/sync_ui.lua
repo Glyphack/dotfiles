@@ -18,6 +18,7 @@ The access token is a secret: no text made here holds it.
 ]]
 
 local Device = require("device")
+local Event = require("ui/event")
 local PluginShare = require("pluginshare")
 local Trapper = require("ui/trapper")
 local UIManager = require("ui/uimanager")
@@ -325,6 +326,7 @@ local function counts(report)
         { taken.notes, _("Notes taken from Obsidian") },
         { taken.positions, _("Reading positions taken from Obsidian") },
         { report.placed, _("Highlights placed in their books") },
+        { report.drawings or 0, _("Pages of drawings sent") },
     }
 end
 
@@ -370,6 +372,10 @@ function SyncUI.report_text(report)
         lines[#lines + 1] = _("Nothing had changed on either side.")
     end
     block(standing(report))
+    if report.drawings_wait then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = _("Draw could not reach the Mac. New drawings go with the next Sync.")
+    end
     if #problems > 0 then
         lines[#lines + 1] = ""
         lines[#lines + 1] = T(_("To look at (%1):"), #problems)
@@ -389,6 +395,16 @@ function SyncUI.show_report(report)
     end
 end
 
+-- Asks kobo-draw, when it is installed, to send its drawings to the Mac, which
+-- puts them in the vault. It asks nothing and does not turn Wi-Fi on. What it
+-- cannot send now goes the next time.
+local function send_drawings(report)
+    UIManager:broadcastEvent(Event:new("KoboDrawSendNotes", function(result)
+        report.drawings = result.sent
+        report.drawings_wait = result.reason == "no_answer" or result.reason == "failed"
+    end))
+end
+
 -- The sync itself, inside Trapper (see the top).
 function SyncUI.sync(plugin)
     local stopped = false
@@ -403,6 +419,9 @@ function SyncUI.sync(plugin)
         progress = progress,
         cancelled = function() return stopped end,
     })
+    if report and report.ok then
+        send_drawings(report)
+    end
     Trapper:reset()
     SyncUI.remember(plugin, false, report and SyncUI.report_text(report) or why, report and report.ok)
     if report then

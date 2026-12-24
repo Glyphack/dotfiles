@@ -251,6 +251,16 @@ T.case("read: a closed book from its sidecar", with_env(function(e)
     T.eq(Kodoc.read(nil, BOOK).linked, true)
 end))
 
+T.case("read: the note kobo-draw writes on a highlight with a drawing is not a note", with_env(function(e)
+    local function note_of(extra)
+        e.files[SIDECAR] = sidecar{ annotations = { highlight(B.datetime, B.pos0, B.pos1, B.text, extra) } }
+        return Kodoc.read(nil, BOOK).highlights[1].note
+    end
+    T.eq(note_of{ kobodraw_drawing = true, note = "Drawing in Draw" }, nil)
+    T.eq(note_of{ kobodraw_drawing = true, note = "my own words" }, "my own words")
+    T.eq(note_of{ note = "Drawing in Draw" }, "Drawing in Draw", "typed by the owner")
+end))
+
 T.case("read: finished, no position yet", with_env(function(e)
     e.files[SIDECAR] = sidecar({ summary = { status = "complete" }, percent_finished = false, doc_pages = false })
     local r = Kodoc.read(nil, BOOK)

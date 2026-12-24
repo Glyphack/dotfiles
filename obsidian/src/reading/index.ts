@@ -19,7 +19,7 @@ import {
 } from 'obsidian';
 import { editFile, ensureFolder, freePath } from '../vault';
 import { Double, TidyModal } from './tidy';
-import { drawingKey } from './drawings';
+import { drawingKey, subjectOf, subjectsOf } from './drawings';
 import { fetchPage } from './fetch';
 import {
 	Highlight,
@@ -477,18 +477,29 @@ export class Reading {
 	}
 
 	// Drawings. kobo-draw writes one file for each book on the Kobo, with the
-	// title of the book in a link. An article is a book there.
+	// title of the book, and for an article also its `link`.
 
 	/** What a drawing is about. Null when the file is not a drawing of a book. */
 	private drawingOf(file: TFile): string | null {
-		const book = this.property(file, 'kobodraw-id') ? this.property(file, 'book') : null;
-		return typeof book === 'string' ? drawingKey(book) : null;
+		return this.property(file, 'kobodraw-id')
+			? subjectOf(this.property(file, 'link'), this.property(file, 'book'))
+			: null;
+	}
+
+	/** What a drawing on this article is about. */
+	private drawingSubjects(article: TFile): string[] {
+		const url = this.urlOf(article);
+		return url === null ? [] : subjectsOf(url, this.text(article, 'title') || article.basename);
 	}
 
 	/** The drawing on an article, to open it. */
 	drawing(article: TFile): TFile | null {
-		const key = drawingKey(this.text(article, 'title') || article.basename);
-		return this.app.vault.getMarkdownFiles().find((file) => this.drawingOf(file) === key) ?? null;
+		const files = this.app.vault.getMarkdownFiles();
+		return (
+			this.drawingSubjects(article)
+				.map((subject) => files.find((file) => this.drawingOf(file) === subject))
+				.find((file) => file) ?? null
+		);
 	}
 
 	/** Those that changed while Obsidian was closed. */
@@ -504,9 +515,9 @@ export class Reading {
 	 * for each change. One you take out of the highlights stays out until then.
 	 */
 	private async showDrawing(drawing: TFile): Promise<void> {
-		const key = this.drawingOf(drawing);
+		const subject = this.drawingOf(drawing);
 		const seen = (this.app.loadLocalStorage(DRAWINGS_SEEN) ?? {}) as Record<string, number>;
-		if (!key || seen[drawing.path] === drawing.stat.mtime) {
+		if (!subject || seen[drawing.path] === drawing.stat.mtime) {
 			return;
 		}
 		this.app.saveLocalStorage(DRAWINGS_SEEN, { ...seen, [drawing.path]: drawing.stat.mtime });
@@ -514,9 +525,9 @@ export class Reading {
 			addDrawing(text, this.app.metadataCache.fileToLinktext(drawing, folder));
 		for (const file of this.app.vault.getMarkdownFiles()) {
 			const url = this.urlOf(file);
-			if (url !== null && drawingKey(this.text(file, 'title') || file.basename) === key) {
+			if (url !== null && this.drawingSubjects(file).includes(subject)) {
 				await this.changeHighlights(url, show(HIGHLIGHTS));
-			} else if (file.path.startsWith(`${BOOKS}/`) && drawingKey(this.text(file, 'book')) === key) {
+			} else if (file.path.startsWith(`${BOOKS}/`) && drawingKey(this.text(file, 'book')) === subject) {
 				await this.inOrder(() => editFile(this.app, file.path, show(BOOKS)));
 			}
 		}

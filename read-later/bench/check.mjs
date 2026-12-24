@@ -270,6 +270,44 @@ try {
 	await sleep(1500);
 	check('removed on archive', !progress()['https://example.com/long'], progress());
 	check('the highlights file stays', exists(FILE));
+
+	console.log('\nDrawings, without kobo-draw and without Excalidraw');
+	const inInbox = (name, url, title) => write(`Reading/Inbox/${name}.md`, SHORT(url, title));
+	inInbox('Monday', 'https://example.com/monday', 'The News');
+	inInbox('Tuesday', 'https://example.com/tuesday', 'The News');
+	inInbox('Old', 'https://example.com/old', 'Old one');
+	write('Reading/Inbox/No source.md', '---\ntitle: No source\n---\nSaved by hand.\n');
+	write('Clippings/Dune.md', '---\nbook: Dune\nfile: Dune.epub\n---\n\n***\n\n> spice\n\n***\n');
+	await sleep(1500);
+	const draw = (name, book, link, folder = 'excalidraw') =>
+		write(`${folder}/${name}.excalidraw.md`, `---\nexcalidraw-plugin: parsed\nsource: kobo-draw\nkobodraw-id: ${name}\nbook: "[[${book}]]"\n${link === undefined ? '' : `link: ${link}\n`}---\n`);
+	draw('tuesday', 'The News', 'https://example.com/tuesday?utm_source=x');
+	draw('gone', 'The News', 'https://example.com/gone');
+	draw('old', 'Old one');
+	draw('empty', 'Old one', '');
+	draw('number', 'Old one', '7');
+	draw('list', 'Old one', '[https://example.com/monday]');
+	draw('words', 'Old one', 'not a link');
+	draw('dune', 'Dune');
+	draw('by-hand', 'No source');
+	await sleep(3000);
+	const shows = (file) => (exists(file) ? [...read(file).matchAll(/!\[\[(.*?)\.excalidraw\]\]/g)].map(([, name]) => name).sort().join() : 'no file');
+	const shownIn = ['Monday', 'Tuesday', 'Old', 'No source'].map((name) => shows(`Reading/Highlights/${name}-highlights.md`));
+	check('with a link: at that article only, and nowhere when there is none', shownIn[0] === 'no file' && shownIn[1] === 'tuesday', shownIn);
+	check('without a link, or with one that is no address: by the title', shownIn[2] === 'empty,list,number,old,words', shownIn);
+	check('a note without a source has none', shownIn[3] === 'no file' && read('Reading/Inbox/No source.md').endsWith('---\nSaved by hand.\n'), shownIn);
+	check('a book of your own has its drawing, and its highlights as they were', shows('Clippings/Dune.md') === 'dune' && read('Clippings/Dune.md').endsWith('> spice\n\n***\n'), read('Clippings/Dune.md'));
+	const opens = await o.eval(`(() => { const { reading } = app.plugins.plugins.dots; return ['Monday', 'Tuesday', 'No source'].map((name) => reading.drawing(app.vault.getFileByPath('Reading/Inbox/' + name + '.md'))?.basename ?? ''); })()`);
+	check('the button opens the same one', opens.join() === ',tuesday.excalidraw,', opens);
+	draw('between', 'The News', 'https://example.com/tuesday', 'Reading/Inbox');
+	await sleep(1500);
+	const known = await o.eval(`(async () => { const { reading } = app.plugins.plugins.dots; return [reading.urlOf(app.vault.getFileByPath('Reading/Inbox/between.excalidraw.md')), reading.article('https://example.com/tuesday').path, ...(await reading.inbox()).map(({ url }) => url)]; })()`);
+	check('a drawing between the articles is none, and does not go to the Kobo',
+		known.join() === ',Reading/Inbox/Tuesday.md,https://example.com/monday,https://example.com/old,https://example.com/tuesday', known);
+	await o.eval(`document.querySelectorAll('.notice').forEach((el) => el.remove())`);
+	await o.command('tidy-reading');
+	await sleep(800);
+	check('nor is it double for Tidy reading', await o.eval(`!document.querySelector('.modal') && [...document.querySelectorAll('.notice')].some((el) => el.textContent === 'No article is saved twice.')`));
 	check('no errors in the console', o.errors.length === 0, o.errors.join('\n'));
 } catch (error) {
 	failed++;

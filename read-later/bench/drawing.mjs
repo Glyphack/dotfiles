@@ -1,6 +1,5 @@
 // A drawing made with kobo-draw on an article: from the Kobo, through kobo-draw's own hub, to the
-// highlights of the article in the real Obsidian. The highlight under it goes with Read later, the
-// drawing with kobo-draw. KOBO_DRAW is a checkout of kobo-draw.
+// highlights of the article in the real Obsidian. KOBO_DRAW is a checkout of kobo-draw.
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,10 +22,13 @@ const until = async (isSo, ms = 15000) => {
 };
 
 const A = 'https://example.com/houses';
+const TWIN = 'https://example.com/houses-again';
 const TITLE = 'The Houses: a "short" story?';
 const NOTE = 'Reading/Inbox/The Houses.md';
 const MARKS = 'Reading/Highlights/The Houses-highlights.md';
+const TWIN_MARKS = 'Reading/Highlights/The Houses again-highlights.md';
 const marks = () => (exists(MARKS) ? read(MARKS) : '');
+const twinMarks = () => (exists(TWIN_MARKS) ? read(TWIN_MARKS) : '');
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'read-later-hub-'));
 const program = path.join(work, 'hub');
@@ -43,11 +45,14 @@ const stopHub = async () => {
 	hub.kill();
 	await ended;
 };
-const NOTHING = 'Nothing had changed on either side.';
+const linkOf = (file) => /^link: *"?([^"\n]*)/m.exec(read(`excalidraw/${file}`).split('\n---\n')[0])?.[1];
 const strokes = () => list('excalidraw').map((file) => read(`excalidraw/${file}`)).join('\n');
 
 freshVault();
-write(NOTE, houses(A, 'The Houses').replace(/^title:.*$/m, `title: '${TITLE}'`));
+const article = (url) => houses(url, 'The Houses').replace(/^title:.*$/m, `title: '${TITLE}'`);
+write(NOTE, article(A));
+// Another article with the same title.
+write('Reading/Inbox/The Houses again.md', article(TWIN));
 // The real Excalidraw, when it is there (README.md).
 const EXCALIDRAW = path.join(import.meta.dirname, 'app/obsidian-excalidraw-plugin');
 if (fs.existsSync(EXCALIDRAW)) {
@@ -67,7 +72,7 @@ try {
 	const inFiles = (await kobo.do('tools')).first;
 	check('in Tools of the file browser Draw is first, Read later second', inFiles.startsWith('Draw | Read later | '), inFiles);
 	let r = await kobo.do('sync');
-	check('the article comes to the Kobo', r.ok && r.taken.articles === 1, r.said);
+	check('without a Mac in kobo-draw a sync says nothing about drawings', r.ok && !/draw/i.test(r.said), r.said);
 
 	const window = spawn(program, ['pair', ...flags], { stdio: ['pipe', 'pipe', 'inherit'] });
 	await sleep(1000);
@@ -86,22 +91,17 @@ try {
 	check('kobo-draw writes its own note on the highlight', drawn.note === 'Drawing in Draw', drawn);
 	await kobo.do('close');
 	r = await kobo.do('sync');
-	check('the article syncs, without a word about the drawing', r.ok && r.sent.highlights === 1 && !/draw/i.test(r.said), r.said);
-	const entries = () => desk.run(`return (await reading.highlightsOf('${A}')).entries.map(({ text, note }) => [text, note])`);
-	const only = JSON.stringify([[SENTENCE(12), 'Drawing in Draw']]);
-	await desk.seen();
-	check('the highlight is in the vault as any other, with that note', JSON.stringify(await entries()) === only, marks());
-	const synced = marks();
-	r = await kobo.do('sync');
-	check('a second sync changes nothing', r.said.includes(NOTHING) && marks() === synced, r.said);
-	check('and no drawing came with it', list('excalidraw').length === 0, list('excalidraw'));
+	check('the Mac does not answer: the article syncs, and the report says that drawings wait', r.ok && r.sent.highlights === 1 && r.said.includes('Draw could not reach the Mac'), r.said);
+	check('the highlight is in the vault, without that note', marks().includes(`> ${SENTENCE(12)}`) && !marks().includes('Drawing in Draw'), marks());
 	await startHub();
-	r = await kobo.do('draw_send');
-	check('kobo-draw sends it', r.ok && r.sent === 2, r);
+	r = await kobo.do('sync');
+	check('the next sync sends it', r.said.includes('Pages of drawings sent: 2'), r.said);
 	check('one file for the article', await until(() => list('excalidraw').length === 1 && strokes().includes('firststroke')), list('excalidraw'));
 	const [file] = list('excalidraw');
 	const link = `![[${file.replace(/\.md$/, '')}]]`;
+	check('its link is the address of the article', linkOf(file) === A, read(`excalidraw/${file}`).slice(0, 600));
 	check('Obsidian shows it at the top of the highlights', await until(() => marks().includes(`---\n\n${link}\n\n`)), marks());
+	check('and not at the other article with this title', twinMarks() === '', twinMarks());
 	check('and it is not the note about the article', (await desk.run(`return (await reading.highlightsOf('${A}')).note`)) === '');
 
 	console.log('\nin Obsidian');
@@ -124,17 +124,28 @@ try {
 	await kobo.do('draw', { text: SENTENCE(12), id: 'secondstroke', y: 600 });
 	await kobo.do('close');
 	await startHub();
-	r = await kobo.do('draw_send');
-	check('the change is sent', r.ok && r.sent === 2, r);
+	r = await kobo.do('sync');
+	check('the change is sent', r.said.includes('Pages of drawings sent: 2'), r.said);
 	check('into the same file, with both strokes', await until(() => strokes().includes('secondstroke')) && strokes().includes('firststroke') && list('excalidraw').length === 1, list('excalidraw'));
 	await sleep(1000);
 	check('the highlights are as they were', marks() === before, marks());
 	r = await kobo.do('sync');
-	check('for Read later nothing changed', r.said.includes(NOTHING) && marks() === before, r.said);
-	await desk.seen();
-	check('in Obsidian: still one highlight with its note', JSON.stringify(await entries()) === only, marks());
-	const { highlights, note } = (await kobo.do('state'))[0];
+	check('a sync without a change sends nothing', !/draw/i.test(r.said), r.said);
+	const { highlights, note } = (await kobo.do('state')).find(({ url }) => url === A);
 	check('on the Kobo: one highlight with its note, and no note about the article', highlights.length === 1 && highlights[0].note === 'Drawing in Draw' && note === '', { highlights, note });
+
+	console.log('\nthe other article with the same title');
+	await kobo.do('open', { url: TWIN });
+	await kobo.do('draw', { text: SENTENCE(20), id: 'twinstroke', y: 300 });
+	await kobo.do('close');
+	await kobo.do('sync');
+	check('has a drawing of its own', await until(() => list('excalidraw').some((name) => linkOf(name) === TWIN)) && list('excalidraw').length === 2, list('excalidraw').map(linkOf));
+	const twin = list('excalidraw').find((name) => linkOf(name) === TWIN);
+	const twinLink = `![[${twin?.replace(/\.md$/, '')}]]`;
+	check('Obsidian shows it there', await until(() => twinMarks().includes(twinLink)) && !twinMarks().includes(link), twinMarks());
+	check('and the first article keeps its own', marks().includes(link) && !marks().includes(twinLink), marks());
+	const opens = async (url) => desk.run(`return reading.drawing(reading.article('${url}'))?.name`);
+	check('each button opens its own', (await opens(A)) === file && (await opens(TWIN)) === twin, [await opens(A), await opens(TWIN)]);
 
 	console.log('\nyour own hand');
 	write(MARKS, marks().replace(`${link}\n\n`, ''));
@@ -156,7 +167,7 @@ try {
 	await kobo.do('open', { url: A });
 	await kobo.do('draw', { text: SENTENCE(12), id: 'thirdstroke', y: 900 });
 	await kobo.do('close');
-	await kobo.do('draw_send');
+	await kobo.do('sync');
 	check('a change that comes while Obsidian is closed', await until(() => strokes().includes('thirdstroke')));
 	await again();
 	check('shows it again when Obsidian starts', marks().includes(link), marks());
