@@ -268,12 +268,6 @@ export class ReadingView {
 				article.progress = progress;
 				article.at = Date.now();
 				article.scrolledAt = new Date(article.at).toISOString();
-				// Another tab with the same article stays where it is.
-				for (const { article: other } of this.tabs.values()) {
-					if (other?.url === article.url && other.at !== null) {
-						other.at = article.at;
-					}
-				}
 				this.saveSoon();
 			}
 		}
