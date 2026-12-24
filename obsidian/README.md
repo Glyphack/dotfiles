@@ -118,7 +118,7 @@ The icon after a passage opens its entry, and `Show in article` goes back.
 
 `Reading/Inbox` can be on a Kobo too, see [read-later](../read-later/README.md). With the API: set the address of the server and its token in Dots settings. The token is in Obsidian's secret storage, which does not sync, so set it on each device. Without both nothing is synced.
 
-It syncs when you open Obsidian or come back to it, and with the command `Sync reading`. When you leave or quit Obsidian it sends the Inbox if that changed. Nothing is sent while you read. The server takes 1.9 MB: when the Inbox is larger, the largest articles stay out.
+It syncs when you open Obsidian or come back to it, a few seconds after an article comes into Inbox, Later or Archive or moves between them, and with the command `Sync reading`. When you leave or quit Obsidian it sends the Inbox if that changed. Nothing is sent while you read. The server takes 1.9 MB: when the Inbox is larger, the largest articles stay out.
 Articles in the Inbox go to the Kobo with their highlights, notes and position. Videos and articles over 1.9 MB do not.
 
 What you do on the Kobo comes back:
