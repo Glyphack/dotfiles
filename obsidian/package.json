@@ -11,8 +11,7 @@
         "install-vault": "npm ci && npm run build && mkdir -p \"$vault/.obsidian/plugins/dots\" && cp main.js manifest.json styles.css \"$vault/.obsidian/plugins/dots/\"",
         "version": "node version-bump.mjs && git add manifest.json versions.json",
         "lint": "eslint .",
-        "test": "vitest run",
-        "test:pages": "node test/download-pages.mjs && vitest run test/pages.test.ts"
+        "test": "vitest run"
     },
     "keywords": [],
     "license": "0-BSD",

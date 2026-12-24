@@ -50,11 +50,11 @@ end
 Turns a connected TCP socket into a checked TLS connection to `host`. Every
 step waits at most `timeout` seconds. pin: the fingerprint of the one
 certificate to accept, whatever name or address it has; true takes any, for
-the first request of pairing. cafile: instead of KOReader's own authorities.
+the first request of pairing.
 Returns the connection and, with a pin, the fingerprint it saw; or nil, the
 failure kind, the error, and the connection when there is one to close.
 ]]
-function Tls.wrap(tcp, host, timeout, pin, cafile)
+function Tls.wrap(tcp, host, timeout, pin)
     tcp:setoption("tcp-nodelay", true)
     local conn, err = ssl.wrap(tcp, pin and {
         mode = "client", protocol = "any", verify = "none", options = { "all", "no_sslv2", "no_sslv3" },
@@ -64,7 +64,7 @@ function Tls.wrap(tcp, host, timeout, pin, cafile)
         -- handshake, in words.
         verifyext = { "lsec_continue" },
         options = { "all", "no_sslv2", "no_sslv3", "no_tlsv1" },
-        cafile = cafile or "data/ca-bundle.crt",
+        cafile = "data/ca-bundle.crt",
     })
     if not conn then
         return nil, "tls", tostring(err)

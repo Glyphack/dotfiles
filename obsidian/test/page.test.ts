@@ -1,7 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import template from '../clipper/read-later-clipper.json';
-import alreadyRead from '../clipper/already-read-clipper.json';
-import readNow from '../clipper/read-now-clipper.json';
 import { fileNameOf, noteOf, readPage } from '../src/reading/page';
 
 const TEXT = 'Every reader leaves something behind in the margin. '.repeat(20);
@@ -19,12 +16,6 @@ describe('noteOf', () => {
 			<meta property="article:published_time" content="2024-05-06T12:00:00Z">`),
 		'https://www.blog.a.com/x?utm_source=b',
 	)!;
-
-	it('knows every property of the template, in its order', () => {
-		const properties = noteOf(page).split('\n---\n')[0]!.split('\n').slice(1);
-		const names = properties.filter((line) => !line.startsWith(' ')).map((line) => line.split(':')[0]);
-		expect(names).toEqual(template.properties.map(({ name }) => name));
-	});
 
 	it('writes only text and links to the web', () => {
 		const content = '[a](obsidian://new?file=x)\n\n```dataviewjs\nx\n```';
@@ -52,17 +43,6 @@ ${TEXT.trim()}
 	it('leaves out a date that is not one', () => {
 		const published = 'soon\nsource: https://b.com';
 		expect(noteOf({ ...page, published })).toContain('\npublished:\nsite:');
-	});
-
-	it('is the same for the three templates, which differ only in the folder', () => {
-		for (const other of [readNow, alreadyRead]) {
-			expect(other.properties).toEqual(template.properties);
-		}
-		expect([template.path, readNow.path, alreadyRead.path]).toEqual([
-			'Reading/Later',
-			'Reading/Inbox',
-			'Reading/Archive',
-		]);
 	});
 });
 

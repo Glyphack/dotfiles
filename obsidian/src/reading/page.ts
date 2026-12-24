@@ -1,6 +1,5 @@
-/** Makes a note of a web page, the same as Web Clipper does with the Read later template. */
+/** Makes a note of a web page, with the properties that Web Clipper gives it. */
 import Defuddle from 'defuddle/full';
-import template from '../../clipper/read-later-clipper.json';
 import { todayStamp } from '../dates';
 import { cleanUrl, domainOf, parseUrl } from './links';
 import { pageText } from './safe';
@@ -19,24 +18,6 @@ export interface Page {
 	image: string;
 	content: string;
 }
-
-/** What each value in the template stands for. A test checks that none is missing. */
-const VALUES: Record<string, (page: Page) => string | string[]> = {
-	'{{date}}': () => todayStamp(new Date()),
-	'{{title}}': (page) => page.title,
-	'{{url}}': (page) => page.url,
-	'{{author|split:", "|wikilink|join}}': (page) =>
-		page.author
-			.split(', ')
-			.map((name) => name.trim())
-			.filter((name) => name !== '')
-			.map((name) => `[[${name}]]`),
-	'{{published}}': (page) => dateStamp(page.published),
-	'{{site}}': (page) => page.site,
-	'{{url|split:"/"|slice:2,3|replace:"/^www\\./":""}}': (page) => domainOf(page.url),
-	'{{image}}': (page) => page.image,
-	'': () => '',
-};
 
 /**
  * Takes the article out of a page, or null when there is almost no text. The
@@ -133,18 +114,26 @@ function pageUrl(doc: Document, address: string): string {
 }
 
 export function noteOf(page: Page): string {
-	const lines = template.properties.map(({ name, value, type }) => {
-		const filled = VALUES[value]?.(page);
-		if (filled === undefined) {
-			throw new Error(`Property ${name} of the Read later template is not known.`);
-		}
-		if (Array.isArray(filled)) {
-			return [`${name}:`, ...filled.map((item) => `  - ${JSON.stringify(item)}`)].join('\n');
-		}
-		const isPlain = type === 'date' || filled === '';
-		return `${name}: ${isPlain ? filled : JSON.stringify(filled)}`.trimEnd();
-	});
-	return `---\n${lines.join('\n')}\n---\n${pageText(page.content)}\n`;
+	const text = (value: string) => (value ? ` ${JSON.stringify(value)}` : '');
+	const published = dateStamp(page.published);
+	const authors = page.author
+		.split(', ')
+		.map((name) => name.trim())
+		.filter((name) => name !== '')
+		.map((name) => `\n  - ${JSON.stringify(`[[${name}]]`)}`);
+	return `---
+created: ${todayStamp(new Date())}
+title:${text(page.title)}
+source:${text(page.url)}
+author:${authors.join('')}
+published:${published && ` ${published}`}
+site:${text(page.site)}
+domain:${text(domainOf(page.url))}
+image:${text(page.image)}
+tags:
+---
+${pageText(page.content)}
+`;
 }
 
 /** A file name is at most 255 bytes, and "-highlights.md" can come behind it. */

@@ -59,7 +59,7 @@ function Connection:check_deadline()
     end
 end
 
-function Connection:open(target, pin, cafile)
+function Connection:open(target, pin)
     local ip, unknown = socket.dns.toip(target.host)
     if not ip then
         fail("resolve", unknown)
@@ -71,7 +71,7 @@ function Connection:open(target, pin, cafile)
     if not ok then
         fail(err == "timeout" and "timeout" or "connect", err)
     end
-    local conn, kind, why, made = Tls.wrap(self.tcp, target.host, Https.TIMEOUT, pin, cafile)
+    local conn, kind, why, made = Tls.wrap(self.tcp, target.host, Https.TIMEOUT, pin)
     self.conn = conn or made
     if not conn then
         fail(kind, why)
@@ -179,7 +179,7 @@ end
 
 -- Sends the request and reads the answer, as Https.request returns it.
 function Connection:exchange(target, opts)
-    self:open(target, opts.pin, opts.cafile)
+    self:open(target, opts.pin)
     self:send(target, opts)
     local status, headers
     repeat -- An answer 1xx comes before the real one.
@@ -206,7 +206,7 @@ Sends a request. opts:
   max_bytes  the largest body taken
   follow     true to follow redirects, to any https URL. Without it a redirect
              is a failure, so a token never goes where the caller did not say
-  pin, cafile  as for Tls.wrap
+  pin          as for Tls.wrap
   deadline   seconds for everything, redirects included
 Returns { ok = true, status, headers, body, fingerprint } for an answer 2xx,
 else { ok = false, kind, error }. kind is one of refused (not an https URL),

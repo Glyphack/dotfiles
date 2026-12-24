@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-# What the Kobo bench finds in place of wrangler when the Kobo syncs with the
-# reading server (../../server): that server, on the vault named in vault.txt
-# of the run, with its certificate and its paired Kobos in secrets/.
-[ "$1" = dev ] || exit 0
-export READING_SERVER_FOLDER="$PWD/secrets" ADDRESS="$3" PORT="$5" vault="$(cat ../../vault.txt)"
-echo $$ > server.pid
-echo "$5" > server.port
-exec node "$(dirname "$(realpath "$0")")/../../server/reading-server.mjs"

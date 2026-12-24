@@ -72,7 +72,7 @@ A reading list for articles, in the vault. An article is a note with the address
 
 Everything is made the first time the plugin runs. `Reading/Reading.base` shows the three lists with their pictures. Delete it to get a new one.
 
-To save the page you are on, import the files in `clipper/` as templates in Web Clipper.
+To save the page you are on, clip it with Web Clipper into `Reading/Later`, with the address of the page as `source`.
 To save only a link, use `Read later` in the menu of a link, share it with Obsidian on the phone, or write it in `Reading/Links.md`.
 Dots downloads the article and then removes the link.
 A page that only works with JavaScript has to wait for the Mac.

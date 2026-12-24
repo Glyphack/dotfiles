@@ -22,7 +22,7 @@ Kinds: `highlight`, `unhighlight`, `article_note`, `progress`, `move` (to `later
 
 Two more for pairing, without a secret: `POST /pair` and `POST /pair/result` (below).
 
-A sync is one `GET /inbox` and one `POST /messages` for each article with changes. A highlight made with Wi-Fi on is one small `POST /messages` (measured: under 500 bytes). Closing an article with Wi-Fi on sends the position the same way. Turning pages sends nothing.
+A sync is one `GET /inbox` and one `POST /messages` with the changes of all articles, when there are any. A highlight made with Wi-Fi on is one small `POST /messages` (measured: under 500 bytes). Closing an article with Wi-Fi on sends the position the same way. Turning pages sends nothing.
 
 ### Why not "here is everything I have, give me the next state"
 

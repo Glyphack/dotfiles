@@ -12,7 +12,6 @@ The owner's choices, in KOReader's settings folder (readlater.lua):
   pin              the fingerprint of the certificate of the computer, kept
                    at pairing (pair.lua)
   sleep_sync       whether a sync runs when the device goes to sleep
-  cafile           only the bench sets this, for its own certificate
 
 Those of OF_A_SIDE are kept for each side apart, so changing sides back and
 forth forgets nothing. get and set mean the chosen side unless one is given.

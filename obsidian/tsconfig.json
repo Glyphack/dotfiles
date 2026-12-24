@@ -13,8 +13,7 @@
 		"skipLibCheck": true,
 		"forceConsistentCasingInFileNames": true,
 		"allowSyntheticDefaultImports": true,
-		"lib": ["ES2021", "ES2022.Intl", "DOM", "DOM.Iterable"],
-		"resolveJsonModule": true
+		"lib": ["ES2021", "ES2022.Intl", "DOM", "DOM.Iterable"]
 	},
 	"include": ["src/**/*.ts", "test/**/*.ts"]
 }

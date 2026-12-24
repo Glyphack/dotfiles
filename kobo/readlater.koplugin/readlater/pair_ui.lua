@@ -37,19 +37,28 @@ function PairUI.failure_text(reason, err)
     return texts[reason] or T(_("The computer could not be reached: %1\n\nIt has to be awake and on the same Wi-Fi, with the reading server running."), err or reason)
 end
 
---[[
-The exchange without its screens (the bench drives it too). on_code(code)
-when the code is to be shown; on_done(result) with the result of Pair.poll
-once it is no longer waiting. Returns a function that stops asking, or nil,
-the reason and the error when the computer refused at the start.
-]]
-function PairUI.begin(plugin, base, on_code, on_done)
+local function with(plugin, base, touchmenu)
+    local done = Dialogs.busy(_("Asking the computer…"))
     -- What the computer shows for this device.
     local session, reason, err = Pair.start(base, "Kobo " .. Device.model:gsub("^Kobo_?", ""))
+    done()
     if not session then
-        return nil, reason, err
+        Dialogs.tell(PairUI.failure_text(reason, err))
+        return
     end
     local running = true
+    local dialog
+    dialog = ButtonDialog:new{
+        title = T(_("Type this code on the computer:\n\n%1\n\nIt waits there for three minutes."), Pair.group(session.code)),
+        title_align = "center",
+        modal = true,
+        dismissable = false,
+        buttons = { { { text = _("Cancel"), callback = function()
+            running = false
+            UIManager:close(dialog)
+        end } } },
+    }
+    UIManager:show(dialog)
     local left = session.seconds + 10
     local function ask()
         if not running then
@@ -61,9 +70,9 @@ function PairUI.begin(plugin, base, on_code, on_done)
             UIManager:scheduleIn(PairUI.EVERY, ask)
             return
         end
-        running = false
+        UIManager:close(dialog)
         if result == "waiting" then
-            result = { ok = false, reason = "closed" }
+            result = { reason = "closed" }
         end
         if result.ok then
             local settings, side = plugin.shared.settings, Sides.computer
@@ -72,40 +81,11 @@ function PairUI.begin(plugin, base, on_code, on_done)
             settings:set("token", result.secret, side)
             settings:set("side", side.id)
         end
-        on_done(result)
-    end
-    on_code(Pair.group(session.code))
-    UIManager:scheduleIn(0, ask)
-    return function() running = false end
-end
-
-local function with(plugin, base, touchmenu)
-    local done = Dialogs.busy(_("Asking the computer…"))
-    local dialog
-    local stop, reason, err = PairUI.begin(plugin, base, function(code)
-        dialog = ButtonDialog:new{
-            title = T(_("Type this code on the computer:\n\n%1\n\nIt waits there for three minutes."), code),
-            title_align = "center",
-            modal = true,
-            dismissable = false,
-            buttons = { { { text = _("Cancel"), callback = function() dialog.cancel() end } } },
-        }
-    end, function(result)
-        UIManager:close(dialog)
         touchmenu:updateItems()
         Dialogs.tell(result.ok and T(_("Paired with %1. The plugin syncs with Obsidian through that computer now."), result.name ~= "" and result.name or _("the computer"))
             or PairUI.failure_text(result.reason, result.error))
-    end)
-    done()
-    if not stop then
-        Dialogs.tell(PairUI.failure_text(reason, err))
-        return
     end
-    dialog.cancel = function()
-        stop()
-        UIManager:close(dialog)
-    end
-    UIManager:show(dialog)
+    UIManager:scheduleIn(0, ask)
 end
 
 -- Asks for the address when the computer was not found by itself.

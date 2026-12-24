@@ -76,7 +76,6 @@ function SyncUI.server(plugin, hooks)
         token = settings:get("token"),
         base = settings:get("api_base"),
         pin = settings:get("pin"),
-        cafile = settings:get("cafile"),
         deadline = hooks.deadline or SyncUI.DEADLINE,
         -- The computer has another address now: found on the network by its
         -- certificate, and kept. Not while the owner reads and did not ask:
@@ -195,7 +194,6 @@ function SyncUI.context(plugin, hooks)
                 max_bytes = max_bytes,
                 deadline = math.min(SyncUI.PICTURE_DEADLINE, hooks.deadline or SyncUI.PICTURE_DEADLINE),
                 follow = true,
-                cafile = shared.settings:get("cafile"),
             }
             return r.ok and r.body or nil
         end,

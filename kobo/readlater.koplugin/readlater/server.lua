@@ -75,7 +75,6 @@ opts:
   kept      optional: the file that keeps the last Inbox, so that it is not
             downloaded again while it is the same
   deadline  passed to every request
-  cafile    certificate file for the client (only the bench)
   https     the HTTPS client (https.lua when not given)
 ]]
 function Server.new(opts)
@@ -114,7 +113,6 @@ function Server:request(method, path, body, etag)
             body = body and json.encode(body),
             max_bytes = Server.MAX_ANSWER,
             deadline = self.deadline,
-            cafile = self.cafile,
             pin = self.side.paired and self.pin or nil,
         }
     end
