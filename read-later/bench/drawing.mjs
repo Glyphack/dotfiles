@@ -22,7 +22,7 @@ const until = async (isSo, ms = 15000) => {
 };
 
 const A = 'https://example.com/houses';
-const TWIN = 'https://example.com/houses-again';
+const TWIN = 'https://example.com/houses?page=2&part=b#end';
 const TITLE = 'The Houses: a "short" story?';
 const NOTE = 'Reading/Inbox/The Houses.md';
 const MARKS = 'Reading/Highlights/The Houses-highlights.md';
@@ -35,7 +35,7 @@ const program = path.join(work, 'hub');
 execFileSync('go', ['build', '-o', program, './cmd/kobodraw-hub'], { cwd: path.join(KOBO_DRAW, 'server'), stdio: 'inherit' });
 const PORT = 18788 + SLOT * 10;
 const flags = ['-data', path.join(work, 'data'), '-http', `127.0.0.1:${PORT + 1}`, '-tcp', `127.0.0.1:${PORT}`, '-export', path.join(VAULT, 'excalidraw')];
-let hub;
+let hub, desk;
 const startHub = async () => {
 	hub = spawn(program, ['run', ...flags], { stdio: 'ignore' });
 	await until(() => fetch(`http://127.0.0.1:${PORT + 1}/`).then(() => true, () => false));
@@ -45,7 +45,8 @@ const stopHub = async () => {
 	hub.kill();
 	await ended;
 };
-const linkOf = (file) => /^link: *"?([^"\n]*)/m.exec(read(`excalidraw/${file}`).split('\n---\n')[0])?.[1];
+/** As Obsidian reads it: some links are in quotes in the file. */
+const linkOf = (file) => desk.run(`return app.metadataCache.getCache(${JSON.stringify(`excalidraw/${file}`)})?.frontmatter?.link`);
 const strokes = () => list('excalidraw').map((file) => read(`excalidraw/${file}`)).join('\n');
 
 freshVault();
@@ -64,7 +65,6 @@ if (fs.existsSync(EXCALIDRAW)) {
 }
 await startHub();
 const kobo = await startKobo([path.join(KOBO_DRAW, 'app/kobodraw.koplugin')]);
-let desk;
 try {
 	await kobo.do('side', { side: 'computer' });
 	check('Read later is paired', (await pair(kobo)).paired);
@@ -99,7 +99,7 @@ try {
 	check('one file for the article', await until(() => list('excalidraw').length === 1 && strokes().includes('firststroke')), list('excalidraw'));
 	const [file] = list('excalidraw');
 	const link = `![[${file.replace(/\.md$/, '')}]]`;
-	check('its link is the address of the article', linkOf(file) === A, read(`excalidraw/${file}`).slice(0, 600));
+	check('its link is the address of the article', await until(async () => (await linkOf(file)) === A), read(`excalidraw/${file}`).slice(0, 600));
 	check('Obsidian shows it at the top of the highlights', await until(() => marks().includes(`---\n\n${link}\n\n`)), marks());
 	check('and not at the other article with this title', twinMarks() === '', twinMarks());
 	check('and it is not the note about the article', (await desk.run(`return (await reading.highlightsOf('${A}')).note`)) === '');
@@ -139,8 +139,9 @@ try {
 	await kobo.do('draw', { text: SENTENCE(20), id: 'twinstroke', y: 300 });
 	await kobo.do('close');
 	await kobo.do('sync');
-	check('has a drawing of its own', await until(() => list('excalidraw').some((name) => linkOf(name) === TWIN)) && list('excalidraw').length === 2, list('excalidraw').map(linkOf));
-	const twin = list('excalidraw').find((name) => linkOf(name) === TWIN);
+	await until(() => list('excalidraw').length === 2);
+	const twin = list('excalidraw').find((name) => name !== file);
+	check('has a drawing of its own', list('excalidraw').length === 2 && (await until(async () => (await linkOf(twin)) === TWIN)), [list('excalidraw'), await linkOf(twin)]);
 	const twinLink = `![[${twin?.replace(/\.md$/, '')}]]`;
 	check('Obsidian shows it there', await until(() => twinMarks().includes(twinLink)) && !twinMarks().includes(link), twinMarks());
 	check('and the first article keeps its own', marks().includes(link) && !marks().includes(twinLink), marks());
