@@ -642,6 +642,10 @@ export class Reading {
 		await this.queue;
 	}
 
+	showPositions(): void {
+		this.view.showPositions();
+	}
+
 	async positions(): Promise<Record<string, Position>> {
 		const { adapter } = this.app.vault;
 		return (await adapter.exists(PROGRESS)) ? parsePositions(await adapter.read(PROGRESS)) : {};

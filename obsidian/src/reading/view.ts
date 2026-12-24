@@ -64,7 +64,15 @@ interface Tab {
 	/** The mode of the tab outside the articles. */
 	mode: Mode;
 	/** Set when the tab shows an article. */
-	article: { url: string; progress: number; isPlaced: boolean; scrolledAt: string | null } | null;
+	article: {
+		url: string;
+		progress: number;
+		/** The time of the position it is at, to know a newer one. Null until it is placed. */
+		at: number | null;
+		/** A hidden tab cannot scroll: it goes to its position when you see it. */
+		isWaiting: boolean;
+		scrolledAt: string | null;
+	} | null;
 }
 
 export class ReadingView {
@@ -153,12 +161,15 @@ export class ReadingView {
 			return;
 		}
 		if (before?.article && before.file === file) {
+			if (before.article.isWaiting) {
+				void this.place(leaf, view, file, url);
+			}
 			return;
 		}
 		this.tabs.set(leaf, {
 			file,
 			mode: before?.mode ?? { mode: this.app.vault.getConfig?.('defaultViewMode') ?? 'source' },
-			article: { url, progress: 0, isPlaced: false, scrolledAt: null },
+			article: { url, progress: 0, at: null, isWaiting: false, scrolledAt: null },
 		});
 		void this.openAtPosition(leaf, view, file, url);
 	}
@@ -187,27 +198,63 @@ export class ReadingView {
 	): Promise<void> {
 		const goesToHighlight = this.target?.file === file;
 		await setMode(leaf, file, { mode: 'preview' });
-		const position = (await this.reading.positions())[url];
-		const place = () => {
-			const article = this.tabs.get(leaf)?.article;
-			if (view.file !== file || !article) {
-				return;
+		await this.place(leaf, view, file, url, goesToHighlight);
+	}
+
+	/**
+	 * After a sync: the articles that are open go to a newer position too. The
+	 * sync does not wait for it, because a tab may not render for a long time.
+	 */
+	showPositions(): void {
+		for (const [leaf, { file, article }] of this.tabs) {
+			if (article && leaf.view instanceof MarkdownView) {
+				void this.place(leaf, leaf.view, file, article.url);
 			}
+		}
+	}
+
+	/** The one place that moves an article to its position. */
+	private async place(
+		leaf: WorkspaceLeaf,
+		view: MarkdownView,
+		file: TFile,
+		url: string,
+		goesToHighlight = false,
+	): Promise<void> {
+		await new Promise<void>((done) => view.previewMode.renderer?.onRendered(done));
+		// Read as late as possible: at the start of the app a sync runs meanwhile.
+		const position = (await this.reading.positions())[url];
+		const article = this.tabs.get(leaf)?.article;
+		if (view.file !== file || !article) {
+			return;
+		}
+		article.isWaiting = !view.previewMode.containerEl.isShown();
+		if (article.isWaiting) {
+			return;
+		}
+		// You may be scrolling right now, and that is the most recent position.
+		this.notePositions();
+		const at = position ? Date.parse(position.at) : 0;
+		if (article.at === null && (goesToHighlight || view.previewMode.getScroll())) {
 			// A link to a heading or the back button already scrolled.
-			if (position && !goesToHighlight && !view.previewMode.getScroll()) {
+			article.at = Date.now();
+		} else if (article.at === null || at > article.at) {
+			if (position) {
 				view.setEphemeralState({ scroll: position.progress * lineCount(view) });
 			}
-			article.progress = progressOf(view);
-			article.isPlaced = true;
-		};
-		view.previewMode.renderer?.onRendered(place);
+			article.at = at;
+		} else {
+			return;
+		}
+		article.progress = progressOf(view) ?? position?.progress ?? 0;
 	}
 
 	private notePositions(): void {
 		for (const [leaf, { file, article }] of this.tabs) {
 			const { view } = leaf;
 			if (
-				!article?.isPlaced ||
+				!article ||
+				article.at === null ||
 				!(view instanceof MarkdownView) ||
 				view.file !== file ||
 				view.getMode() !== 'preview'
@@ -215,9 +262,10 @@ export class ReadingView {
 				continue;
 			}
 			const progress = progressOf(view);
-			if (Math.abs(progress - article.progress) > 0.001) {
+			if (progress !== null && Math.abs(progress - article.progress) > 0.001) {
 				article.progress = progress;
-				article.scrolledAt = new Date().toISOString();
+				article.at = Date.now();
+				article.scrolledAt = new Date(article.at).toISOString();
 				this.saveSoon();
 			}
 		}
@@ -478,6 +526,8 @@ function lineCount(view: MarkdownView): number {
 	return view.getViewData().split('\n').length;
 }
 
-function progressOf(view: MarkdownView): number {
-	return Math.min(1, (view.previewMode.getScroll() || 0) / lineCount(view));
+/** Null when the tab is hidden: the app knows no scroll then, and 0 would be the start. */
+function progressOf(view: MarkdownView): number | null {
+	const scroll = view.previewMode.getScroll() as number | null;
+	return scroll === null ? null : Math.min(1, scroll / lineCount(view));
 }

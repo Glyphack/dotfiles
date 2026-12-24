@@ -129,6 +129,7 @@ export class ReadingSync {
 		const { version, messages } = await server.messages();
 		this.there = version;
 		await this.applyAll(messages);
+		this.reading.showPositions();
 		await this.upload(server, messages[messages.length - 1]?.id);
 		this.setLocal({ failure: '' });
 	}
