@@ -181,6 +181,9 @@ export class Reading {
 			if (file.path === LINKS) {
 				this.fetchSoon();
 			}
+			if (file.path === PROGRESS) {
+				this.view.showPositions();
+			}
 		};
 		this.plugin.registerEvent(vault.on('modify', onChanged));
 		this.plugin.registerEvent(vault.on('create', onChanged));
