@@ -14,7 +14,7 @@ pairing there for three minutes, and taps Pair here.
      computer can only check it with the code the owner typed, and its own
      certificate: for somebody in between, who shows another certificate, it
      never fits, and the code itself is never sent.
-  4. The answer 200 { proof, secret, name } carries the computer's proof of
+  4. The answer 200 { proof, secret } carries the computer's proof of
      the same, which is checked before the secret is kept. From then on the
      device sends that secret with every request, and only to that
      certificate (https.lua, opts.pin).
@@ -65,11 +65,6 @@ local function new_code()
         local i = c:byte() % 32 + 1
         return ALPHABET:sub(i, i)
     end))
-end
-
--- The code in four groups of four, as it is shown.
-function Pair.group(code)
-    return (code:gsub("(....)", "%1 "):gsub(" $", ""))
 end
 
 -- What one side proves: role is kobo or server.
@@ -139,8 +134,8 @@ end
 --[[
 Step 1 and 2, with the computer at base (Pair.base_of); name is what it shows
 for this device. Returns the session, whose `code` is to be shown, or nil, the
-reason and the error: closed (pairing is not open on the computer), busy
-(another device is pairing), unreachable or bad_reply.
+reason and the error: closed (pairing is not open on the computer) or
+unreachable.
 ]]
 function Pair.start(base, name)
     local s = { base = base, code = new_code(), nonce = sha2.bin_to_hex(random_bytes(16)) }
@@ -148,41 +143,31 @@ function Pair.start(base, name)
     -- goes to the one seen here.
     local r, answer = post(base, "/pair", { name = name, nonce = s.nonce }, true)
     if r.status == 403 then
-        return nil, answer.reason == "busy" and "busy" or "closed"
+        return nil, "closed"
     elseif not r.ok then
-        return nil, r.status and "bad_reply" or "unreachable", r.error
+        return nil, "unreachable", r.error
     end
     s.fingerprint, s.server_nonce = r.fingerprint, tostring(answer.nonce)
-    if not s.server_nonce:match("^%x+$") then
-        return nil, "bad_reply", "the computer sent an answer the plugin does not understand"
-    end
     return s
 end
 
 --[[
 Step 3 and 4, once. Returns "waiting" while the owner has not typed the code,
-or { ok = true, secret, fingerprint, base, name }, or { ok = false, reason,
-error }: wrong_code, declined, closed, unreachable, bad_reply, or mismatch
+the secret, or nil, the reason and the error: closed, unreachable, or mismatch
 (the computer did not prove that it knows the code: it is not kept).
 ]]
 function Pair.poll(s)
     local r, answer = post(s.base, "/pair/result", { nonce = s.nonce, proof = proof("kobo", s) }, s.fingerprint)
-    local function no(reason)
-        return { ok = false, reason = reason, error = r.error }
-    end
     if r.status == 202 then
         return "waiting"
     elseif r.status == 403 then
-        return no(answer.reason ~= "unknown" and answer.reason or "closed")
+        return nil, "closed"
     elseif not r.ok then
-        return no(r.status and "bad_reply" or "unreachable")
-    elseif tostring(answer.proof):lower() ~= proof("server", s) then
-        return no("mismatch")
-    elseif not tostring(answer.secret):match("^" .. ("%x"):rep(64) .. "$") then
-        return no("bad_reply")
+        return nil, "unreachable", r.error
+    elseif answer.proof ~= proof("server", s) then
+        return nil, "mismatch"
     end
-    return { ok = true, secret = answer.secret, fingerprint = s.fingerprint, base = s.base,
-        name = type(answer.name) == "string" and answer.name:gsub("%c", ""):sub(1, 64) or "" }
+    return answer.secret
 end
 
 return Pair

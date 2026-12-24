@@ -29,8 +29,7 @@ client:
   bad_reply     a 2xx answer that is not what is expected
 
 The secret from pairing goes into the Authorization header and nowhere else,
-and only to the certificate the device is paired with. It is cut out of every
-error text this module returns.
+and only to the certificate the device is paired with.
 ]]
 
 local Text = require("readlater.text")
@@ -46,9 +45,6 @@ Server.MAX_BYTES = 1800000
 Server.MAX_ANSWER = 16 * 1024 * 1024
 -- Characters of the server's error text kept in an error.
 Server.ERROR_CHARS = 300
--- The failures after which the computer is looked for on the network: nothing
--- answers at its address, or another computer does.
-Server.MOVED = { connect = true, timeout = true, resolve = true, cert = true, tls = true }
 
 local function failure(kind, err, status)
     return { ok = false, kind = kind, error = err, status = status }
@@ -73,9 +69,9 @@ function Server.new(opts)
     return setmetatable(opts, Server)
 end
 
--- `text` shortened on one line, with the secret cut out.
-function Server:clean(text)
-    text = (text or ""):gsub("%s+", " "):gsub(self.secret, "[secret]")
+-- `text` shortened on one line.
+local function clean(text)
+    text = (text or ""):gsub("%s+", " ")
     return #text > Server.ERROR_CHARS and text:sub(1, Server.ERROR_CHARS) .. "..." or text
 end
 
@@ -102,7 +98,7 @@ function Server:request(method, path, body, etag)
         }
     end
     local r = ask()
-    if not r.ok and self.relocate and Server.MOVED[r.kind] then
+    if not r.ok and not r.status and self.relocate then
         -- The computer may have another address now. It is looked for once;
         -- the certificate decides whether it is the one.
         local base = self.relocate(self.pin)
@@ -123,9 +119,9 @@ function Server:request(method, path, body, etag)
         -- No answer of such a server: the address is another one's.
         return failure("status", "HTTP 404, is the address right?", status)
     elseif status >= 400 and status < 500 and status ~= 429 then
-        return failure("rejected", self:clean(r.body), status)
+        return failure("rejected", clean(r.body), status)
     end
-    return failure("status", "HTTP " .. status .. " " .. self:clean(r.body), status)
+    return failure("status", "HTTP " .. status .. " " .. clean(r.body), status)
 end
 
 -- 64 bits of FNV-1a as 16 hex digits: a name for a text, no secret.

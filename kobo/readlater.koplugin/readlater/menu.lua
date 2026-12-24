@@ -25,7 +25,6 @@ local T = require("ffi/util").template
 local _ = require("gettext")
 
 local Dialogs = require("readlater.dialogs")
-local Pair = require("readlater.pair")
 local SyncUI = require("readlater.sync_ui")
 
 local Menu = {}
@@ -37,43 +36,6 @@ local function closing(action)
         touchmenu:closeMenu()
         action()
     end
-end
-
--- Asks for the address of the computer.
-function Menu.edit_address(plugin, touchmenu)
-    local settings = plugin.shared.settings
-    Dialogs.ask_text{
-        title = _("Address of your computer"),
-        description = _("Pairing sets it, and the e-reader finds the computer again when its address changes. Type it only when that does not work, as read-later shows it when it starts."),
-        text = (settings:get("address") or ""):gsub("^https://", ""),
-        hint = "192.168.1.20:7323",
-        save = function(text)
-            local base = Pair.base_of(text)
-            if not base then
-                return nil, _("That is not an address. It looks like 192.168.1.20:7323.")
-            end
-            settings:set("address", base)
-            touchmenu:updateItems()
-            return true
-        end,
-    }
-end
-
--- Asks the computer whether it is there and knows this device, and says so.
-function Menu.check(plugin)
-    plugin.shared.wifi(_("Waiting for Wi-Fi to check the connection…"), function()
-        local done = Dialogs.busy(_("Asking your computer…"))
-        local r = SyncUI.server(plugin, {}):inbox()
-        done()
-        if r.ok then
-            Dialogs.tell(_("Your computer answers, and knows this e-reader."))
-        else
-            Dialogs.tell(SyncUI.failure_text(r))
-        end
-    end, {
-        no_wifi = _("Wi-Fi did not connect, so the connection could not be checked. Check Wi-Fi and try again."),
-        busy = _("Wi-Fi is still connecting from an earlier request. Try again in a moment."),
-    })
 end
 
 -- Library and Sync.
@@ -224,12 +186,6 @@ function Menu.settings(plugin)
             callback = function(touchmenu) require("readlater.pair_ui").run(plugin, touchmenu) end,
         },
         {
-            text = _("Check the connection"),
-            keep_menu_open = true,
-            enabled_func = function() return settings:is_paired() end,
-            callback = function() Menu.check(plugin) end,
-        },
-        {
             text = _("Sync when the device goes to sleep"),
             checked_func = function() return settings:get("sleep_sync") end,
             callback = function() settings:set("sleep_sync", not settings:get("sleep_sync")) end,
@@ -241,13 +197,6 @@ function Menu.settings(plugin)
             callback = function()
                 Dialogs.show_text(_("Last sync"), settings:get("last_sync").text)
             end,
-        },
-        {
-            text_func = function()
-                return T(_("Address of your computer: %1"), ((settings:get("address") or _("not set")):gsub("^https://", "")))
-            end,
-            keep_menu_open = true,
-            callback = function(touchmenu) Menu.edit_address(plugin, touchmenu) end,
         },
     }
 end

@@ -1,11 +1,12 @@
 --[[
 Settings > Pair with your computer (pair.lua does the exchange).
 
-The owner runs `read-later pair` on the computer and taps here. The computer is looked
-for on the network; when it does not answer, its address can be typed. Then
-the code shows until the owner typed it on the computer, or cancels. When
-it fits, the address, the secret and the certificate are stored and the
-plugin syncs with that computer from then on. The secret is never shown.
+The owner runs `read-later pair` on the computer and taps here. The computer is
+looked for on the network; when it does not answer, its address can be typed.
+Then the code shows until the owner typed it on the computer, or cancels, or
+pairing closes there. When it fits, the address, the secret and the certificate
+are stored and the plugin syncs with that computer from then on. The secret is
+never shown.
 ]]
 
 local ButtonDialog = require("ui/widget/buttondialog")
@@ -20,18 +21,13 @@ local PairUI = {}
 
 -- Seconds between two questions whether the code was typed.
 PairUI.EVERY = 2
--- Seconds pairing stays open on the computer.
-PairUI.OPEN = 180
 
 local HOW = _("On the computer, run:\nread-later pair <the folder of your vault>")
 
 -- What to say when pairing did not work.
-function PairUI.failure_text(reason, err)
+local function failure_text(reason, err)
     local texts = {
         closed = _("Pairing is not open on the computer.") .. "\n\n" .. HOW .. "\n\n" .. _("Then tap Pair again, within three minutes."),
-        busy = _("Another e-reader is pairing with the computer right now. Try again in a moment."),
-        wrong_code = _("The code typed on the computer was not the one shown here. Nothing was paired. Tap Pair to try again."),
-        declined = _("Pairing was refused on the computer."),
         mismatch = _("The computer that answered does not know the code, so it is not the one you typed it on. Nothing was paired. Somebody else on this network may have answered: try again, and on a network you do not trust, do not."),
     }
     return texts[reason] or T(_("The computer could not be reached: %1\n\nIt has to be awake and on the same Wi-Fi, with read-later running."), err or reason)
@@ -43,13 +39,13 @@ local function with(plugin, base, touchmenu)
     local session, reason, err = Pair.start(base, "Kobo " .. Device.model:gsub("^Kobo_?", ""))
     done()
     if not session then
-        Dialogs.tell(PairUI.failure_text(reason, err))
+        Dialogs.tell(failure_text(reason, err))
         return
     end
     local running = true
     local dialog
     dialog = ButtonDialog:new{
-        title = T(_("Type this code on the computer:\n\n%1\n\nIt waits there for three minutes."), Pair.group(session.code)),
+        title = T(_("Type this code on the computer:\n\n%1\n\nIt waits there for three minutes."), session.code:gsub("(....)", "%1 ")),
         title_align = "center",
         modal = true,
         dismissable = false,
@@ -59,30 +55,24 @@ local function with(plugin, base, touchmenu)
         end } } },
     }
     UIManager:show(dialog)
-    local left = PairUI.OPEN + 10
     local function ask()
         if not running then
             return
         end
-        local result = Pair.poll(session)
-        left = left - PairUI.EVERY
-        if result == "waiting" and left > 0 then
+        local secret, why, wrong = Pair.poll(session)
+        if secret == "waiting" then
             UIManager:scheduleIn(PairUI.EVERY, ask)
             return
         end
         UIManager:close(dialog)
-        if result == "waiting" then
-            result = { reason = "closed" }
-        end
-        if result.ok then
+        if secret then
             local settings = plugin.shared.settings
-            settings:set("address", result.base)
-            settings:set("pin", result.fingerprint)
-            settings:set("secret", result.secret)
+            settings:set("address", session.base)
+            settings:set("pin", session.fingerprint)
+            settings:set("secret", secret)
         end
         touchmenu:updateItems()
-        Dialogs.tell(result.ok and T(_("Paired with %1. The plugin syncs with Obsidian through that computer now."), result.name ~= "" and result.name or _("the computer"))
-            or PairUI.failure_text(result.reason, result.error))
+        Dialogs.tell(secret and _("Paired. The plugin syncs with that computer now.") or failure_text(why, wrong))
     end
     UIManager:scheduleIn(0, ask)
 end
