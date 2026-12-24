@@ -9,4 +9,16 @@ A KOReader plugin, [readlater.koplugin](../kobo/readlater.koplugin), fetches the
 - the computer that has the vault, over the Wi-Fi at home: [server/](server/)
 - an API, from anywhere: [api/](api/)
 
+## Install
+
+On the Mac, with the Kobo connected:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/Glyphack/dotfiles/master/read-later/install.sh)"
+```
+
+It installs Dots in the vault, the plugin on the Kobo and the API on your Cloudflare account. It needs Node, and asks you to log in to Cloudflare the first time. Run it again to update. It says at the end what is left to do.
+
+To try a branch, take the script from that branch and name it at the end: `-- <owner/repo> <branch>`.
+
 Nothing here starts or deploys by itself.
