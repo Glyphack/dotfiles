@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,8 @@ type pairRequest struct {
 type paired struct {
 	Proof  string `json:"proof"`
 	Secret string `json:"secret"`
+	// What the Kobo calls this computer.
+	Name string `json:"name"`
 }
 
 func proofOf(role, code, fingerprint string, r *pairRequest) string {
@@ -102,7 +105,8 @@ func (p *pairing) answer(line string) string {
 	if err != nil {
 		return err.Error()
 	}
-	r.result = &paired{Proof: proofOf("server", code, p.fingerprint, r), Secret: secret}
+	name, _ := os.Hostname()
+	r.result = &paired{Proof: proofOf("server", code, p.fingerprint, r), Secret: secret, Name: name}
 	p.openUntil = time.Time{}
 	return "Paired. The Kobo can sync now."
 }

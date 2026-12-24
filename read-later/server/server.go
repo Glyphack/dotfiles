@@ -26,8 +26,8 @@ import (
 const (
 	// For HTTPS, and for the Kobo to find this computer (UDP).
 	port = 7323
-	// The Kobo sends at most 1.8 MB at a time.
-	maxBytes     = 2_000_000
+	// A paired Kobo sends all it has in one request.
+	maxBytes     = 64_000_000
 	maxPairBytes = 2000
 )
 
