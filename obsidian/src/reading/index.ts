@@ -216,6 +216,9 @@ export class Reading {
 				if (file instanceof TFile) {
 					this.try('move the article', this.onMoved(file, oldPath));
 				}
+				if (folderOfPath(file.path) !== folderOfPath(oldPath)) {
+					this.sync.soon();
+				}
 				this.view.update();
 			}),
 		);
@@ -228,7 +231,15 @@ export class Reading {
 			}
 		};
 		this.plugin.registerEvent(vault.on('modify', onLinks));
-		this.plugin.registerEvent(vault.on('create', onLinks));
+		this.plugin.registerEvent(
+			vault.on('create', (file) => {
+				onLinks(file);
+				// At the start the app tells of every file it has.
+				if (this.app.workspace.layoutReady && folderOfPath(file.path)) {
+					this.sync.soon();
+				}
+			}),
+		);
 		this.plugin.registerDomEvent(window, 'online', () => this.fetchSoon());
 		this.view.start(this.plugin);
 		void this.fetchLinks();

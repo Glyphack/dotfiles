@@ -4,7 +4,7 @@
  * start again: a message is deleted in the same step that brings the Inbox
  * with what it says, and applying it a second time changes nothing.
  */
-import { App, Notice, Plugin, requestUrl } from 'obsidian';
+import { App, Notice, Plugin, debounce, requestUrl } from 'obsidian';
 import { editFile } from '../vault';
 import { withTimeout } from './fetch';
 import type { InboxArticle, Reading } from './index';
@@ -14,6 +14,8 @@ import { Account, Message, ReadingServer, joinMessages, notesIn } from './server
 
 /** Between two times that you come back to Obsidian. */
 const PAUSE_MS = 60000;
+/** After the last article that moved: a hundred at once make one sync. */
+const MOVED_MS = 5000;
 /** What the server takes. */
 const MAX_BYTES = 1900000;
 const LOCAL = 'dots-reading-sync';
@@ -42,6 +44,9 @@ export class ReadingSync {
 		this.app = reading.app;
 		this.problemsPath = `${folder}/Sync problems.md`;
 	}
+
+	/** An article came into Inbox, Later or Archive, or moved between them. */
+	readonly soon = debounce(() => void this.auto((account) => this.sync(account)), MOVED_MS, true);
 
 	start(plugin: Plugin): void {
 		plugin.addCommand({
