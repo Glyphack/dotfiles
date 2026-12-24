@@ -2,7 +2,7 @@
 // it for the Inbox and tells it what you did, and it reads and writes the notes
 // at once.
 //
-//	GET  /inbox         {"waiting":[],"articles":[...]}: the Inbox as it is now.
+//	GET  /inbox         {"articles":[...]}: the Inbox as it is now.
 //	                    304 without it when the ETag the Kobo sends is still right
 //	POST /messages      a list of changes, applied before it answers
 //	POST /pair          a Kobo asks to pair; only in the three minutes after `pair`

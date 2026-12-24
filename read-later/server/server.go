@@ -126,10 +126,7 @@ func (s *server) inbox(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	answer := struct {
-		Waiting  []string  `json:"waiting"`
-		Articles []article `json:"articles"`
-	}{[]string{}, articles}
+	answer := map[string][]article{"articles": articles}
 	etag := `"` + sha256Hex([]byte(jsonOf(answer))) + `"`
 	w.Header().Set("ETag", etag)
 	if r.Header.Get("If-None-Match") == etag {
