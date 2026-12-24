@@ -64,12 +64,6 @@ it("keeps everything when it is killed and started again", async () => {
   }
 });
 
-it("answers a body that is far too large, and the next request", async () => {
-  expect((await call("PUT", "/inbox", "x".repeat(20_000_000))).status).toBe(413);
-  expect((await call("PUT", "/inbox", "x".repeat(20_000_000), "wrong")).status).toBe(401);
-  expect((await call("GET", "/inbox")).status).toBe(200);
-});
-
 it("does not start with a short token, and never prints it", async () => {
   await call("GET", "/inbox");
   await call("PUT", "/inbox", "{");

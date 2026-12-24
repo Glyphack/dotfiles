@@ -12,11 +12,6 @@ export function subjectOf(link: unknown, book: unknown): string | null {
 	return typeof book === 'string' ? drawingKey(book) : null;
 }
 
-/** What a drawing on an article can be about, the surest first. */
-export function subjectsOf(url: string, title: string): string[] {
-	return [url, drawingKey(title)];
-}
-
 /**
  * What a title and the link that kobo-draw makes of it have in common: its link
  * has a space for each character that Obsidian does not allow in a name.

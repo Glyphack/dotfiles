@@ -213,7 +213,7 @@ vault=~/my-vault npm run install-vault
 
 The phone gets the plugin with the vault, when the sync includes the `.obsidian` folder.
 
-`npm test` runs the tests. `npm run test:pages` also downloads the pages in `test/pages.txt` and makes notes of them.
+`npm test` runs the tests.
 
 ## Todo
 

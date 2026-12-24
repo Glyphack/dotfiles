@@ -47,7 +47,6 @@ ADDRESS=127.0.0.1 PORT=8791 DATABASE_FILE=/tmp/other.sqlite npm start
 ```bash
 npm test
 npm run check
-./test/deploy.test.sh   # deploy.sh, without Cloudflare
 ```
 
 - `src/mailbox.ts` is all of the logic and the SQL. It knows nothing of Cloudflare.

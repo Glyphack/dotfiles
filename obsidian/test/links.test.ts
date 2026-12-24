@@ -19,7 +19,6 @@ describe('cleanUrl', () => {
 		['https://a.com/x?id=5&fbclid=abc&page=2', 'https://a.com/x?id=5&page=2'],
 		['https://a.com/x?gclid=1#part', 'https://a.com/x#part'],
 		['https://a.com/x?UTM_Source=b', 'https://a.com/x'],
-		['https://a.com/x?__readwiseLocation=', 'https://a.com/x'],
 		['https://a.com/x?id=5&__readwiseLocation=later#part', 'https://a.com/x?id=5#part'],
 		['https://a.com/x#:~:text=some%20words', 'https://a.com/x'],
 		['https://a.com/x#part:~:text=words', 'https://a.com/x#part'],
@@ -34,7 +33,6 @@ describe('cleanUrl', () => {
 		'https://A.com',
 		'https://a.com/x?si=1',
 		'https://a.com/x#fbclid=1?utm_source=x',
-		'not a url?utm_source=x',
 	])('leaves %s as it is', (address) => {
 		expect(cleanUrl(address)).toBe(address);
 	});

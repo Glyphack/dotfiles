@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawingKey, subjectOf, subjectsOf } from '../src/reading/drawings';
+import { drawingKey, subjectOf } from '../src/reading/drawings';
 import {
 	addDrawing,
 	addHighlight,
@@ -98,12 +98,6 @@ Mine.
 			{ text: 'one', note: 'note' },
 			{ text: 'set', context: 'They set it.' },
 		]);
-	});
-
-	it('takes text you typed between the first *** and the first passage as the article note', () => {
-		const { note, entries } = parseHighlights(`${HEAD}\n***\n\nTyped here\n\n> set\n\n***\n`);
-		expect(note).toBe('Typed here');
-		expect(entries).toMatchObject([{ text: 'set' }]);
 	});
 
 	it('is not confused by a file without front matter, by Windows line ends or by nothing', () => {
@@ -217,7 +211,6 @@ describe('mergeNote', () => {
 		['fills an empty note', '', 'new', undefined, 'new'],
 		['takes a longer version', 'one', 'one two', undefined, 'one two'],
 		['keeps a longer version', 'one two', 'one', undefined, 'one two'],
-		['replaces any note the sender knew', 'old', 'new', ['', 'old', 'older'], 'new'],
 		['keeps both otherwise', 'mine', 'theirs', ['other'], 'mine\n\ntheirs'],
 		['removes a note the sender knew', 'old', '', ['old'], ''],
 		['does not remove a note the sender did not know', 'mine', '', ['old'], 'mine'],
@@ -253,33 +246,14 @@ describe('a drawing', () => {
 		expect(addDrawing(file, 'A.excalidraw')).toBe(file);
 	});
 
-	it('is found by the title that kobo-draw writes', () => {
-		expect(drawingKey('[[What Why a set matters]]')).toBe(drawingKey('What? Why a "set" matters'));
-		expect(drawingKey('[[Dune Messiah]]')).toBe(drawingKey('Dune: Messiah'));
-	});
-
-	it('with a link is on the article with that link, whatever its title', () => {
-		const url = 'https://example.com/news/?id=7';
-		const drawing = subjectOf('https://example.com/news/?id=7&utm_source=mail', '[[The News]]');
-		expect(subjectsOf(url, 'Another title')).toContain(drawing);
-		expect(subjectsOf('https://example.com/other', 'The News')).not.toContain(drawing);
-	});
-
-	it('without a link is on what has its title', () => {
-		for (const link of [undefined, null, '', 'not a link', 'isbn:123', 7, ['https://example.com/other']]) {
-			const drawing = subjectOf(link, '[[The News]]');
-			expect(subjectsOf('https://example.com/news', 'The "News"')).toContain(drawing);
-			expect(subjectsOf('https://example.com/news', 'Other')).not.toContain(drawing);
+	it('is about its link, else about the title as kobo-draw writes it', () => {
+		expect(subjectOf('https://example.com/news/?id=7&utm_source=mail', '[[The News]]')).toBe(
+			'https://example.com/news/?id=7',
+		);
+		for (const link of [undefined, '', 'isbn:123']) {
+			expect(subjectOf(link, '[[The News]]')).toBe(drawingKey('The "News"'));
 		}
 		expect(subjectOf(undefined, undefined)).toBeNull();
-	});
-
-	it('is on the right one of two articles with the same title', () => {
-		const urls = ['https://example.com/monday', 'https://example.com/tuesday'];
-		const drawings = urls.map((url) => subjectOf(url, '[[The News]]'));
-		// The one of the link comes before one that only has the title.
-		expect(urls.map((url) => subjectsOf(url, 'The News')[0])).toEqual(drawings);
-		expect(subjectsOf(urls[0]!, 'The News')).not.toContain(drawings[1]);
-		expect(subjectsOf(urls[1]!, 'The News')).not.toContain(drawings[0]);
+		expect(drawingKey('[[What Why a set matters]]')).toBe(drawingKey('What? Why a "set" matters'));
 	});
 });

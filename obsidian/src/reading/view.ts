@@ -26,9 +26,9 @@ import {
 	WidgetType,
 } from '@codemirror/view';
 import type { Reading } from './index';
-import { Entry, Highlight, findEntry, parseHighlights } from './highlights';
+import { Entry, Highlight, Passage, findEntry, parseHighlights } from './highlights';
 import { keepWebLinks } from './html';
-import { MARK_CLASS, PageText, markOf, paint } from './passage';
+import { MARK_CLASS, PageText, paint } from './passage';
 import { NoteModal, SelectionBar } from './selection';
 
 const MODE_TRIES = 50;
@@ -67,11 +67,6 @@ interface Tab {
 	article: { url: string; progress: number; isPlaced: boolean; scrolledAt: string | null } | null;
 }
 
-interface Passage {
-	text: string;
-	context: string;
-}
-
 export class ReadingView {
 	private readonly app: App;
 	private readonly tabs = new Map<WorkspaceLeaf, Tab>();
@@ -97,14 +92,6 @@ export class ReadingView {
 		plugin.registerEvent(workspace.on('file-open', update));
 		plugin.registerEvent(workspace.on('layout-change', update));
 		plugin.registerEvent(workspace.on('active-leaf-change', update));
-		plugin.registerEvent(
-			workspace.on('quit', (tasks) => tasks.addPromise(this.savePositions())),
-		);
-		plugin.registerDomEvent(document, 'visibilitychange', () => {
-			if (document.hidden) {
-				void this.savePositions();
-			}
-		});
 		plugin.registerDomEvent(
 			document,
 			'scroll',
@@ -200,7 +187,7 @@ export class ReadingView {
 	): Promise<void> {
 		const goesToHighlight = this.target?.file === file;
 		await setMode(leaf, file, { mode: 'preview' });
-		const position = await this.reading.positionOf(url);
+		const position = (await this.reading.positions())[url];
 		const place = () => {
 			const article = this.tabs.get(leaf)?.article;
 			if (view.file !== file || !article) {
@@ -345,18 +332,16 @@ export class ReadingView {
 		this.target = null;
 		const sections = view.previewMode.renderer?.sections ?? [];
 		const index = highlights.findIndex((known) => known === findEntry(highlights, passage));
-		const mark = markOf(sections.map(({ el }) => el), index);
-		const section = mark && sections.find(({ el }) => el.contains(mark));
-		if (!mark || !section) {
+		const marks = `mark.${MARK_CLASS}[data-highlights~="${index}"]`;
+		const section = sections.find(({ el }) => el.querySelector(marks));
+		if (!section) {
 			new Notice('This passage is not in the article.');
 			return;
 		}
 		// Puts the block on screen first, because blocks far away are taken out of the page.
 		view.previewMode.applyScroll(section.start?.line ?? 0);
-		mark.scrollIntoView({ block: 'center' });
-		const pieces = view.containerEl.querySelectorAll(
-			`mark.${MARK_CLASS}[data-highlights~="${index}"]`,
-		);
+		section.el.querySelector(marks)?.scrollIntoView({ block: 'center' });
+		const pieces = view.containerEl.querySelectorAll(marks);
 		pieces.forEach((piece) => piece.addClass('is-target'));
 		window.setTimeout(
 			() => pieces.forEach((piece) => piece.removeClass('is-target')),

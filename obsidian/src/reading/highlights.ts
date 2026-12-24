@@ -33,11 +33,14 @@ const FRONT_MATTER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/;
 /** Right under the properties. They are not part of the note about the article. */
 const DRAWINGS = /^(?:\s*!\[\[[^\]\r\n]*\.excalidraw(?:[|#][^\]\r\n]*)?\]\][ \t]*(?:\r?\n|$))+/;
 
-export interface Highlight {
-	/** The passage, with an empty line between paragraphs. */
+export interface Passage {
+	/** With an empty line between paragraphs. */
 	text: string;
 	/** The sentence around it. Empty when the passage is long enough itself. */
 	context: string;
+}
+
+export interface Highlight extends Passage {
 	note: string;
 }
 
@@ -216,11 +219,7 @@ export function addHighlight(
 }
 
 /** Removes a highlight, unless it has a note that the sender did not know. */
-export function removeHighlight(
-	file: string,
-	highlight: Omit<Highlight, 'note'>,
-	known: string[] = [],
-): string {
+export function removeHighlight(file: string, highlight: Passage, known: string[] = []): string {
 	// Only this one, and not another place with the same word.
 	const entry = findExactEntry(parseHighlights(file).entries, highlight);
 	if (!entry || (entry.note && !known.some((was) => same(entry.note, was)))) {
@@ -265,10 +264,7 @@ export function mergeNote(current: string, next: string, known: string[] = []): 
  * The entry of a passage. The Kobo can see the end of a sentence in another
  * place, so a context inside the other is the same one. An empty one says nothing.
  */
-export function findEntry<T extends Omit<Highlight, 'note'>>(
-	entries: T[],
-	highlight: Omit<Highlight, 'note'>,
-): T | undefined {
+export function findEntry<T extends Passage>(entries: T[], highlight: Passage): T | undefined {
 	const wanted = letters(highlight.context);
 	const places = entries
 		.filter((entry) => same(entry.text, highlight.text))
@@ -281,10 +277,7 @@ export function findEntry<T extends Omit<Highlight, 'note'>>(
 	)?.entry;
 }
 
-export function findExactEntry<T extends Omit<Highlight, 'note'>>(
-	entries: T[],
-	highlight: Omit<Highlight, 'note'>,
-): T | undefined {
+export function findExactEntry<T extends Passage>(entries: T[], highlight: Passage): T | undefined {
 	return entries.find(
 		({ text, context }) =>
 			same(text, highlight.text) && letters(context) === letters(highlight.context),

@@ -16,7 +16,6 @@ if [[ -z "${vault:-}" ]] && command -v fish > /dev/null; then
 fi
 settings="${vault:-}/.obsidian/plugins/dots/data.json"
 [[ -d "$(dirname "$settings")" ]] || stop "Dots is not installed in the vault '${vault:-}'. Run: vault=~/path/to/your/vault ./deploy.sh"
-command -v npm > /dev/null || stop "Node is missing: https://nodejs.org"
 command -v security > /dev/null || stop "This needs a Mac, because the token is kept in the Keychain."
 kobo="${KOBO:-/Volumes/KOBOeReader}"
 

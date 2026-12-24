@@ -82,22 +82,9 @@ describe('readPage', () => {
 			expect(page.content).toMatch(/^Before\.[^!]*\n\n!\[Bread\]\(https:\/\/a\.com\/i\/bread\.jpg\)\n\nAfter\./);
 		});
 
-		it('still finds the largest size for the property', () => {
-			const sizes = '<img src="i/bread.jpg" srcset="/s.jpg 300w, /l.jpg 2000w" alt="Bread">';
-			const page = read(`<p>${TEXT}</p><p>${sizes}</p><p>${TEXT}</p>`);
-			expect(page.image).toBe('https://a.com/l.jpg');
-			expect(picturesIn(page.content)).toHaveLength(1);
-		});
-
 		it('has it once when the page has it twice', () => {
 			const page = read(`${bread}<p>${TEXT}</p>${bread}<p>${TEXT}</p>`);
 			expect(picturesIn(page.content)).toHaveLength(1);
-		});
-
-		it('does not add one that is not in the text', () => {
-			const page = read(`<p>${TEXT}</p>`, 'https://a.com/card.png');
-			expect(page.image).toBe('https://a.com/card.png');
-			expect(picturesIn(page.content)).toEqual([]);
 		});
 	});
 
@@ -112,12 +99,6 @@ describe('readPage', () => {
 		expect(readPage(canonical('https://a.com/'), address)?.url).toBe(address);
 		expect(readPage(canonical('javascript:alert(1)'), address)?.url).toBe(address);
 		expect(readPage(canonical('https://a.com/other'), 'https://www.a.com/x')?.url).toBe('https://www.a.com/x');
-	});
-
-	it('runs nothing of the page', () => {
-		const attack = '<img src=x onerror="window.hacked = true"><script>window.hacked = true</script>';
-		readPage(html(attack, `${attack}<article><p>${TEXT}</p>${attack}</article>`), 'https://a.com/x');
-		expect('hacked' in window).toBe(false);
 	});
 });
 

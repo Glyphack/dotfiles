@@ -108,15 +108,11 @@ export class ReadingServer {
 		if (status >= 300) {
 			throw new Error(`The server answers with error ${status}.`);
 		}
-		return jsonOf(response) ?? notTheServer();
-	}
-}
-
-function jsonOf(response: RequestUrlResponse): Record<string, unknown> | null {
-	try {
-		return response.json as Record<string, unknown> | null;
-	} catch {
-		return null;
+		try {
+			return response.json as Record<string, unknown>;
+		} catch {
+			return notTheServer();
+		}
 	}
 }
 

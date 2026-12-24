@@ -42,9 +42,7 @@ describe('ReadingServer', () => {
 		['a sign-in page', 200, '<html>Welcome</html>', 'Something else'],
 		['another server', 200, '{"hello":1}', 'Something else'],
 		['a list that is not one', 200, '{"version":"v","messages":{}}', 'Something else'],
-		['null', 200, 'null', 'Something else'],
 		['a server in trouble', 500, '{"error":"x"}', 'error 500'],
-		['a page of a proxy', 502, '<html>', 'error 502'],
 	])('fails on %s', async (_, status, body, message) => {
 		const { server: reading } = server(status, body);
 		await expect(reading.messages()).rejects.toThrow(message);

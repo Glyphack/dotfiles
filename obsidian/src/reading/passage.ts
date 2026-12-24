@@ -32,7 +32,6 @@ const JOINERS = /[\u200c\u200d]/g;
 const SPACE = /\s/;
 export const LETTER = /[\p{L}\p{N}]/u;
 const WORD = /^[\p{L}\p{N}\p{M}'’-]+$/u;
-const SENTENCE_END = /[.!?…。！？]+["'”’)\]]*(?:\s+|$)/g;
 
 export interface Span {
 	start: number;
@@ -219,24 +218,11 @@ export function sentenceAround(text: string, span: Span): string {
 }
 
 function sentences(text: string): Span[] {
-	if (typeof Intl.Segmenter === 'function') {
-		const segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
-		return Array.from(segmenter.segment(text), ({ index, segment }) => ({
-			start: index,
-			end: index + segment.length,
-		}));
-	}
-	const spans: Span[] = [];
-	let start = 0;
-	for (const match of text.matchAll(SENTENCE_END)) {
-		const end = match.index + match[0].length;
-		spans.push({ start, end });
-		start = end;
-	}
-	if (start < text.length) {
-		spans.push({ start, end: text.length });
-	}
-	return spans;
+	const segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+	return Array.from(segmenter.segment(text), ({ index, segment }) => ({
+		start: index,
+		end: index + segment.length,
+	}));
 }
 
 /**
@@ -251,12 +237,19 @@ export function findPassage(text: string, passage: string, context: string): Spa
 	}
 	let places = occurrences(text, wanted);
 	if (WORD.test(wanted)) {
-		const words = places.filter((start) => isWholeWord(text, start, wanted.length));
+		const words = places.filter(
+			(start) =>
+				!LETTER.test(text.charAt(start - 1)) && !LETTER.test(text.charAt(start + wanted.length)),
+		);
 		// Part of a word, or a language without spaces: only its sentence tells
 		// that this is the place.
 		places = words.length > 0 || !context ? words : places;
 	}
-	const around = surroundings(comparable(context), wanted);
+	const sentence = comparable(context);
+	const around = occurrences(sentence, wanted).map((start) => ({
+		before: sentence.slice(0, start),
+		after: sentence.slice(start + wanted.length),
+	}));
 	let best = places[0];
 	if (best === undefined) {
 		return null;
@@ -289,17 +282,6 @@ function occurrences(text: string, wanted: string): number[] {
 		places.push(at);
 	}
 	return places;
-}
-
-function isWholeWord(text: string, start: number, length: number): boolean {
-	return !LETTER.test(text.charAt(start - 1)) && !LETTER.test(text.charAt(start + length));
-}
-
-function surroundings(context: string, wanted: string): { before: string; after: string }[] {
-	return occurrences(context, wanted).map((start) => ({
-		before: context.slice(0, start),
-		after: context.slice(start + wanted.length),
-	}));
 }
 
 function sameStart(text: string, wanted: string): number {
@@ -383,17 +365,4 @@ function unpaint(roots: HTMLElement[]): void {
 			parent?.normalize();
 		});
 	}
-}
-
-/** The first colored piece of a highlight. */
-export function markOf(roots: HTMLElement[], index: number): HTMLElement | null {
-	for (const root of roots) {
-		const mark = root.querySelector<HTMLElement>(
-			`mark.${MARK_CLASS}[data-highlights~="${index}"]`,
-		);
-		if (mark) {
-			return mark;
-		}
-	}
-	return null;
 }

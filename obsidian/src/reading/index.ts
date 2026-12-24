@@ -19,11 +19,12 @@ import {
 } from 'obsidian';
 import { editFile, ensureFolder, freePath } from '../vault';
 import { Double, TidyModal } from './tidy';
-import { drawingKey, subjectOf, subjectsOf } from './drawings';
+import { drawingKey, subjectOf } from './drawings';
 import { fetchPage } from './fetch';
 import {
 	Highlight,
 	HighlightsFile,
+	Passage,
 	addDrawing,
 	addHighlight,
 	findExactEntry,
@@ -341,12 +342,6 @@ export class Reading {
 		new Notice(`${removed} moved to the trash.`);
 	}
 
-	private leavesOf(file: TFile) {
-		return this.app.workspace
-			.getLeavesOfType('markdown')
-			.filter((leaf) => leaf.getViewState().state?.file === file.path);
-	}
-
 	private async moveFile(file: TFile, folder: Folder): Promise<void> {
 		if (this.folderOf(file) !== folder) {
 			const path = await freePath(this.app, `${ROOT}/${folder}`, file.basename);
@@ -357,11 +352,11 @@ export class Reading {
 	/** Dragging the file is the same as the command. */
 	private async onMoved(file: TFile, oldPath: string): Promise<void> {
 		const url = this.urlOf(file);
-		if (url === null || this.folderOf(file) === folderOfPath(oldPath)) {
-			return;
-		}
-		if (this.folderOf(file) === 'Archive') {
-			this.leavesOf(file).forEach((leaf) => leaf.detach());
+		if (url && this.folderOf(file) === 'Archive' && folderOfPath(oldPath) !== 'Archive') {
+			this.app.workspace
+				.getLeavesOfType('markdown')
+				.filter((leaf) => leaf.getViewState().state?.file === file.path)
+				.forEach((leaf) => leaf.detach());
 			await this.changePositions((positions) => delete positions[url]);
 		}
 	}
@@ -448,7 +443,7 @@ export class Reading {
 		return this.changeHighlights(cleanUrl(url), (text) => addHighlight(text, highlight, known));
 	}
 
-	unhighlight(url: string, highlight: Omit<Highlight, 'note'>, known?: string[]): Promise<void> {
+	unhighlight(url: string, highlight: Passage, known?: string[]): Promise<void> {
 		return this.changeHighlights(cleanUrl(url), (text) => removeHighlight(text, highlight, known));
 	}
 
@@ -486,10 +481,10 @@ export class Reading {
 			: null;
 	}
 
-	/** What a drawing on this article is about. */
+	/** What a drawing on this article can be about, the surest first. */
 	private drawingSubjects(article: TFile): string[] {
 		const url = this.urlOf(article);
-		return url === null ? [] : subjectsOf(url, this.text(article, 'title') || article.basename);
+		return url === null ? [] : [url, drawingKey(this.text(article, 'title') || article.basename)];
 	}
 
 	/** The drawing on an article, to open it. */
@@ -641,17 +636,13 @@ export class Reading {
 
 	// Positions
 
-	async positionOf(url: string): Promise<Position | null> {
-		return (await this.positions())[url] ?? null;
-	}
-
 	/** Also those of the last seconds. */
 	async savePositions(): Promise<void> {
 		await this.view.savePositions();
 		await this.queue;
 	}
 
-	private async positions(): Promise<Record<string, Position>> {
+	async positions(): Promise<Record<string, Position>> {
 		const { adapter } = this.app.vault;
 		return (await adapter.exists(PROGRESS)) ? parsePositions(await adapter.read(PROGRESS)) : {};
 	}

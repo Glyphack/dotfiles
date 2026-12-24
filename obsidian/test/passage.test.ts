@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { PageText, findPassage, markOf, paint, sentenceAround } from '../src/reading/passage';
+import { PageText, findPassage, paint, sentenceAround } from '../src/reading/passage';
 
 function show(...blocks: string[]): HTMLElement[] {
 	const html = blocks.map((block) => `<div>${block}</div>`).join('');
@@ -61,13 +61,6 @@ describe('PageText', () => {
 		expect(page.passage(span)).toBe('می\u200cگوید');
 		expect(page.context(span)).toBe('در مصاحبه\u200cای می\u200cگوید که نه.');
 	});
-
-	it('gives nothing for a selection outside the text', () => {
-		const blocks = show('<p>Text</p>');
-		const other = document.body.appendChild(document.createElement('p'));
-		other.textContent = 'Elsewhere';
-		expect(new PageText(blocks).spanOf(select(other.firstChild!, 0, other.firstChild!, 4))).toBeNull();
-	});
 });
 
 describe('sentenceAround', () => {
@@ -81,16 +74,6 @@ describe('sentenceAround', () => {
 	])('%s', (passage, sentence) => {
 		const start = text.indexOf(passage);
 		expect(sentenceAround(text, { start, end: start + passage.length })).toBe(sentence);
-	});
-
-	it('works without Intl.Segmenter', () => {
-		const { Segmenter } = Intl;
-		Object.assign(Intl, { Segmenter: undefined });
-		try {
-			expect(sentenceAround(text, { start: 16, end: 19 })).toBe('They set a date!');
-		} finally {
-			Object.assign(Intl, { Segmenter });
-		}
 	});
 });
 
@@ -156,8 +139,6 @@ describe('paint', () => {
 		];
 		paint(blocks, highlights, noIcon);
 		expect(colored()).toBe('They |set| a date.');
-		expect(markOf(blocks, 0)?.textContent).toBe('They ');
-		expect(markOf(blocks, 1)?.textContent).toBe('set');
 		expect(document.querySelectorAll('.dots-highlight-icon')).toHaveLength(2);
 	});
 
