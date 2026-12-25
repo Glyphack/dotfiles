@@ -78,9 +78,8 @@ func parseHighlights(file string) highlightsFile {
 	var entries []entry
 	start := from
 	for i := from; i <= len(lines); i++ {
-		closed := i < len(lines) && ruleLine.MatchString(lines[i].text)
-		if closed || i == len(lines) {
-			entries = append(entries, entriesBetween(file, lines, start, i, closed, start == from)...)
+		if i == len(lines) || ruleLine.MatchString(lines[i].text) {
+			entries = append(entries, entriesBetween(file, lines, start, i, start == from)...)
 			start = i + 1
 		}
 	}
@@ -101,7 +100,7 @@ func parseHighlights(file string) highlightsFile {
 // one, which starts with the first quote. Quotes after it belong to the note,
 // unless a context line follows them: then the rule in between is gone. Before
 // the first rule is the note about the article, and that can have quotes in it too.
-func entriesBetween(file string, lines []line, from, to int, closed, inArticleNote bool) []entry {
+func entriesBetween(file string, lines []line, from, to int, inArticleNote bool) []entry {
 	firstText := from
 	for firstText < to && trim(lines[firstText].text) == "" {
 		firstText++
@@ -114,12 +113,12 @@ func entriesBetween(file string, lines []line, from, to int, closed, inArticleNo
 	}
 	var entries []entry
 	for i, q := range starts {
-		bodyEnd := len(file)
-		last := i == len(starts)-1
-		if !last {
+		bodyEnd, end := len(file), len(file)
+		if i+1 < len(starts) {
 			bodyEnd = lines[starts[i+1].from].start
+			end = bodyEnd
 		} else if to < len(lines) {
-			bodyEnd = lines[to].start
+			bodyEnd, end = lines[to].start, lines[to].end
 		}
 		head := lines[max(q.to, q.context)]
 		contentEnd := head.start + len(trimRight(head.text))
@@ -128,10 +127,7 @@ func entriesBetween(file string, lines []line, from, to int, closed, inArticleNo
 		if note != "" {
 			noteStart += strings.Index(file[contentEnd:bodyEnd], note)
 		}
-		e := entry{start: lines[q.from].start, end: bodyEnd, noteStart: noteStart, noteEnd: noteStart + len(note)}
-		if closed && last {
-			e.end = lines[to].end
-		}
+		e := entry{start: lines[q.from].start, end: end, noteStart: noteStart, noteEnd: noteStart + len(note)}
 		var text []string
 		for _, l := range lines[q.from : q.to+1] {
 			text = append(text, trim(quoteMark.ReplaceAllString(l.text, "")))
