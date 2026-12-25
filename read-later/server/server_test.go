@@ -132,8 +132,9 @@ func TestHighlights(t *testing.T) {
 
 func TestBadMessages(t *testing.T) {
 	b := newBench(t)
-	b.send(400, mark("one", "", ""), change("move", map[string]any{"to": "nowhere"}), change("strange", nil), mark(" ", "", ""), mark("two", "", ""))
+	b.send(400, mark("one", "", ""), change("move", map[string]any{"to": "nowhere"}), change("strange", nil), mark(" ", "", ""), read(1e308, "2026-12-01T10:00:00Z"), mark("two", "", ""))
 	check(t, "the others are there", texts(b.read(marksA)), []string{"one|", "two|"})
+	check(t, "no position", b.read(progressFile), "")
 	check(t, "no list", b.ask("POST", "/messages", "{}").Code, http.StatusBadRequest)
 	check(t, "too much", b.ask("POST", "/messages", strings.Repeat(" ", maxBytes)+"[]").Code, http.StatusBadRequest)
 }

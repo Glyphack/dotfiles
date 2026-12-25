@@ -172,7 +172,11 @@ func (r reading) apply(m message) error {
 	case "article_note":
 		return r.changeHighlights(url, func(file string) string { return setArticleNote(file, m.text("text"), was) })
 	case "progress":
-		value, _ := m.Body["value"].(float64)
+		// A value that is no position would wipe the others out of the file.
+		value, ok := m.Body["value"].(float64)
+		if !ok || value < 0 || value > 1 {
+			return missing("value")
+		}
 		return r.setProgress(url, value, m.At)
 	case "move":
 		switch m.text("to") {
