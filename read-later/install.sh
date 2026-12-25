@@ -48,6 +48,7 @@ fi
 echo "Installing Cobble in ~/.local/bin"
 mkdir -p "$HOME/.local/bin"
 (cd "$download/read-later/server" && go build -o "$HOME/.local/bin/cobble" .)
+# Hammerspoon starts the new one.
 pkill -x cobble || true
 
 cat << END
@@ -56,8 +57,8 @@ Installed. What is left:
 - Obsidian: restart it, and turn on Dots at Settings, Community plugins if it is off.
 - Kobo: eject it and restart KOReader.
 - The first time, pair the two. On the Mac:
-    cobble pair "$vault"
+    pkill cobble; cobble pair "$vault"
   On the Kobo: the Read later menu, pair. Type the code it shows into the terminal.
-- Reload Hammerspoon. It starts Cobble every time it starts. Without
-  Hammerspoon, start it yourself: cobble "$vault"
+- The first time, reload Hammerspoon. It keeps Cobble running from then on.
+  Without Hammerspoon, start it yourself: cobble "$vault"
 END

@@ -20,6 +20,10 @@ It installs Dots in the vault, the plugin on the Kobo and the program in `~/.loc
 
 To try a branch, take the script from that branch and name it at the end: `-- <owner/repo> <branch>`.
 
-Pair the Kobo once with each Mac: run `cobble pair "$vault"` on the Mac, choose pair in the Read later menu on the Kobo, and type the code it shows into the terminal. The Kobo then finds whichever Mac is there.
+Pair the Kobo once with each Mac: run `pkill cobble; cobble pair "$vault"` on the Mac, choose pair in the Read later menu on the Kobo, and type the code it shows into the terminal. The Kobo then finds whichever Mac is there.
 
-[Hammerspoon](../hammerspoon2/config.ts) starts Cobble, and it writes to `~/Library/Logs/cobble.log`. Without Hammerspoon, run `cobble "$vault"`. To pair another Kobo, stop the one that runs first: `pkill cobble`. After pairing, stop it with Ctrl+C and reload Hammerspoon.
+[Hammerspoon](../hammerspoon2/cobble.ts) keeps Cobble running. When it stops, a notification says so and it is started again; what it prints is in the Hammerspoon console. After pairing, stop the one in the terminal with Ctrl+C, and the one of Hammerspoon goes on. Without Hammerspoon, run `cobble "$vault"`.
+
+## Test
+
+[e2e/run.sh](e2e/run.sh) sends an article to a real KOReader, highlights it there, adds a note, and checks that both arrive in the vault.
