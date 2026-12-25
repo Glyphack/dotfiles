@@ -573,6 +573,9 @@ aube = { path = "locks/npm-typescript-language-server/6.1.0", digest = "sha256:f
 backend = "npm:typescript-language-server"
 specifiers = ["latest"]
 
+[tools."npm:typescript-language-server".provenance]
+repository = "github.com/typescript-language-server/typescript-language-server"
+
 [[tools."pipx:djlint"]]
 version = "1.54.9"
 backend = "pipx:djlint"

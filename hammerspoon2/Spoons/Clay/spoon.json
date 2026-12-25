@@ -1,0 +1,7 @@
+{
+	"name": "Clay",
+	"author": "Glyphack",
+	"version": "0.1.0",
+	"description": "Window snapping, app and tab switching, choosers, microphone mute, drag scrolling, audio favorites and word lookup.",
+	"license": "MIT - https://opensource.org/licenses/MIT"
+}

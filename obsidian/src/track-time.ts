@@ -7,7 +7,7 @@ const FALLBACK_CATEGORY = 'Focus';
 export const DEFAULT_DURATION_MIN = 30;
 export const DURATION_ERROR = 'Duration must be a positive whole number of minutes.';
 
-export const CONTINUE_TIMER_URL = 'hammerspoon://focus-continue';
+export const CONTINUE_TIMER_URL = 'hammerspoon2://focus-continue';
 
 function epochSeconds(date: Date): number {
 	return Math.floor(date.getTime() / 1000);
@@ -61,7 +61,7 @@ export class FocusStretch {
 			`start=${epochSeconds(this.start)}`,
 			`vault=${encodeURIComponent(vault)}`,
 		];
-		return `hammerspoon://focus-start?${params.join('&')}`;
+		return `hammerspoon2://focus-start?${params.join('&')}`;
 	}
 }
 

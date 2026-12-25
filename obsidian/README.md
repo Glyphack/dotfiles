@@ -32,7 +32,7 @@ The modal has these fields:
 Run the `Track time` command to start a focus session and log it to the weekly note.
 It writes the same kind of timestamped line as `Log`, tagged with `#focus-session` and the goal.
 
-On desktop it also starts a countdown in the menu bar with Hammerspoon, and sets the goal in One Thing.
+On desktop it also starts a countdown in the menu bar with Hammerspoon 2, and sets the goal in One Thing.
 
 Pausing, resuming or stopping the countdown updates the log:
 
