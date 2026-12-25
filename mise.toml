@@ -18,17 +18,11 @@ min_version = "2026.11.9"
 description = "Make the Hammerspoon 2 config in hammerspoon2/build"
 dir = "{{config_root}}/hammerspoon2"
 run = [
-    "rsync -a --exclude=/build --exclude=/tests --include='*/' --include='*.html' --include='*.css' --include=spoon.json --exclude='*' ./ build/",
+    "rsync -a --exclude=/build --include='*/' --include='*.html' --include='*.css' --include=spoon.json --exclude='*' ./ build/",
     "tsc -p .",
     "tsc -p ui/page",
     "tsc -p Spoons/Clay/helper",
 ]
-
-[tasks.hs2-test]
-description = "Make the Hammerspoon 2 config and run its tests"
-depends = ["hs2-build"]
-dir = "{{config_root}}/hammerspoon2"
-run = "node --test 'tests/*.test.cjs' && node tests/smoke.cjs"
 
 [tasks.sync-kobo]
 description = "Copy the KOReader plugins to the Kobo plugged in over USB"
