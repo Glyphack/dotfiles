@@ -779,7 +779,7 @@ sends it all again. When the list is refused each article sends its own, so
 the refused message concerns its article only.
 ]]
 local function sync_documents(run)
-    local found, calls, lists = {}, {}, 0
+    local found, calls = {}, {}
     for id, record in run.store:each() do
         if record.file and (not run.ctx.only or run.ctx.only[id]) then
             guarded(run, record, function()
@@ -788,7 +788,6 @@ local function sync_documents(run)
                 for _, call in ipairs(d and d.calls or {}) do
                     calls[#calls + 1] = call
                 end
-                lists = lists + (d and #d.calls > 0 and 1 or 0)
             end)
         end
     end
@@ -804,8 +803,7 @@ local function sync_documents(run)
             end
         end
     end
-    -- One article alone sends its own list anyway.
-    together(run, lists > 1 and calls or {}, settle_all)
+    together(run, calls, settle_all)
     save(run)
 end
 
