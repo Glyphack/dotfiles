@@ -24,7 +24,7 @@ import {
 	newHighlightsFile,
 	parseHighlights,
 } from './highlights';
-import { LINKS, Links, cleanUrl, parseUrl, urlsIn } from './links';
+import { LINKS, Links, cleanUrl, parseUrl, urlsIn, withoutDataview } from './links';
 import { collapse } from './passage';
 import { ReadingView } from './view';
 
@@ -183,6 +183,9 @@ export class Reading {
 		);
 		// Also what Web Clipper, Cobble or another device wrote.
 		const onChanged = (file: TAbstractFile) => {
+			if (file.path.startsWith(`${ROOT}/`) && file.path.endsWith('.md')) {
+				this.try('clean the note', editFile(this.app, file.path, withoutDataview));
+			}
 			if (file.path === LINKS) {
 				this.links.fetchSoon();
 			}

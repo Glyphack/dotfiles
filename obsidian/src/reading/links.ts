@@ -285,6 +285,11 @@ export function fileNameOf(title: string): string {
 	return name.trim() || 'Untitled';
 }
 
+/** The text of a note without Dataview: its queries and scripts become plain code blocks. */
+export function withoutDataview(text: string): string {
+	return text.replace(/((?:```|~~~)[^\S\n]*)dataview(?:js)?(?![\w/+#`-])/gi, '$1');
+}
+
 // Web addresses
 
 const TRACKING =
