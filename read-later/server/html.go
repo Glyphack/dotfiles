@@ -7,212 +7,130 @@ package main
 
 import (
 	"bytes"
-	"encoding/xml"
-	"html"
-	"io"
 	"regexp"
+	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/renderer"
 	goldhtml "github.com/yuin/goldmark/renderer/html"
-	"github.com/yuin/goldmark/text"
-	"github.com/yuin/goldmark/util"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
-// What only Obsidian reads: comments, files of the vault, links to notes, the
-// kind of a callout, the box of a task.
-var (
-	comment    = regexp.MustCompile(`%%[\s\S]*?%%`)
-	embed      = regexp.MustCompile(`!\[\[[^\[\]\n]*\]\]`)
-	noteLink   = regexp.MustCompile(`\[\[(?:[^\[\]|\n]*\|)?([^\[\]\n]*)\]\]`)
-	calloutTag = regexp.MustCompile(`(?m)^((?:[ \t]*>)+[ \t]*)\[![^\]\n]*\][+-]?[ \t]*`)
-	taskBox    = regexp.MustCompile(`(?m)^((?:[ \t]*>)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+)\[.\][ \t]+`)
-)
+// Code and addresses stay as they are.
+const untouched = "(?s:```.*?```)|`[^`\n]*`|(?:https?:|data:)[^\\s<>)]+"
 
-var (
-	link    = regexp.MustCompile(`(?i)^(?:https?:|mailto:|#)`)
-	picture = regexp.MustCompile(`(?i)^(?:https?:|data:image/)`)
-
-	elements = set(`a abbr article b blockquote br caption cite code col colgroup dd del details dfn div dl dt em
-		figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p pre q s samp section small span strong sub
-		summary sup table tbody td tfoot th thead tr u ul var wbr`)
-	// Left out with all that is in them.
-	leftOut    = set(`script style svg iframe button`)
-	attributes = set(`href src alt title width height align colspan rowspan start id dir lang`)
-	void       = set(`area base br col embed hr img input link meta param source track wbr`)
-	// Each finds its own direction, for text in Persian.
-	directed = set(`p blockquote h1 h2 h3 h4 h5 h6 li`)
-)
-
-func set(names string) map[string]bool {
-	all := map[string]bool{}
-	for _, name := range strings.Fields(names) {
-		all[name] = true
-	}
-	return all
+func outside(pattern string) *regexp.Regexp {
+	return regexp.MustCompile(untouched + "|" + pattern)
 }
 
 var (
-	markdownParser = goldmark.WithParserOptions(parser.WithInlineParsers(
-		util.Prioritized(markParser{}, 500), util.Prioritized(mathParser{}, 150)))
-	extensions = goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.Linkify, extension.Footnote)
-	markNodes  = renderer.WithNodeRenderers(util.Prioritized(markRenderer{}, 500))
+	isUntouched = regexp.MustCompile("^(?:" + untouched + ")")
+	// What only Obsidian reads, and the same for everybody.
+	obsidianOnly = []struct {
+		sign    string
+		pattern *regexp.Regexp
+		with    string
+	}{
+		// Comments, files of the vault, links to notes, the kind of a callout, ==marked==.
+		{"%%", outside(`(?s:%%.*?%%)`), ""},
+		{"![[", outside(`!\[\[[^\[\]\n]*\]\]`), ""},
+		{"[[", outside(`\[\[(?:[^\[\]|\n]*\|)?([^\[\]\n]*)\]\]`), "$1"},
+		{"[!", outside(`(?m:^)((?:[ \t]*>)+[ \t]*)\[![^\]\n]*\][+-]?[ \t]*`), "$1"},
+		{"==", outside(`==([^\s=](?:(?:` + untouched + `|.)*?[^\s=])?)==`), "<mark>$1</mark>"},
+	}
+	// $a^2$ is a formula, the price of $5 and $6 is not.
+	formula     = outside(`\$\$([^$]+)\$\$|\$([^\s$](?:[^$\n]*[^\s$])?)\$(\D|$)`)
+	punctuation = regexp.MustCompile(`[[:punct:]]`)
 
-	withoutRawHTML = goldmark.New(extensions, markdownParser,
-		goldmark.WithRendererOptions(goldhtml.WithHardWraps(), markNodes))
-	withRawHTML = goldmark.New(extensions, markdownParser,
-		goldmark.WithRendererOptions(goldhtml.WithHardWraps(), markNodes, goldhtml.WithUnsafe()))
+	onTheWeb = regexp.MustCompile(`(?i)^(?:https?:|mailto:|data:image/|#)`)
+	elements = strings.Fields(`a abbr article b blockquote br caption cite code col colgroup dd del details dfn div dl dt em
+		figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p pre q s samp section small span strong sub
+		summary sup table tbody td tfoot th thead tr u ul var wbr`)
+	// Left out with all that is in them. Of any other element the text stays.
+	leftOut    = strings.Fields(`script style svg iframe noscript button`)
+	attributes = strings.Fields(`href src alt title width height align colspan rowspan start id dir lang`)
+	// Each finds its own direction, for text in Persian.
+	directed = strings.Fields(`p blockquote h1 h2 h3 h4 h5 h6 li`)
+
+	markdown = goldmark.New(
+		goldmark.WithExtensions(extension.GFM, extension.NewFootnote(extension.WithFootnoteBacklinkHTML(""))),
+		goldmark.WithRendererOptions(goldhtml.WithHardWraps(), goldhtml.WithUnsafe()))
 )
 
 // htmlOf is empty when there is nothing to read.
-func htmlOf(markdown string) string {
-	markdown = comment.ReplaceAllString(markdown, "")
-	markdown = embed.ReplaceAllString(markdown, "")
-	markdown = noteLink.ReplaceAllString(markdown, "$1")
-	markdown = calloutTag.ReplaceAllString(markdown, "$1")
-	markdown = taskBox.ReplaceAllString(markdown, "$1")
-	markdown = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
-			return -1
-		}
-		return r
-	}, markdown)
-	out, err := clean(withRawHTML, markdown)
-	if err != nil {
-		// The HTML in it is broken: then the article is there without it.
-		out, _ = clean(withoutRawHTML, markdown)
+func htmlOf(text string) string {
+	for _, each := range obsidianOnly {
+		text = rewrite(text, each.sign, each.pattern, func(found string) string {
+			return each.pattern.ReplaceAllString(found, each.with)
+		})
 	}
-	return out
+	// A formula stays as it is written: nothing in it is Markdown.
+	text = rewrite(text, "$", formula, func(found string) string {
+		parts := formula.FindStringSubmatch(found)
+		return punctuation.ReplaceAllString(strings.TrimSpace(parts[1]+parts[2]), `\$0`) + parts[3]
+	})
+	var out bytes.Buffer
+	markdown.Convert([]byte(text), &out)
+	body := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
+	nodes, _ := html.ParseFragment(&out, body)
+	for _, n := range nodes {
+		body.AppendChild(n)
+	}
+	clean(body)
+	out.Reset()
+	for n := range body.ChildNodes() {
+		html.Render(&out, n)
+	}
+	return strings.TrimSpace(out.String())
 }
 
-// clean writes the elements and attributes that are allowed, each closed.
-func clean(markdown goldmark.Markdown, text string) (string, error) {
-	var rendered bytes.Buffer
-	markdown.Convert([]byte(text), &rendered)
-	decoder := xml.NewDecoder(io.MultiReader(strings.NewReader("<body>"), &rendered, strings.NewReader("</body>")))
-	decoder.Strict = false
-	decoder.Entity = xml.HTMLEntity
-	for name := range void {
-		decoder.AutoClose = append(decoder.AutoClose, name)
+// rewrite changes what the pattern finds outside code and addresses. The sign is
+// in all of it: most articles do not have it, and looking for that is fast.
+func rewrite(text, sign string, pattern *regexp.Regexp, change func(found string) string) string {
+	if !strings.Contains(text, sign) {
+		return text
 	}
-	var out strings.Builder
-	// The end tag of each open element, "" for one that is not written.
-	var open []string
-	hasContent := false
-	for {
-		token, err := decoder.Token()
-		if err == io.EOF {
-			break
-		} else if err != nil {
-			return "", err
+	return pattern.ReplaceAllStringFunc(text, func(found string) string {
+		if isUntouched.MatchString(found) {
+			return found
 		}
-		switch token := token.(type) {
-		case xml.StartElement:
-			name := strings.ToLower(token.Name.Local)
-			kept := map[string]string{}
-			for _, attribute := range token.Attr {
-				kept[strings.ToLower(attribute.Name.Local)] = attribute.Value
-			}
-			if leftOut[name] || kept["class"] == "footnote-backref" {
-				decoder.Skip()
-				continue
-			}
-			written := elements[name] && (name != "a" || link.MatchString(kept["href"])) &&
-				(name != "img" || picture.MatchString(kept["src"]))
-			end := ""
-			if written {
-				if directed[name] && (len(open) == 1 || name == "li") {
-					token.Attr = append(token.Attr, xml.Attr{Name: xml.Name{Local: "dir"}, Value: "auto"})
-				}
-				out.WriteString("<" + name)
-				for _, attribute := range token.Attr {
-					if key := strings.ToLower(attribute.Name.Local); attributes[key] {
-						out.WriteString(" " + key + `="` + html.EscapeString(attribute.Value) + `"`)
-					}
-				}
-				out.WriteString(">")
-				if !void[name] {
-					end = "</" + name + ">"
-				}
-				hasContent = hasContent || name == "img"
-			}
-			open = append(open, end)
-		case xml.EndElement:
-			out.WriteString(open[len(open)-1])
-			open = open[:len(open)-1]
-		case xml.CharData:
-			hasContent = hasContent || trim(string(token)) != ""
-			out.WriteString(html.EscapeString(string(token)))
-		}
-	}
-	if !hasContent {
-		return "", nil
-	}
-	return trim(out.String()), nil
-}
-
-// ==marked== text
-
-type markNode struct{ ast.BaseInline }
-
-var markKind = ast.NewNodeKind("Mark")
-
-func (n *markNode) Kind() ast.NodeKind            { return markKind }
-func (n *markNode) Dump(source []byte, level int) { ast.DumpHelper(n, source, level, nil, nil) }
-
-type markParser struct{}
-
-func (markParser) Trigger() []byte                                   { return []byte{'='} }
-func (markParser) IsDelimiter(b byte) bool                           { return b == '=' }
-func (markParser) CanOpenCloser(open, closer *parser.Delimiter) bool { return open.Char == closer.Char }
-func (markParser) OnMatch(int) ast.Node                              { return &markNode{} }
-
-func (p markParser) Parse(_ ast.Node, block text.Reader, context parser.Context) ast.Node {
-	line, segment := block.PeekLine()
-	node := parser.ScanDelimiter(line, block.PrecendingCharacter(), 2, p)
-	if node == nil || node.OriginalLength != 2 {
-		return nil
-	}
-	node.Segment = segment.WithStop(segment.Start + node.OriginalLength)
-	block.Advance(node.OriginalLength)
-	context.PushDelimiter(node)
-	return node
-}
-
-type markRenderer struct{}
-
-func (markRenderer) RegisterFuncs(register renderer.NodeRendererFuncRegisterer) {
-	register.Register(markKind, func(out util.BufWriter, _ []byte, _ ast.Node, entering bool) (ast.WalkStatus, error) {
-		if entering {
-			out.WriteString("<mark>")
-		} else {
-			out.WriteString("</mark>")
-		}
-		return ast.WalkContinue, nil
+		return change(found)
 	})
 }
 
-// A formula stays as it is written, by the rule of Obsidian: $a^2$ is one, the
-// price of $5 and $6 is not.
-var formula = regexp.MustCompile(`^(?:\$\$([^$]+)\$\$|\$([^\s$](?:[^$]*[^\s$])?)\$)`)
-
-type mathParser struct{}
-
-func (mathParser) Trigger() []byte { return []byte{'$'} }
-
-func (mathParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node {
-	line, start := block.Position()
-	found := block.FindSubMatch(formula)
-	if found == nil || found[1] == nil && unicode.IsDigit(rune(block.Peek())) {
-		block.SetPosition(line, start)
-		return nil
+// clean keeps the elements and attributes that are allowed, with links and
+// pictures only from the web.
+func clean(parent *html.Node) {
+	for _, n := range slices.Collect(parent.ChildNodes()) {
+		if n.Type == html.TextNode {
+			continue
+		}
+		if n.Type != html.ElementNode || slices.Contains(leftOut, n.Data) {
+			parent.RemoveChild(n)
+			continue
+		}
+		clean(n)
+		var kept []html.Attribute
+		hasAddress := false
+		for _, a := range n.Attr {
+			isAddress := a.Key == "href" || a.Key == "src"
+			if slices.Contains(attributes, a.Key) && (!isAddress || onTheWeb.MatchString(a.Val)) {
+				kept = append(kept, a)
+				hasAddress = hasAddress || isAddress
+			}
+		}
+		if slices.Contains(directed, n.Data) && (parent.Data == "body" || n.Data == "li") {
+			kept = append(kept, html.Attribute{Key: "dir", Val: "auto"})
+		}
+		n.Attr = kept
+		if !slices.Contains(elements, n.Data) || (n.Data == "a" || n.Data == "img") && !hasAddress {
+			for _, child := range slices.Collect(n.ChildNodes()) {
+				n.RemoveChild(child)
+				parent.InsertBefore(child, n)
+			}
+			parent.RemoveChild(n)
+		}
 	}
-	node := ast.NewString(bytes.TrimSpace(append(found[1], found[2]...)))
-	node.SetRaw(true)
-	return node
 }
