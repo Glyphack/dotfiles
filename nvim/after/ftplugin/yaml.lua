@@ -1,1 +1,1 @@
-require("mini.indentscope").setup()
+vim.cmd.runtime("after/ftplugin/json.lua")
