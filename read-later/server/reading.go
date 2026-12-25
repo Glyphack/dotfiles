@@ -7,10 +7,18 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"math"
+	"os"
+	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -22,10 +30,6 @@ const (
 	linksFile        = "Reading/Links.md"
 	progressFile     = "Reading/progress.json"
 )
-
-type reading struct {
-	files *files
-}
 
 // An article of the Inbox, as the Kobo gets it.
 type article struct {
@@ -42,17 +46,24 @@ type article struct {
 
 // Something the Kobo did.
 type message struct {
-	Kind string `json:"kind"`
+	Kind string
 	// The address of the article, or empty.
-	Article string         `json:"article"`
-	Body    map[string]any `json:"body"`
-	At      string         `json:"at"`
-}
-
-// text is empty when the message does not have it.
-func (m message) text(name string) string {
-	text, _ := m.Body[name].(string)
-	return text
+	Article string
+	At      string
+	// Each kind has only some of these.
+	Body struct {
+		Text, Context, Note string
+		// The note the Kobo knew before this one.
+		Was string
+		// Of a book.
+		File, Title, Author string
+		// Where the article goes.
+		To string
+		// A link to save.
+		URL string
+		// A position.
+		Value *float64
+	}
 }
 
 // badMessage is a change that cannot be used. The Kobo keeps it and shows it.
@@ -67,16 +78,16 @@ func missing(name string) error {
 // For the Kobo
 
 // inbox is everything the Kobo needs to know about the articles you are reading, except videos.
-func (r reading) inbox() ([]article, error) {
-	notes, err := r.files.notes(inboxFolder)
+func (v *vault) inbox() ([]article, error) {
+	notes, err := v.notes(inboxFolder)
 	if err != nil {
 		return nil, err
 	}
-	marks, err := r.files.notes(highlightsFolder)
+	marks, err := v.notes(highlightsFolder)
 	if err != nil {
 		return nil, err
 	}
-	progress, err := r.files.read(progressFile)
+	progress, err := v.read(progressFile)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +98,7 @@ func (r reading) inbox() ([]article, error) {
 		if url == "" || isYouTube(url) || slices.ContainsFunc(articles, func(a article) bool { return a.URL == url }) {
 			continue
 		}
-		text, err := r.files.read(n.path)
+		text, err := v.read(n.path)
 		if err != nil {
 			return nil, err
 		}
@@ -96,9 +107,9 @@ func (r reading) inbox() ([]article, error) {
 			continue
 		}
 		a := article{URL: url, Title: cmp.Or(n.property("title"), n.name), Author: n.property("author"), Site: n.property("site"),
-			Highlights: []highlight{}, HTML: html}
+			Highlights: []highlight{}, Progress: positions[url].Progress, ProgressAt: positions[url].At, HTML: html}
 		if file := find(marks, "highlights_of", url); file != nil {
-			text, err := r.files.read(file.path)
+			text, err := v.read(file.path)
 			if err != nil {
 				return nil, err
 			}
@@ -108,7 +119,6 @@ func (r reading) inbox() ([]article, error) {
 				a.Highlights = append(a.Highlights, e.highlight)
 			}
 		}
-		a.Progress, a.ProgressAt = positions[url].Progress, positions[url].At
 		articles = append(articles, a)
 	}
 	slices.SortFunc(articles, func(a, b article) int { return strings.Compare(a.URL, b.URL) })
@@ -127,9 +137,9 @@ func find(notes []note, property, url string) *note {
 
 // article is the note of an article and the folder it is in, nil when there is
 // none. With more than one: the one you are reading, else the one to read.
-func (r reading) article(url string) (*note, string, error) {
+func (v *vault) article(url string) (*note, string, error) {
 	for _, folder := range []string{inboxFolder, laterFolder, archiveFolder} {
-		notes, err := r.files.notes(folder)
+		notes, err := v.notes(folder)
 		if err != nil {
 			return nil, "", err
 		}
@@ -144,10 +154,10 @@ func (r reading) article(url string) (*note, string, error) {
 
 // applyAll writes what the Kobo did into the files. Doing the same a second time
 // changes nothing. One that cannot be used does not stop the others.
-func (r reading) applyAll(messages []message) error {
+func (v *vault) applyAll(messages []message) error {
 	var bad error
 	for _, m := range messages {
-		err := r.apply(m)
+		err := v.apply(m)
 		if _, ok := err.(badMessage); ok {
 			bad = err
 		} else if err != nil {
@@ -157,57 +167,55 @@ func (r reading) applyAll(messages []message) error {
 	return bad
 }
 
-func (r reading) apply(m message) error {
-	m.makeSafe()
-	url, was := cleanURL(m.Article), m.text("was")
-	h := highlight{Text: trim(m.text("text")), Context: m.text("context"), Note: m.text("note")}
-	if h.Text == "" && strings.HasSuffix(m.Kind, "highlight") {
+func (v *vault) apply(m message) error {
+	url, body := cleanURL(m.Article), m.Body
+	h := highlight{Text: body.Text, Context: body.Context, Note: body.Note}
+	// It is compared with the note in the file, which was cleaned.
+	was := cleanNote(body.Was)
+	if strings.HasSuffix(m.Kind, "highlight") && strings.TrimSpace(h.Text) == "" {
 		return missing("text")
 	}
 	switch m.Kind {
 	case "highlight":
-		return r.changeHighlights(url, func(file string) string { return addHighlight(file, h, was, findEntry) })
+		return v.changeHighlights(url, func(file string) string { return addHighlight(file, h, was, false) })
 	case "unhighlight":
-		return r.changeHighlights(url, func(file string) string { return removeHighlight(file, h, was) })
+		return v.changeHighlights(url, func(file string) string { return removeHighlight(file, h, was) })
 	case "article_note":
-		return r.changeHighlights(url, func(file string) string { return setArticleNote(file, m.text("text"), was) })
-	case "progress":
-		// A value that is no position would wipe the others out of the file.
-		value, ok := m.Body["value"].(float64)
-		if !ok || value < 0 || value > 1 {
-			return missing("value")
-		}
-		return r.setProgress(url, value, m.At)
-	case "move":
-		switch m.text("to") {
-		case "later":
-			return r.move(url, laterFolder)
-		case "archive":
-			return r.move(url, archiveFolder)
-		}
-		return missing("to")
-	case "save_link":
-		link := urlInText.FindString(m.text("url"))
-		if hostOf(link) == "" {
-			return missing("url")
-		}
-		return r.saveLink(link)
+		return v.changeHighlights(url, func(file string) string { return setArticleNote(file, body.Text, was) })
 	case "book_highlight":
 		// The Kobo is the only one that writes there, and always the same way.
-		return r.highlightBook(m, func(file string) string { return addHighlight(file, h, was, findExactEntry) })
+		return v.highlightBook(m, func(file string) string { return addHighlight(file, h, was, true) })
+	case "progress":
+		// A value that is no position would wipe the others out of the file.
+		if body.Value == nil || *body.Value < 0 || *body.Value > 1 {
+			return missing("value")
+		}
+		return v.setProgress(url, *body.Value, m.At)
+	case "move":
+		folder := map[string]string{"later": laterFolder, "archive": archiveFolder}[body.To]
+		if folder == "" {
+			return missing("to")
+		}
+		return v.moveArticle(url, folder)
+	case "save_link":
+		link := urlInText.FindString(body.URL)
+		if link == "" {
+			return missing("url")
+		}
+		return v.saveLink(link)
 	}
 	return badMessage("This kind of change is not known.")
 }
 
-func (r reading) changeHighlights(url string, change func(string) string) error {
-	notes, err := r.files.notes(highlightsFolder)
+func (v *vault) changeHighlights(url string, change func(string) string) error {
+	notes, err := v.notes(highlightsFolder)
 	if err != nil {
 		return err
 	}
 	if file := find(notes, "highlights_of", url); file != nil {
-		return r.files.edit(file.path, change)
+		return v.edit(file.path, change)
 	}
-	n, _, err := r.article(url)
+	n, _, err := v.article(url)
 	if err != nil {
 		return err
 	}
@@ -216,28 +224,28 @@ func (r reading) changeHighlights(url string, change func(string) string) error 
 		name = n.name
 		properties += "\narticle: " + jsonOf("[["+name+"]]")
 	}
-	return r.newFile(highlightsFolder, name+"-highlights", properties, change)
+	return v.newHighlights(highlightsFolder, name+"-highlights", properties, change)
 }
 
-func (r reading) highlightBook(m message, change func(string) string) error {
-	file, title := m.text("file"), m.text("title")
-	notes, err := r.files.notes(booksFolder)
+func (v *vault) highlightBook(m message, change func(string) string) error {
+	file, title, author := oneLine(m.Body.File), oneLine(m.Body.Title), oneLine(m.Body.Author)
+	notes, err := v.notes(booksFolder)
 	if err != nil {
 		return err
 	}
 	for _, n := range notes {
 		if n.properties["file"].Value == file {
-			return r.files.edit(n.path, change)
+			return v.edit(n.path, change)
 		}
 	}
-	properties := "book: " + jsonOf(title) + "\nauthor: " + jsonOf(m.text("author")) + "\nfile: " + jsonOf(file)
-	return r.newFile(booksFolder, fileNameOf(cmp.Or(title, file)), properties, change)
+	properties := "book: " + jsonOf(title) + "\nauthor: " + jsonOf(author) + "\nfile: " + jsonOf(file)
+	return v.newHighlights(booksFolder, fileNameOf(cmp.Or(title, file)), properties, change)
 }
 
-// newFile makes a highlights file, when the change puts something in it.
-func (r reading) newFile(folder, name, properties string, change func(string) string) error {
+// newHighlights makes a highlights file, when the change puts something in it.
+func (v *vault) newHighlights(folder, name, properties string, change func(string) string) error {
 	empty := newHighlightsFile(properties)
-	return r.files.edit(r.files.freePath(folder, name), func(text string) string {
+	return v.edit(v.freePath(folder, name), func(text string) string {
 		// There is a text when somebody made the file in this very moment.
 		if after := change(cmp.Or(text, empty)); after != empty {
 			return after
@@ -246,38 +254,48 @@ func (r reading) newFile(folder, name, properties string, change func(string) st
 	})
 }
 
-func (r reading) move(url, folder string) error {
-	n, from, err := r.article(url)
+func (v *vault) moveArticle(url, folder string) error {
+	n, from, err := v.article(url)
 	if err != nil {
 		return err
 	}
 	if n != nil && from != folder {
-		if err := r.files.move(*n, folder); err != nil {
+		if err := v.move(*n, folder); err != nil {
 			return err
 		}
 	}
 	if folder != archiveFolder {
 		return nil
 	}
-	return r.changePositions(func(positions map[string]position) { delete(positions, url) })
+	return v.changePositions(func(positions map[string]position) { delete(positions, url) })
 }
 
 // saveLink puts a link on the list. Dots fetches the page when Obsidian is open.
 // Saving an article again brings it back from the archive.
-func (r reading) saveLink(url string) error {
-	n, folder, err := r.article(cleanURL(url))
-	switch {
-	case err != nil:
+func (v *vault) saveLink(link string) error {
+	link = cleanURL(link)
+	n, folder, err := v.article(link)
+	if err != nil {
 		return err
-	case n == nil:
-		return r.files.edit(linksFile, func(list string) string { return addLink(list, url) })
-	case folder == archiveFolder:
-		return r.files.move(*n, laterFolder)
 	}
-	return nil
+	if folder == archiveFolder {
+		return v.move(*n, laterFolder)
+	}
+	if n != nil {
+		return nil
+	}
+	return v.edit(linksFile, func(list string) string {
+		for _, known := range urlInText.FindAllString(list, -1) {
+			if cleanURL(known) == link {
+				return list
+			}
+		}
+		if list != "" && !strings.HasSuffix(list, "\n") {
+			list += "\n"
+		}
+		return list + "- [ ] " + link + "\n"
+	})
 }
-
-// Positions
 
 type position struct {
 	// From 0 to 1.
@@ -286,12 +304,12 @@ type position struct {
 }
 
 // setProgress: the most recent position wins. An archived article has none.
-func (r reading) setProgress(url string, progress float64, at string) error {
+func (v *vault) setProgress(url string, progress float64, at string) error {
 	when, err := time.Parse(time.RFC3339, at)
 	if err != nil {
 		return missing("at")
 	}
-	_, folder, err := r.article(url)
+	_, folder, err := v.article(url)
 	if err != nil || folder == archiveFolder {
 		return err
 	}
@@ -300,15 +318,15 @@ func (r reading) setProgress(url string, progress float64, at string) error {
 		when = now
 	}
 	next := position{math.Round(progress*10000) / 10000, when.UTC().Format("2006-01-02T15:04:05.000Z")}
-	return r.changePositions(func(positions map[string]position) {
+	return v.changePositions(func(positions map[string]position) {
 		if next.At > positions[url].At {
 			positions[url] = next
 		}
 	})
 }
 
-func (r reading) changePositions(change func(map[string]position)) error {
-	return r.files.edit(progressFile, func(text string) string {
+func (v *vault) changePositions(change func(map[string]position)) error {
+	return v.edit(progressFile, func(text string) string {
 		positions := parsePositions(text)
 		change(positions)
 		var out bytes.Buffer
@@ -331,4 +349,271 @@ func jsonOf(value any) string {
 	encoder.SetEscapeHTML(false)
 	encoder.Encode(value)
 	return strings.TrimSuffix(out.String(), "\n")
+}
+
+// Web addresses and names, by the rules of Dots (obsidian/src/reading)
+
+var (
+	webAddress = regexp.MustCompile(`(?i)^https?://([^\s/?#]+)`)
+	urlInText  = regexp.MustCompile(`(?i)https?://[^\s<>"]+`)
+	fragment   = regexp.MustCompile(`#?:~:text=.*$`)
+	tracking   = regexp.MustCompile(`(?i)^(?:utm_.*|_?hsenc|_?hsmi|hsctatracking|__hs[a-z]*|mc_[ce]id|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|msclkid|yclid|twclid|ttclid|li_fat_id|igshid|igsh|_gl|_ga|mkt_tok|oly_(?:anon|enc)_id|vero_(?:id|conv)|wickedid|srsltid|_openstat|cmpid|ref_src|ref_url|s_kwcid|__readwiseLocation)$`)
+	// The `si` of a shared video. On other sites it can mean something.
+	youTubeTracking = regexp.MustCompile(`(?i)^(?:si|pp|feature)$`)
+	youTube         = regexp.MustCompile(`^(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be)$`)
+	notInName       = regexp.MustCompile(`[#|^\[\]<>:"/\\?*\p{Cc}]`)
+)
+
+// hostOf is empty for what is not a web address.
+func hostOf(address string) string {
+	if parts := webAddress.FindStringSubmatch(address); parts != nil {
+		return strings.ToLower(parts[1])
+	}
+	return ""
+}
+
+func isYouTube(address string) bool {
+	return youTube.MatchString(hostOf(address))
+}
+
+// cleanURL is the address without tracking. This is the ID of an article.
+func cleanURL(address string) string {
+	url := fragment.ReplaceAllString(strings.TrimSpace(address), "")
+	page, hash := url, ""
+	if at := strings.Index(url, "#"); at != -1 {
+		page, hash = url[:at], url[at:]
+	}
+	page, query, _ := strings.Cut(page, "?")
+	params := strings.Split(query, "&")
+	var kept []string
+	for _, param := range params {
+		name, _, _ := strings.Cut(param, "=")
+		if !tracking.MatchString(name) && !(isYouTube(url) && youTubeTracking.MatchString(name)) {
+			kept = append(kept, param)
+		}
+	}
+	// Left as it was when there is no tracking.
+	if len(kept) == len(params) {
+		return url
+	}
+	if len(kept) > 0 {
+		page += "?" + strings.Join(kept, "&")
+	}
+	return page + hash
+}
+
+// fileNameOf is the file name Web Clipper would give the note. A name is at most
+// 255 bytes, and "-highlights.md" can come behind it.
+func fileNameOf(title string) string {
+	name := strings.TrimSpace(strings.TrimLeft(notInName.ReplaceAllString(title, ""), "."))
+	name = strings.ToValidUTF8(name[:min(len(name), 200)], "")
+	return cmp.Or(strings.TrimSpace(name), "Untitled")
+}
+
+func oneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
+}
+
+// The files of the vault, for a program next to Obsidian and iCloud. It only
+// reaches Reading and Clippings, and os.Root follows no link out of them.
+
+type vault struct {
+	// By their name in the vault: Reading and Clippings.
+	roots map[string]*os.Root
+	// The notes as they were read last, by path.
+	known map[string]note
+}
+
+type note struct {
+	// From the vault, like Reading/Inbox/Title.md.
+	path       string
+	name       string
+	properties map[string]yaml.Node
+	// Of the file, to see whether it changed.
+	size    int64
+	changed time.Time
+}
+
+// notDownloaded: iCloud has not brought a file to this computer, so it is not
+// known what is in the vault.
+type notDownloaded string
+
+func (where notDownloaded) Error() string {
+	return "iCloud has not downloaded everything in " + string(where) + ". Open that folder in Finder and wait, then try again."
+}
+
+func openVault(folder string) (*vault, error) {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	v := &vault{roots: map[string]*os.Root{}, known: map[string]note{}}
+	for _, name := range []string{"Reading", "Clippings"} {
+		if err := root.MkdirAll(name, 0o755); err != nil {
+			return nil, err
+		}
+		if v.roots[name], err = root.OpenRoot(name); err != nil {
+			return nil, err
+		}
+	}
+	return v, nil
+}
+
+func (v *vault) at(file string) (*os.Root, string) {
+	name, rest, _ := strings.Cut(file, "/")
+	return v.roots[name], cmp.Or(rest, ".")
+}
+
+// notes are the notes in a folder and the folders in it, by name.
+func (v *vault) notes(folder string) ([]note, error) {
+	root, start := v.at(folder)
+	top, _, _ := strings.Cut(folder, "/")
+	var notes []note
+	err := fs.WalkDir(root.FS(), start, func(name string, entry fs.DirEntry, err error) error {
+		hidden := name != "." && strings.HasPrefix(path.Base(name), ".")
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case err != nil:
+			return err
+		case hidden && strings.HasSuffix(name, ".icloud"):
+			return notDownloaded(folder)
+		case hidden && entry.IsDir():
+			return fs.SkipDir
+		case hidden || !entry.Type().IsRegular() || path.Ext(name) != ".md":
+			return nil
+		}
+		note, err := v.note(path.Join(top, name), entry)
+		notes = append(notes, note)
+		return err
+	})
+	// Title comes before Title 1.
+	slices.SortFunc(notes, func(a, b note) int { return strings.Compare(a.name, b.name) })
+	return notes, err
+}
+
+func (v *vault) note(file string, entry fs.DirEntry) (note, error) {
+	info, err := entry.Info()
+	if err != nil {
+		return note{}, err
+	}
+	if known := v.known[file]; known.size == info.Size() && known.changed.Equal(info.ModTime()) {
+		return known, nil
+	}
+	text, err := v.read(file)
+	if err != nil {
+		return note{}, err
+	}
+	n := note{path: file, name: strings.TrimSuffix(path.Base(file), ".md"), size: info.Size(), changed: info.ModTime()}
+	if parts := frontMatter.FindStringSubmatch(text); parts != nil {
+		// Broken properties are as good as none, as in Obsidian.
+		yaml.Unmarshal([]byte(parts[1]), &n.properties)
+	}
+	v.known[file] = n
+	return n, nil
+}
+
+var linkName = regexp.MustCompile(`^\[\[(?:.*\|)?(.*)\]\]$`)
+
+// property is a property as plain text, with a list in one line and links as their name.
+func (n note) property(name string) string {
+	node := n.properties[name]
+	items := node.Content
+	if node.Kind == yaml.ScalarNode {
+		items = []*yaml.Node{&node}
+	}
+	var texts []string
+	for _, item := range items {
+		if text := linkName.ReplaceAllString(item.Value, "$1"); text != "" {
+			texts = append(texts, text)
+		}
+	}
+	return strings.Join(texts, ", ")
+}
+
+// address is a property with a web address, without tracking.
+func (n note) address(name string) string {
+	address := cleanURL(n.properties[name].Value)
+	if hostOf(address) == "" {
+		return ""
+	}
+	return address
+}
+
+// exists is also true for a file that iCloud keeps elsewhere.
+func (v *vault) exists(file string) bool {
+	root, name := v.at(file)
+	_, err := root.Lstat(name)
+	_, elsewhere := root.Lstat(path.Join(path.Dir(name), "."+path.Base(name)+".icloud"))
+	return err == nil || elsewhere == nil
+}
+
+// read is empty when there is no such file.
+func (v *vault) read(file string) (string, error) {
+	root, name := v.at(file)
+	text, err := root.ReadFile(name)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return string(text), err
+	}
+	if v.exists(file) {
+		return "", notDownloaded(file)
+	}
+	return "", nil
+}
+
+// edit changes a text file, and makes it when it is missing. The new text is
+// written whole under another name and then put in place, after a last look that
+// nobody changed the file meanwhile.
+func (v *vault) edit(file string, change func(text string) string) error {
+	root, name := v.at(file)
+	for {
+		before, err := v.read(file)
+		if err != nil {
+			return err
+		}
+		after := change(before)
+		if after == before {
+			return nil
+		}
+		if err := root.MkdirAll(path.Dir(name), 0o755); err != nil {
+			return err
+		}
+		// Obsidian and iCloud leave names with a dot in front alone.
+		draft := path.Join(path.Dir(name), ".cobble.tmp")
+		out, err := root.Create(draft)
+		if err != nil {
+			return err
+		}
+		_, err = out.WriteString(after)
+		if err := errors.Join(err, out.Sync(), out.Close()); err != nil {
+			return err
+		}
+		// Somebody may have typed in it since it was read: then start again with
+		// that text.
+		if now, err := v.read(file); err != nil || now != before {
+			root.Remove(draft)
+			continue
+		}
+		return root.Rename(draft, name)
+	}
+}
+
+// move puts a note in another folder of Reading, under a name that is free there.
+func (v *vault) move(n note, folder string) error {
+	root, from := v.at(n.path)
+	_, to := v.at(v.freePath(folder, n.name))
+	if err := root.MkdirAll(path.Dir(to), 0o755); err != nil {
+		return err
+	}
+	return root.Rename(from, to)
+}
+
+// freePath is Title.md, Title 1.md and so on.
+func (v *vault) freePath(folder, name string) string {
+	file := path.Join(folder, name+".md")
+	for i := 1; v.exists(file); i++ {
+		file = path.Join(folder, fmt.Sprintf("%s %d.md", name, i))
+	}
+	return file
 }

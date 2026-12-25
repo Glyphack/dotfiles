@@ -4,9 +4,11 @@
 package main
 
 import (
+	"crypto/tls"
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -30,16 +32,12 @@ func run(args []string) error {
 	if pair {
 		args = args[1:]
 	}
-	vault := os.Getenv("vault")
+	vaultFolder := os.Getenv("vault")
 	if len(args) > 0 {
-		vault = args[0]
+		vaultFolder = args[0]
 	}
-	if _, err := os.Stat(filepath.Join(vault, ".obsidian")); vault == "" || err != nil {
-		return fmt.Errorf("%q is not an Obsidian vault\n\n%s", vault, usage)
-	}
-	files, err := openFiles(vault)
-	if err != nil {
-		return err
+	if _, err := os.Stat(filepath.Join(vaultFolder, ".obsidian")); vaultFolder == "" || err != nil {
+		return fmt.Errorf("%q is not an Obsidian vault\n\n%s", vaultFolder, usage)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -49,17 +47,20 @@ func run(args []string) error {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return err
 	}
-	cert, fingerprint, err := identityIn(folder)
-	if err != nil {
-		return err
-	}
-	kobos := kobos(filepath.Join(folder, "kobos.json"))
-	s := &server{reading: reading{files}, kobos: kobos, pairing: &pairing{fingerprint: fingerprint, kobos: kobos}}
 	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		return fmt.Errorf("%w\nIf Cobble runs already, stop that one first: pkill cobble", err)
 	}
-	fmt.Printf("Cobble serves %s.\n", vault)
+	cert, fingerprint, err := identityIn(folder)
+	if err != nil {
+		return err
+	}
+	vault, err := openVault(vaultFolder)
+	if err != nil {
+		return err
+	}
+	s := &server{vault: vault, kobos: kobos(filepath.Join(folder, "kobos.json")), fingerprint: fingerprint}
+	fmt.Printf("Cobble serves %s.\n", vaultFolder)
 	fmt.Println("The Kobo finds this computer by itself. If it does not, type the address there:")
 	all, _ := net.InterfaceAddrs()
 	for _, address := range all {
@@ -68,9 +69,15 @@ func run(args []string) error {
 		}
 	}
 	if pair {
-		s.pairing.openUntil = time.Now().Add(openFor)
-		go s.pairing.dialog(os.Stdin)
+		s.openUntil = time.Now().Add(openFor)
+		go s.pairDialog()
 	}
 	go s.answerFinders()
-	return s.serve(listener, cert)
+	web := http.Server{
+		Handler:      s.handler(),
+		TLSConfig:    &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 60 * time.Second,
+	}
+	return web.ServeTLS(listener, "", "")
 }

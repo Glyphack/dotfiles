@@ -18,7 +18,7 @@ var (
 
 func add(file string, highlights ...highlight) string {
 	for _, h := range highlights {
-		file = addHighlight(file, h, "", findEntry)
+		file = addHighlight(file, h, "", false)
 	}
 	return file
 }
@@ -66,7 +66,7 @@ Mine.
 	noted := setArticleNote(file, "About it all.", "")
 	check(t, "a note about the article", noted, strings.Replace(file, "---\n\n***", "---\n\nAbout it all.\n\n***", 1))
 	check(t, "one that was not known stays", parseHighlights(setArticleNote(noted, "More.", "x")).note, "About it all.\n\nMore.")
-	check(t, "a *** in a note", texts(add(empty, highlight{Text: "a", Note: "b\n***\nc"})), []string{"a|b\n* * *\nc"})
+	check(t, "a *** in a note", texts(add(empty, highlight{Text: "a", Note: "b\n***\nc"})), []string{"a|b\n\\*\\*\\*\nc"})
 	check(t, "quotes in a note, and a *** that is missing", texts(head+"\nMine\n\n> quoted\n\n***\n\n> one\n\nnote\n\n> more\n\n> set\n\nContext: They set it."),
 		[]string{"one|note\n\n> more", "set|"})
 }
@@ -108,21 +108,17 @@ func TestMergeNote(t *testing.T) {
 	}
 }
 
-func TestSafeText(t *testing.T) {
+func TestCleanNote(t *testing.T) {
 	for text, want := range map[string]string{
-		"<b>a</b><<i>":                          `\<b>a\</b><\<i>`,
-		"***\nContext: x\n```js":                "\\*\\*\\*\n\\Context: x\n```js\n```",
-		"a\x00b\x1bc\u2028d\r\ne":               "a b c d\ne",
-		"[a](obsidian://new) [b](https://b.c)":  `[a]\(obsidian://new) [b](https://b.c)`,
-		"[d]: file:///etc":                      `\[d]: file:///etc`,
-		"```dataviewjs\nx\n```\n`$= a` <% b %>": "```\nx\n```\n`\u200b$= a` <\u200b% b %>",
+		"***\nContext: x\n```js": "\\*\\*\\*\n\\Context: x\n```js\n```",
+		"<b> [a](b://c)":         "<b> [a](b://c)",
 	} {
-		check(t, text, safeNote(text), want)
-		check(t, "twice", safeNote(want), want)
+		check(t, text, cleanNote(text), want)
+		check(t, "twice", cleanNote(want), want)
 	}
-	check(t, "a quote", safeArticleNote("> a"), `\> a`)
-	check(t, "a passage", safePassage("a <b> c"), "a <b> c")
-	check(t, "a file name", fileNameOf(safeName("../../.Out\nside: \"x\"")), "Out side x")
+	check(t, "a quote", parseHighlights(setArticleNote(empty, "> a", "")).note, `\> a`)
+	check(t, "a note from before", mergeNote(`\<b> [a]\(b://c)`, "new", "<b> [a](b://c)"), "new")
+	check(t, "a file name", fileNameOf(oneLine("../../.Out\nside: \"x\"")), "Out side x")
 }
 
 func TestLinks(t *testing.T) {
@@ -134,7 +130,4 @@ func TestLinks(t *testing.T) {
 	} {
 		check(t, address, cleanURL(address), want)
 	}
-	list := addLink("Mine", "https://a.com/x?utm_source=b")
-	check(t, "a clean link", list, "Mine\n- [ ] https://a.com/x\n")
-	check(t, "once", addLink(list, "https://a.com/x?fbclid=1"), list)
 }

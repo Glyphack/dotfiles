@@ -16,6 +16,11 @@ const (
 	marksA   = "Reading/Highlights/Article A-highlights.md"
 )
 
+type sent struct {
+	Kind, Article, At string
+	Body              map[string]any
+}
+
 // A server on a made up vault, with one article in the Inbox and one paired Kobo.
 type bench struct {
 	*testing.T
@@ -27,13 +32,13 @@ type bench struct {
 func newBench(t *testing.T) *bench {
 	b := &bench{T: t, vault: t.TempDir()}
 	b.write("Reading/Inbox/Article A.md", source(articleA, "Article A"))
-	files, err := openFiles(b.vault)
+	vault, err := openVault(b.vault)
 	if err != nil {
 		t.Fatal(err)
 	}
 	kobos := kobos(filepath.Join(t.TempDir(), "kobos.json"))
 	b.secret, _ = kobos.add()
-	b.server = &server{reading: reading{files}, kobos: kobos, pairing: &pairing{fingerprint: "f1", kobos: kobos}}
+	b.server = &server{vault: vault, kobos: kobos, fingerprint: "f1"}
 	return b
 }
 
@@ -67,7 +72,7 @@ func (b *bench) ask(method, path, body string, headers ...string) *httptest.Resp
 	return w
 }
 
-func (b *bench) send(want int, messages ...message) {
+func (b *bench) send(want int, messages ...sent) {
 	b.Helper()
 	if w := b.ask("POST", "/messages", jsonOf(messages)); w.Code != want {
 		b.Errorf("%d %s, want %d", w.Code, w.Body, want)
@@ -84,15 +89,15 @@ func (b *bench) inbox() []article {
 	return answer.Articles
 }
 
-func change(kind string, body map[string]any) message {
-	return message{Kind: kind, Article: articleA, Body: body, At: "2026-12-01T10:00:00Z"}
+func change(kind string, body map[string]any) sent {
+	return sent{Kind: kind, Article: articleA, Body: body, At: "2026-12-01T10:00:00Z"}
 }
 
-func mark(text, note, was string) message {
+func mark(text, note, was string) sent {
 	return change("highlight", map[string]any{"text": text, "context": "Around " + text + ".", "note": note, "was": was})
 }
 
-func read(value float64, at string) message {
+func read(value float64, at string) sent {
 	m := change("progress", map[string]any{"value": value})
 	m.At = at
 	return m
@@ -166,16 +171,16 @@ func TestArchive(t *testing.T) {
 	check(t, "the Inbox", b.inbox(), []article{})
 	b.send(200, change("move", map[string]any{"to": "archive"}), read(0.3, "2026-12-05T10:00:00Z"))
 	check(t, "no position", b.read("Reading/progress.json"), "{}\n")
-	b.send(200, message{Kind: "save_link", Body: map[string]any{"url": articleA + "?utm_source=x"}},
-		message{Kind: "save_link", Body: map[string]any{"url": "https://example.com/new"}})
+	b.send(200, sent{Kind: "save_link", Body: map[string]any{"url": articleA + "?utm_source=x"}},
+		sent{Kind: "save_link", Body: map[string]any{"url": "https://example.com/new?fbclid=1"}}, sent{Kind: "save_link", Body: map[string]any{"url": "https://example.com/new"}})
 	check(t, "saved again", b.read("Reading/Later/Article A 1.md"), source(articleA, "Article A"))
 	check(t, "a new link", b.read("Reading/Links.md"), "- [ ] https://example.com/new\n")
 }
 
 func TestBooks(t *testing.T) {
 	b := newBench(t)
-	book := func(text, note string) message {
-		return message{Kind: "book_highlight", Body: map[string]any{"file": "walks.epub", "title": "../Walks", "author": "An Author", "text": text, "note": note}}
+	book := func(text, note string) sent {
+		return sent{Kind: "book_highlight", Body: map[string]any{"file": "walks.epub", "title": "../Walks", "author": "An Author", "text": text, "note": note}}
 	}
 	b.send(200, book("a passage", "noted"), book("another", ""))
 	check(t, "the file", b.read("Clippings/Walks.md"),
@@ -192,7 +197,7 @@ func TestEdit(t *testing.T) {
 	}
 	defer open.Close()
 	first := true
-	b.server.reading.files.edit(progressFile, func(text string) string {
+	b.server.vault.edit(progressFile, func(text string) string {
 		if first {
 			// Somebody saves the file in this very moment.
 			first = false
@@ -216,7 +221,7 @@ func TestOutside(t *testing.T) {
 	os.Symlink(outside, filepath.Join(b.vault, "Reading/Highlights"))
 	os.Symlink(filepath.Join(outside, "mine.md"), filepath.Join(b.vault, linksFile))
 	b.send(500, mark("lantern", "", ""))
-	b.send(500, message{Kind: "save_link", Body: map[string]any{"url": "https://example.com/new"}})
+	b.send(500, sent{Kind: "save_link", Body: map[string]any{"url": "https://example.com/new"}})
 	names, _ := filepath.Glob(filepath.Join(outside, "*"))
 	mine, _ := os.ReadFile(names[0])
 	check(t, "outside the vault", []any{len(names), string(mine)}, []any{1, "mine"})
@@ -246,7 +251,7 @@ func TestOnlyPairedKobos(t *testing.T) {
 func TestPairing(t *testing.T) {
 	const code = "ABCDEFGHJKMNPQRS"
 	b := newBench(t)
-	p := b.server.pairing
+	p := b.server
 	// pair is one try of a Kobo that saw a certificate, and what is typed for it.
 	pair := func(fingerprint, typed string) (int, paired, *pairRequest) {
 		r := &pairRequest{koboNonce: "0123"}
@@ -255,7 +260,7 @@ func TestPairing(t *testing.T) {
 		r.serverNonce = answer.Nonce
 		result := jsonOf(map[string]string{"nonce": "0123", "proof": proofOf("kobo", code, fingerprint, r)})
 		b.ask("POST", "/pair/result", result)
-		p.answer(typed)
+		p.pairAnswer(typed)
 		w := b.ask("POST", "/pair/result", result)
 		var got paired
 		json.Unmarshal(w.Body.Bytes(), &got)

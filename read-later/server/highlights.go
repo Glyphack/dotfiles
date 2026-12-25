@@ -6,26 +6,26 @@ package main
 // byte.
 
 import (
+	"cmp"
 	"regexp"
-	"slices"
 	"strings"
+	"unicode"
 )
 
 const rule = "***"
 
 var (
-	ruleLine    = regexp.MustCompile(`^\*\*\*` + space + `*$`)
-	quoteLine   = regexp.MustCompile(`^ {0,3}>`)
-	quoteMark   = regexp.MustCompile(`^ {0,3}> ?`)
+	quoteLine   = regexp.MustCompile(`^ {0,3}> ?`)
 	fenceLine   = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
 	frontMatter = regexp.MustCompile(`^---[ \t]*\r?\n([\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)`)
 	// Right under the properties. They are not part of the note about the article.
-	drawings = regexp.MustCompile(`^(?:` + space + `*!\[\[[^\]\r\n]*\.excalidraw(?:[|#][^\]\r\n]*)?\]\][ \t]*(?:\r?\n|$))+`)
+	drawings = regexp.MustCompile(`^(?:\s*!\[\[[^\]\r\n]*\.excalidraw(?:[|#][^\]\r\n]*)?\]\][ \t]*(?:\r?\n|$))+`)
 
-	firstLineEnd = regexp.MustCompile(`^\r?\n`)
-	lastLineEnd  = regexp.MustCompile(`\n\r?\n$`)
-	rulesBefore  = regexp.MustCompile(`^(?:` + space + `*\*\*\*[ \t\r]*(?:\n|$))*` + space + `*`)
-	rulesAfter   = regexp.MustCompile(space + `*(?:(?:^|\n)\*\*\*` + space + `*)*$`)
+	// Soft hyphens and zero width spaces: in the page, never in what you read.
+	invisible = strings.NewReplacer("\u00ad", "", "\u200b", "", "\u2060", "", "\ufeff", "")
+	// The half space of Persian and what holds an emoji together: not every device
+	// keeps them. And the backslash that cleanNote puts into a note.
+	uncertain = strings.NewReplacer("\u200c", "", "\u200d", "", `\`, "")
 )
 
 // A highlight as the Kobo gets it.
@@ -63,51 +63,56 @@ type quote struct {
 	context int
 }
 
-func newHighlightsFile(frontMatter string) string {
-	return "---\n" + frontMatter + "\n---\n\n" + rule + "\n"
+func newHighlightsFile(properties string) string {
+	return "---\n" + properties + "\n---\n\n" + rule + "\n"
 }
 
 func parseHighlights(file string) highlightsFile {
 	bodyStart := len(frontMatter.FindString(file))
 	bodyStart += len(drawings.FindString(file[bodyStart:]))
-	lines := splitLines(file)
-	from := slices.IndexFunc(lines, func(l line) bool { return l.start >= bodyStart })
-	if from == -1 {
-		from = len(lines)
+	var lines []line
+	at := bodyStart
+	for l := range strings.SplitAfterSeq(file[bodyStart:], "\n") {
+		lines = append(lines, line{text: strings.TrimSuffix(l, "\n"), start: at, end: at + len(l)})
+		at += len(l)
 	}
-	var entries []entry
-	start := from
-	for i := from; i <= len(lines); i++ {
-		if i == len(lines) || ruleLine.MatchString(lines[i].text) {
-			entries = append(entries, entriesBetween(file, lines, start, i, start == from)...)
+	f := highlightsFile{noteStart: bodyStart, noteEnd: bodyStart}
+	start := 0
+	for i := 0; i <= len(lines); i++ {
+		if i == len(lines) || isRule(lines[i].text) {
+			f.entries = append(f.entries, entriesBetween(file, lines, start, i)...)
 			start = i + 1
 		}
 	}
-	noteEnd := len(file)
-	if len(entries) > 0 {
-		noteEnd = entries[0].start
+	for _, l := range lines {
+		if len(f.entries) > 0 && l.start == f.entries[0].start {
+			break
+		}
+		text := strings.TrimSpace(l.text)
+		if text == "" || text == rule {
+			continue
+		}
+		if f.noteStart == f.noteEnd {
+			f.noteStart = l.start + strings.Index(l.text, text)
+		}
+		f.noteEnd = l.start + len(trimRight(l.text))
 	}
-	part := file[bodyStart:noteEnd]
-	noteStart := bodyStart + len(rulesBefore.FindString(part))
-	noteEnd = bodyStart + rulesAfter.FindStringIndex(part)[0]
-	if noteStart >= noteEnd {
-		noteStart, noteEnd = bodyStart, bodyStart
-	}
-	return highlightsFile{note: file[noteStart:noteEnd], noteStart: noteStart, noteEnd: noteEnd, entries: entries}
+	f.note = file[f.noteStart:f.noteEnd]
+	return f
 }
 
 // entriesBetween are the entries between two lines with a rule. Normally that is
 // one, which starts with the first quote. Quotes after it belong to the note,
 // unless a context line follows them: then the rule in between is gone. Before
 // the first rule is the note about the article, and that can have quotes in it too.
-func entriesBetween(file string, lines []line, from, to int, inArticleNote bool) []entry {
+func entriesBetween(file string, lines []line, from, to int) []entry {
 	firstText := from
-	for firstText < to && trim(lines[firstText].text) == "" {
+	for firstText < to && strings.TrimSpace(lines[firstText].text) == "" {
 		firstText++
 	}
 	var starts []quote
 	for i, q := range quotesBetween(lines, from, to) {
-		if q.context != -1 || i == 0 && (!inArticleNote || q.from == firstText) {
+		if q.context != -1 || i == 0 && (from > 0 || q.from == firstText) {
 			starts = append(starts, q)
 		}
 	}
@@ -120,38 +125,23 @@ func entriesBetween(file string, lines []line, from, to int, inArticleNote bool)
 		} else if to < len(lines) {
 			bodyEnd, end = lines[to].start, lines[to].end
 		}
-		head := lines[max(q.to, q.context)]
-		contentEnd := head.start + len(trimRight(head.text))
-		note := trim(file[contentEnd:bodyEnd])
-		noteStart := contentEnd
-		if note != "" {
-			noteStart += strings.Index(file[contentEnd:bodyEnd], note)
-		}
-		e := entry{start: lines[q.from].start, end: end, noteStart: noteStart, noteEnd: noteStart + len(note)}
 		var text []string
 		for _, l := range lines[q.from : q.to+1] {
-			text = append(text, trim(quoteMark.ReplaceAllString(l.text, "")))
+			text = append(text, strings.TrimSpace(quoteLine.ReplaceAllString(l.text, "")))
 		}
-		e.Text, e.Note = trim(strings.Join(text, "\n")), note
+		head := lines[max(q.to, q.context)]
+		e := entry{start: lines[q.from].start, end: end, noteStart: head.start + len(trimRight(head.text))}
+		e.Text = strings.TrimSpace(strings.Join(text, "\n"))
 		if q.context != -1 {
 			e.Context = collapse(strings.TrimPrefix(head.text, "Context:"))
 		}
+		body := file[e.noteStart:bodyEnd]
+		e.Note = strings.TrimSpace(body)
+		e.noteStart += strings.Index(body, e.Note)
+		e.noteEnd = e.noteStart + len(e.Note)
 		entries = append(entries, e)
 	}
 	return entries
-}
-
-// fenceAfter is the fence of the code block that is open after a line, "" when
-// none is. `open` is the one before it.
-func fenceAfter(line, open string) string {
-	mark := fenceLine.FindStringSubmatch(line)
-	switch {
-	case mark == nil || !strings.HasPrefix(mark[1], open):
-		return open
-	case open == "":
-		return mark[1]
-	}
-	return ""
 }
 
 func quotesBetween(lines []line, from, to int) []quote {
@@ -167,7 +157,7 @@ func quotesBetween(lines []line, from, to int) []quote {
 			i++
 		}
 		after := i + 1
-		for after < to && trim(lines[after].text) == "" {
+		for after < to && strings.TrimSpace(lines[after].text) == "" {
 			after++
 		}
 		if after == to || !strings.HasPrefix(lines[after].text, "Context:") {
@@ -178,18 +168,34 @@ func quotesBetween(lines []line, from, to int) []quote {
 	return quotes
 }
 
+// fenceAfter is the fence of the code block that is open after a line, "" when
+// none is. `open` is the one before it.
+func fenceAfter(line, open string) string {
+	mark := fenceLine.FindStringSubmatch(line)
+	switch {
+	case mark == nil || !strings.HasPrefix(mark[1], open):
+		return open
+	case open == "":
+		return mark[1]
+	}
+	return ""
+}
+
+func isRule(line string) bool {
+	return trimRight(line) == rule
+}
+
 // `was` is the note that the sender of a change knew. Only that one is replaced
 // or removed.
 
 // addHighlight adds a highlight, or its note when the passage is already there.
-// `find` tells which entry is the same one.
-func addHighlight(file string, h highlight, was string, find func([]entry, highlight) *entry) string {
-	if e := find(parseHighlights(file).entries, h); e != nil {
-		return setNote(file, *e, mergeNote(e.Note, h.Note, was))
+func addHighlight(file string, h highlight, was string, exact bool) string {
+	if e := findEntry(parseHighlights(file).entries, h, exact); e != nil {
+		return setNote(file, *e, mergeNote(e.Note, cleanNote(h.Note), was))
 	}
 	var text []string
-	for l := range strings.SplitSeq(trim(h.Text), "\n") {
-		text = append(text, trimRight("> "+trim(l)))
+	for l := range strings.SplitSeq(strings.TrimSpace(h.Text), "\n") {
+		text = append(text, strings.TrimSpace("> "+strings.TrimSpace(l)))
 	}
 	parts := []string{strings.Join(text, "\n")}
 	if context := collapse(h.Context); context != "" {
@@ -198,34 +204,43 @@ func addHighlight(file string, h highlight, was string, find func([]entry, highl
 	if note := cleanNote(h.Note); note != "" {
 		parts = append(parts, note)
 	}
-	return closeLast(file) + strings.Join(append(parts, rule), "\n\n") + "\n"
+	// What you typed at the end may miss the empty line or the rule.
+	for !strings.HasSuffix(file, "\n\n") {
+		file += "\n"
+	}
+	if before := trimRight(file); !isRule(before[strings.LastIndex(before, "\n")+1:]) {
+		file += rule + "\n\n"
+	}
+	return file + strings.Join(append(parts, rule), "\n\n") + "\n"
 }
 
 // removeHighlight removes a highlight, unless it has a note that the sender did not know.
 func removeHighlight(file string, h highlight, was string) string {
 	// Only this one, and not another place with the same word.
-	e := findExactEntry(parseHighlights(file).entries, h)
+	e := findEntry(parseHighlights(file).entries, h, true)
 	if e == nil || e.Note != "" && !same(was, e.Note) {
 		return file
 	}
-	before := file[:e.start]
-	if after := firstLineEnd.ReplaceAllString(file[e.end:], ""); after != "" {
-		return before + after
+	before, after := file[:e.start], strings.TrimPrefix(file[e.end:], "\n")
+	if after == "" && strings.HasSuffix(before, "\n\n") {
+		return strings.TrimSuffix(before, "\n")
 	}
-	return lastLineEnd.ReplaceAllString(before, "\n")
+	return before + after
 }
 
-func setArticleNote(file, text string, was string) string {
+func setArticleNote(file, text, was string) string {
 	f := parseHighlights(file)
-	next := mergeNote(f.note, text, was)
-	if next == f.note {
-		return file
+	text = cleanNote(text)
+	if strings.HasPrefix(text, ">") {
+		// It would be read as a highlight.
+		text = `\` + text
 	}
-	if f.note != "" {
+	next := mergeNote(f.note, text, was)
+	if f.note != "" || next == "" {
 		return file[:f.noteStart] + next + file[f.noteEnd:]
 	}
-	after := strings.TrimLeftFunc(file[f.noteEnd:], isSpace)
-	if first, _, _ := strings.Cut(after, "\n"); !ruleLine.MatchString(first) {
+	after := strings.TrimLeftFunc(file[f.noteEnd:], unicode.IsSpace)
+	if first, _, _ := strings.Cut(after, "\n"); !isRule(first) {
 		after = rule + "\n\n" + after
 	}
 	return trimRight(file[:f.noteEnd]) + "\n\n" + next + "\n\n" + after
@@ -234,49 +249,44 @@ func setArticleNote(file, text string, was string) string {
 // mergeNote is which note to keep. The new one replaces the old one only when
 // its sender knew the old one or it says the same. Otherwise both stay, because
 // nothing you wrote may get lost.
-func mergeNote(current, next string, was string) string {
-	note := cleanNote(next)
-	a, b := comparable(current), comparable(note)
+func mergeNote(current, next, was string) string {
+	a, b := comparable(current), comparable(next)
 	switch {
 	case a == b:
 		return current
 	case same(was, current) || strings.Contains(b, a):
-		return note
+		return next
 	case strings.Contains(a, b):
 		return current
 	}
-	return current + "\n\n" + note
+	return current + "\n\n" + next
 }
 
 // findEntry is the entry of a passage. The Kobo can see the end of a sentence in
-// another place, so a context inside the other is the same one. An empty one says
-// nothing.
-func findEntry(entries []entry, h highlight) *entry {
+// another place, so unless it has to be exact a context inside the other is the
+// same one. An empty one says nothing.
+func findEntry(entries []entry, h highlight, exact bool) *entry {
 	wanted := letters(h.Context)
-	isAlike := func(context string) bool {
-		return strings.Contains(context, wanted) || strings.Contains(wanted, context)
-	}
-	for _, fits := range []func(context string) bool{
-		func(context string) bool { return context == wanted },
-		func(context string) bool { return context != "" && isAlike(context) },
-		isAlike,
-	} {
-		for i, e := range entries {
-			if same(e.Text, h.Text) && fits(letters(e.Context)) {
-				return &entries[i]
-			}
+	var alike, unknown *entry
+	for i := range entries {
+		e := &entries[i]
+		if !same(e.Text, h.Text) {
+			continue
+		}
+		context := letters(e.Context)
+		switch {
+		case context == wanted:
+			return e
+		case context == "":
+			unknown = cmp.Or(unknown, e)
+		case strings.Contains(context, wanted) || strings.Contains(wanted, context):
+			alike = cmp.Or(alike, e)
 		}
 	}
-	return nil
-}
-
-func findExactEntry(entries []entry, h highlight) *entry {
-	for i, e := range entries {
-		if same(e.Text, h.Text) && letters(e.Context) == letters(h.Context) {
-			return &entries[i]
-		}
+	if exact {
+		return nil
 	}
-	return nil
+	return cmp.Or(alike, unknown)
 }
 
 func setNote(file string, e entry, note string) string {
@@ -289,47 +299,52 @@ func setNote(file string, e entry, note string) string {
 	if note != "" {
 		note = "\n\n" + note
 	}
-	after := file[e.noteEnd:]
-	if after == "" {
-		after = "\n"
-	}
-	return trimRight(file[:e.noteStart]) + note + after
+	return trimRight(file[:e.noteStart]) + note + cmp.Or(file[e.noteEnd:], "\n")
 }
 
-// closeLast is the file, ready for a new entry at the end.
-func closeLast(file string) string {
-	gap := "\n\n"
-	if strings.HasSuffix(file, "\n\n") {
-		gap = ""
-	} else if strings.HasSuffix(file, "\n") {
-		gap = "\n"
-	}
-	text := trimRight(file)
-	if !ruleLine.MatchString(text[strings.LastIndex(text, "\n")+1:]) {
-		gap += rule + "\n\n"
-	}
-	return file + gap
-}
-
-// cleanNote writes a line with only *** as * * *, because it would end the entry.
+// cleanNote keeps a note in its own place: no line in it ends the entry or
+// starts another one, and a code block that is opened is closed.
 func cleanNote(note string) string {
-	lines := strings.Split(trim(note), "\n")
+	lines := strings.Split(strings.TrimSpace(note), "\n")
+	open := ""
 	for i, l := range lines {
-		if ruleLine.MatchString(l) {
-			lines[i] = "* * *"
+		if isRule(l) {
+			lines[i] = `\*\*\*`
+		} else if strings.HasPrefix(l, "Context:") {
+			lines[i] = `\` + l
 		}
+		open = fenceAfter(l, open)
+	}
+	if open != "" {
+		lines = append(lines, open)
 	}
 	return strings.Join(lines, "\n")
 }
 
-func splitLines(file string) []line {
-	var lines []line
-	start := 0
-	for l := range strings.SplitAfterSeq(file, "\n") {
-		if l != "" {
-			lines = append(lines, line{text: strings.TrimSuffix(l, "\n"), start: start, end: start + len(l)})
-			start += len(l)
+func trimRight(text string) string {
+	return strings.TrimRightFunc(text, unicode.IsSpace)
+}
+
+// collapse is a text on one line.
+func collapse(text string) string {
+	return strings.Join(strings.Fields(invisible.Replace(text)), " ")
+}
+
+// comparable is only to compare: two texts that look the same are the same.
+func comparable(text string) string {
+	return uncertain.Replace(collapse(text))
+}
+
+func same(a, b string) bool {
+	return comparable(a) == comparable(b)
+}
+
+// letters is to compare sentences: quotes, dashes and spaces are not the same everywhere.
+func letters(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			return r
 		}
-	}
-	return lines
+		return -1
+	}, strings.ToLower(text))
 }

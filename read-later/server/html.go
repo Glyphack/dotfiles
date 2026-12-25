@@ -44,8 +44,8 @@ var (
 	formula     = outside(`\$\$([^$]+)\$\$|\$([^\s$](?:[^$\n]*[^\s$])?)\$(\D|$)`)
 	punctuation = regexp.MustCompile(`[[:punct:]]`)
 
-	onTheWeb = regexp.MustCompile(`(?i)^(?:https?:|mailto:|data:image/|#)`)
-	elements = strings.Fields(`a abbr article b blockquote br caption cite code col colgroup dd del details dfn div dl dt em
+	allowedAddress = regexp.MustCompile(`(?i)^(?:https?:|mailto:|data:image/|#)`)
+	elements       = strings.Fields(`a abbr article b blockquote br caption cite code col colgroup dd del details dfn div dl dt em
 		figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p pre q s samp section small span strong sub
 		summary sup table tbody td tfoot th thead tr u ul var wbr`)
 	// Left out with all that is in them. Of any other element the text stays.
@@ -116,7 +116,7 @@ func clean(parent *html.Node) {
 		hasAddress := false
 		for _, a := range n.Attr {
 			isAddress := a.Key == "href" || a.Key == "src"
-			if slices.Contains(attributes, a.Key) && (!isAddress || onTheWeb.MatchString(a.Val)) {
+			if slices.Contains(attributes, a.Key) && (!isAddress || allowedAddress.MatchString(a.Val)) {
 				kept = append(kept, a)
 				hasAddress = hasAddress || isAddress
 			}
