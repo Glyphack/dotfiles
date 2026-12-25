@@ -4,16 +4,19 @@
  */
 import {
 	App,
+	Keymap,
 	MarkdownPostProcessorContext,
 	MarkdownView,
+	Modal,
 	Notice,
+	Platform,
 	Plugin,
+	Setting,
 	TFile,
 	WorkspaceLeaf,
 	debounce,
 	editorInfoField,
 	editorLivePreviewField,
-	Keymap,
 	setIcon,
 } from 'obsidian';
 import { RangeSetBuilder } from '@codemirror/state';
@@ -26,10 +29,8 @@ import {
 	WidgetType,
 } from '@codemirror/view';
 import type { Reading } from './index';
-import { Entry, Highlight, Passage, findEntry, parseHighlights } from './highlights';
+import { Highlight, Passage, findEntry, parseHighlights } from './highlights';
 import { MARK_CLASS, PageText, paint } from './passage';
-import { keepWebLinks } from './safe';
-import { NoteModal, SelectionBar } from './selection';
 
 const MODE_TRIES = 50;
 const MODE_RETRY_MS = 20;
@@ -37,6 +38,14 @@ const PAINT_DELAY_MS = 50;
 const SCROLL_SETTLE_MS = 300;
 const SAVE_DELAY_MS = 3000;
 const FLASH_MS = 2000;
+/** The selection changes all the time while you drag. */
+const SELECT_DELAY_MS = 200;
+const BAR_GAP_PX = 8;
+/** Room for the handles of a selection made by touch. */
+const TOUCH_GAP_PX = 28;
+/** The phone puts its own menu above the selection, or below it when it starts this near the top. */
+const NEAR_TOP_PX = 120;
+const PHONE_MENU_PX = 60;
 
 // The renderer of reading mode is not in the public API. It has the blocks of
 // the whole note, also those that are not on screen.
@@ -75,6 +84,12 @@ interface Tab {
 	} | null;
 }
 
+/** What is selected in an article. */
+interface Selected {
+	url: string;
+	passage: Passage;
+}
+
 export class ReadingView {
 	private readonly app: App;
 	private readonly tabs = new Map<WorkspaceLeaf, Tab>();
@@ -86,6 +101,9 @@ export class ReadingView {
 
 	/** The highlights that are colored now, to leave alone what is right already. */
 	private painted = new WeakMap<MarkdownView, string>();
+
+	/** The buttons at the text that is selected. */
+	private bar: HTMLElement | null = null;
 
 	private readonly paintSoon = debounce(() => void this.paintAll(), PAINT_DELAY_MS, true);
 	private readonly saveSoon = debounce(() => this.savePositions(), SAVE_DELAY_MS, true);
@@ -116,15 +134,11 @@ export class ReadingView {
 
 		plugin.registerMarkdownPostProcessor((el, context) => this.onRender(el, context));
 		plugin.registerEditorExtension(this.backLinks());
-		new SelectionBar((range) => this.selected(range), [
-			{ name: 'Highlight', icon: 'highlighter', run: (at) => this.highlight(at) },
-			{ name: 'Add note', icon: 'message-square', run: (at) => void this.addNote(at) },
-			{
-				name: 'Save word',
-				icon: 'book-a',
-				run: ({ passage }) => this.reading.try('save the word', this.reading.saveWord(passage.text)),
-			},
-		]).start(plugin);
+		const updateBar = debounce(() => this.updateBar(), SELECT_DELAY_MS, true);
+		plugin.registerDomEvent(document, 'selectionchange', updateBar);
+		// The buttons would stay behind while the text moves.
+		plugin.registerDomEvent(document, 'scroll', updateBar, { capture: true, passive: true });
+		plugin.register(() => this.bar?.remove());
 		update();
 	}
 
@@ -158,7 +172,8 @@ export class ReadingView {
 		const before = this.tabs.get(leaf);
 		const url = this.reading.urlOf(file);
 		if (url === null) {
-			const mode = before?.article ? before.mode : modeOf(leaf);
+			const { mode: name, source } = leaf.getViewState().state ?? {};
+			const mode = before?.article ? before.mode : { mode: name, source };
 			this.tabs.set(leaf, { file, mode, article: null });
 			if (before?.article) {
 				void setMode(leaf, file, mode);
@@ -176,7 +191,10 @@ export class ReadingView {
 			mode: before?.mode ?? { mode: this.app.vault.getConfig?.('defaultViewMode') ?? 'source' },
 			article: { url, progress: 0, at: null, isWaiting: false, scrolledAt: null },
 		});
-		void this.openAtPosition(leaf, view, file, url);
+		const goesToHighlight = this.target?.file === file;
+		void setMode(leaf, file, { mode: 'preview' }).then(() =>
+			this.place(leaf, view, file, url, goesToHighlight),
+		);
 	}
 
 	private updateButton(leaf: WorkspaceLeaf): void {
@@ -193,17 +211,6 @@ export class ReadingView {
 				void this.app.workspace.getLeaf(Keymap.isModEvent(event) || 'tab').openFile(drawing);
 			this.buttons.set(view, view.addAction('pencil-line', 'Open drawing', open));
 		}
-	}
-
-	private async openAtPosition(
-		leaf: WorkspaceLeaf,
-		view: MarkdownView,
-		file: TFile,
-		url: string,
-	): Promise<void> {
-		const goesToHighlight = this.target?.file === file;
-		await setMode(leaf, file, { mode: 'preview' });
-		await this.place(leaf, view, file, url, goesToHighlight);
 	}
 
 	/** After the file with the positions changed: the articles that are open go to a newer one. */
@@ -295,7 +302,13 @@ export class ReadingView {
 	private onRender(el: HTMLElement, context: MarkdownPostProcessorContext): void {
 		const file = this.app.vault.getFileByPath(context.sourcePath);
 		if (file && this.reading.urlOf(file) !== null) {
-			keepWebLinks(el);
+			// The app hands any other address to the computer, and an obsidian://
+			// one in a web page can write over your notes.
+			el.querySelectorAll('a[href]:not(.internal-link, .tag)').forEach((link) => {
+				if (!/^(?:https?:|mailto:|#)/i.test(link.getAttribute('href') ?? '')) {
+					link.replaceWith(...Array.from(link.childNodes));
+				}
+			});
 			this.painted = new WeakMap();
 			this.paintSoon();
 			return;
@@ -379,7 +392,7 @@ export class ReadingView {
 		const { passage } = this.target;
 		this.target = null;
 		const sections = view.previewMode.renderer?.sections ?? [];
-		const index = highlights.findIndex((known) => known === findEntry(highlights, passage));
+		const index = highlights.indexOf(findEntry(highlights, passage)!);
 		const marks = `mark.${MARK_CLASS}[data-highlights~="${index}"]`;
 		const section = sections.find(({ el }) => el.querySelector(marks));
 		if (!section) {
@@ -444,7 +457,17 @@ export class ReadingView {
 		);
 	}
 
-	private selected(range: Range): { url: string; passage: Passage } | null {
+	private updateBar(): void {
+		this.bar?.remove();
+		const selection = document.getSelection();
+		const range = selection && !selection.isCollapsed ? selection.getRangeAt(0) : null;
+		const selected = range && this.selected(range);
+		if (range && selected) {
+			this.showBar(range.getBoundingClientRect(), selected);
+		}
+	}
+
+	private selected(range: Range): Selected | null {
 		const article = this.articleViews().find(
 			({ view }) =>
 				view.getMode() === 'preview' &&
@@ -466,16 +489,84 @@ export class ReadingView {
 		);
 	}
 
-	private highlight({ url, passage }: { url: string; passage: Passage }): void {
-		this.reading.try('highlight', this.reading.highlight(url, { ...passage, note: '' }));
+	private showBar(at: DOMRect, { url, passage }: Selected): void {
+		const bar = document.body.createDiv('dots-selection-bar');
+		this.bar = bar;
+		const addButton = (name: string, icon: string, run: () => void) => {
+			const button = bar.createEl('button', { attr: { type: 'button' } });
+			setIcon(button.createSpan(), icon);
+			button.createSpan({ text: name });
+			const press = (event: Event) => {
+				event.preventDefault();
+				bar.remove();
+				document.getSelection()?.removeAllRanges();
+				run();
+			};
+			button.addEventListener('click', press);
+			// Comes before the click, and preventing it leaves the click out.
+			button.addEventListener('touchend', press);
+		};
+		addButton('Highlight', 'highlighter', () =>
+			this.reading.try('highlight', this.reading.highlight(url, { ...passage, note: '' })),
+		);
+		addButton('Add note', 'message-square', () => void this.addNote(url, passage));
+		addButton('Save word', 'book-a', () =>
+			this.reading.try('save the word', this.reading.saveWord(passage.text)),
+		);
+		// A press must not take the selection away before the button is used.
+		bar.addEventListener('mousedown', (event) => event.preventDefault());
+
+		const touchGap = TOUCH_GAP_PX + (at.top < NEAR_TOP_PX ? PHONE_MENU_PX : 0);
+		const gap = Platform.isMobile ? touchGap : BAR_GAP_PX;
+		const center = at.left + (at.width - bar.offsetWidth) / 2;
+		const maxLeft = window.innerWidth - bar.offsetWidth - BAR_GAP_PX;
+		// The style keeps it above the bottom of the screen for a long selection.
+		bar.setCssProps({
+			'--dots-left': `${Math.max(BAR_GAP_PX, Math.min(center, maxLeft))}px`,
+			'--dots-top': `${at.bottom + gap}px`,
+		});
 	}
 
-	private async addNote({ url, passage }: { url: string; passage: Passage }): Promise<void> {
-		const known = findEntry<Entry>(await this.reading.highlightsOf(url), passage);
-		const was = known?.note ?? '';
-		new NoteModal(this.app, passage.text, was, (note) => {
-			this.reading.try('save the note', this.reading.highlight(url, { ...passage, note }, [was]));
+	private async addNote(url: string, passage: Passage): Promise<void> {
+		const known = findEntry(await this.reading.highlightsOf(url), passage)?.note ?? '';
+		new NoteModal(this.app, passage.text, known, (note) => {
+			this.reading.try('save the note', this.reading.highlight(url, { ...passage, note }, known));
 		}).open();
+	}
+}
+
+class NoteModal extends Modal {
+	constructor(
+		app: App,
+		private readonly passage: string,
+		private note: string,
+		private readonly save: (note: string) => void,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		this.setTitle('Add note');
+		this.modalEl.addClass('dots-log-modal', 'dots-form');
+		this.contentEl.createEl('blockquote', { cls: 'dots-note-passage', text: this.passage });
+		const submit = () => {
+			this.close();
+			this.save(this.note);
+		};
+		new Setting(this.contentEl).setClass('dots-log-message').addTextArea((text) => {
+			text.setValue(this.note).onChange((value) => (this.note = value));
+			text.inputEl.rows = 5;
+			text.inputEl.addEventListener('keydown', (event) => {
+				if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+					event.preventDefault();
+					submit();
+				}
+			});
+			text.inputEl.focus();
+		});
+		new Setting(this.contentEl).addButton((button) =>
+			button.setButtonText('Save').setCta().onClick(submit),
+		);
 	}
 }
 
@@ -496,15 +587,6 @@ class BackLinkWidget extends WidgetType {
 	toDOM(): HTMLElement {
 		return this.make();
 	}
-
-	ignoreEvent(): boolean {
-		return true;
-	}
-}
-
-function modeOf(leaf: WorkspaceLeaf): Mode {
-	const { mode, source } = leaf.getViewState().state ?? {};
-	return { mode, source };
 }
 
 /** A tab that is still opening its note ignores a change, so this tries again. */

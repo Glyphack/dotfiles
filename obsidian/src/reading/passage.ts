@@ -6,11 +6,11 @@
 import type { Highlight } from './highlights';
 
 export const MARK_CLASS = 'dots-highlight';
-export const ICON_CLASS = 'dots-highlight-icon';
+const ICON_CLASS = 'dots-highlight-icon';
 
 const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, td, th, pre, blockquote, dt, dd, figcaption, div';
 /** What Obsidian adds to the text of a note. */
-export const NOT_TEXT = [
+const NOT_TEXT = [
 	'.mod-header',
 	'.mod-footer',
 	'.frontmatter',
@@ -310,7 +310,7 @@ function sameEnd(text: string, wanted: string): number {
 export function paint(
 	roots: HTMLElement[],
 	highlights: Highlight[],
-	icon: (el: HTMLElement, highlight: Highlight, index: number) => void,
+	icon: (el: HTMLElement, highlight: Highlight) => void,
 ): void {
 	unpaint(roots);
 	if (highlights.length === 0) {
@@ -348,7 +348,7 @@ export function paint(
 				if (last) {
 					const el = node.ownerDocument.createElement('span');
 					el.className = ICON_CLASS;
-					icon(el, highlights[index]!, index);
+					icon(el, highlights[index]!);
 					mark.after(el);
 				}
 			}

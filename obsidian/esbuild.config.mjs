@@ -41,7 +41,6 @@ const context = await esbuild.context({
 		'@lezer/lr',
 		...builtinModules,
 	],
-	loader: { '.base': 'text' },
 	format: 'cjs',
 	target: 'es2021',
 	logLevel: 'info',

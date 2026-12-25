@@ -56,7 +56,6 @@ export interface Entry extends Highlight {
 interface Line {
 	text: string;
 	start: number;
-	end: number;
 }
 
 interface Quote {
@@ -66,8 +65,10 @@ interface Quote {
 	contextLine: number | null;
 }
 
-export function newHighlightsFile(frontMatter: string): string {
-	return `---\n${frontMatter.trim()}\n---\n\n${RULE}\n`;
+/** `article` is the name of the article in a link. */
+export function newHighlightsFile(url: string, article: string | null): string {
+	const link = article ? `article: ${JSON.stringify(`[[${article}]]`)}\n` : '';
+	return `---\nhighlights_of: ${JSON.stringify(url)}\n${link}---\n\n${RULE}\n`;
 }
 
 /** Shows a drawing, once. `link` is its name in a link. */
@@ -77,6 +78,19 @@ export function addDrawing(file: string, link: string): string {
 		return file;
 	}
 	return `${file.slice(0, start).trimEnd()}\n\n![[${link}]]\n\n${file.slice(start).replace(/^\s+/, '')}`;
+}
+
+/**
+ * What a title and the link that kobo-draw makes of it have in common: its link
+ * has a space for each character that Obsidian does not allow in a name.
+ */
+export function drawingKey(title: string): string {
+	return title
+		.replace(/^\[\[(.*)\]\]$/, '$1')
+		.replace(/[*"\\/<>:|?#^[\]\p{Cc}]/gu, ' ')
+		.replace(/\s+/g, ' ')
+		.trim()
+		.toLowerCase();
 }
 
 function bodyStartOf(file: string): number {
@@ -167,10 +181,10 @@ function quotesBetween(lines: Line[], from: number, to: number): Quote[] {
 }
 
 /**
- * Adds a highlight, or its note when the passage is already there. `known` are
- * the notes that the sender knew: only those are replaced or removed.
+ * Adds a highlight, or its note when the passage is already there. `known` is
+ * the note that you saw: only that one is replaced or removed.
  */
-export function addHighlight(file: string, highlight: Highlight, known: string[] = []): string {
+export function addHighlight(file: string, highlight: Highlight, known = ''): string {
 	const entry = findEntry(parseHighlights(file), highlight);
 	if (entry) {
 		return setNote(file, entry, mergeNote(entry.note, highlight.note, known));
@@ -194,16 +208,16 @@ export function addHighlight(file: string, highlight: Highlight, known: string[]
 }
 
 /**
- * Which note to keep. The new one replaces the old one only when its sender
- * knew the old one or it says the same. Otherwise both stay, because nothing
- * you wrote may get lost.
+ * Which note to keep. The new one replaces the old one only when that is the
+ * one you saw or it says the same. Otherwise both stay, because nothing you
+ * wrote may get lost.
  */
-export function mergeNote(current: string, next: string, known: string[] = []): string {
+export function mergeNote(current: string, next: string, known = ''): string {
 	const note = cleanNote(next);
 	if (same(current, note)) {
 		return current;
 	}
-	if (known.some((was) => same(current, was)) || contains(note, current)) {
+	if (same(current, known) || contains(note, current)) {
 		return note;
 	}
 	return contains(current, note) ? current : `${current}\n\n${note}`;
@@ -286,12 +300,10 @@ function trimmed(file: string, from: number, to: number): { start: number; end: 
 }
 
 function splitLines(file: string): Line[] {
-	const lines: Line[] = [];
-	for (let start = 0; start < file.length; ) {
-		const newline = file.indexOf('\n', start);
-		const end = newline === -1 ? file.length : newline + 1;
-		lines.push({ text: file.slice(start, newline === -1 ? end : newline), start, end });
-		start = end;
-	}
-	return lines;
+	let start = 0;
+	return file.split('\n').map((text) => {
+		const line = { text, start };
+		start += text.length + 1;
+		return line;
+	});
 }

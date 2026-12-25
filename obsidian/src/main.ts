@@ -114,7 +114,7 @@ export default class DotsPlugin extends Plugin {
 			this.stopFocus(parseFocusChange(params)),
 		);
 		this.registerAction('dots-read-later', 'save the link', (params) =>
-			this.reading.saveLink(params.url ?? ''),
+			this.reading.links.save(params.url ?? ''),
 		);
 		this.addCommand({
 			id: 'log',
@@ -243,12 +243,9 @@ export default class DotsPlugin extends Plugin {
 		});
 	}
 
-	private secret(id: string | null): string | null {
-		return id ? this.app.secretStorage.getSecret(id) : null;
-	}
-
 	private async postToX(text: string) {
-		const key = this.secret(this.settings.typefullySecret);
+		const secretId = this.settings.typefullySecret;
+		const key = secretId === null ? null : this.app.secretStorage.getSecret(secretId);
 		if (!key) {
 			new Notice('Set the Typefully API key in Dots settings.');
 			return;

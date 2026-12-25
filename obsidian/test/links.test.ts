@@ -3,7 +3,6 @@ import {
 	BY_HAND,
 	FOR_MAC,
 	addLink,
-	addWord,
 	cleanUrl,
 	domainOf,
 	isYouTube,
@@ -89,13 +88,4 @@ describe('Links.md', () => {
 		expect(openLinks(marked, true)).toEqual(['https://b.com']);
 		expect(marked).toContain(`- [ ] https://a.com ${BY_HAND}`);
 	});
-});
-
-it('saves a word once, whatever its case', () => {
-	const list = addWord('margin\n', ' Vote, ');
-	expect(list).toBe('margin\nVote\n');
-	expect(addWord(list, 'vote')).toBe(list);
-	expect(addWord(list, 'MARGIN.')).toBe(list);
-	expect(addWord('margin', 'co-op')).toBe('margin\nco-op\n');
-	expect(addWord(list, '...')).toBe(list);
 });

@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { drawingKey, subjectOf } from '../src/reading/drawings';
 import {
 	addDrawing,
 	addHighlight,
+	drawingKey,
 	mergeNote,
 	newHighlightsFile,
 	parseHighlights,
 } from '../src/reading/highlights';
 
-const HEAD = '---\nhighlights_of: https://example.com/article\narticle: "[[Title]]"\n---\n';
-const EMPTY = newHighlightsFile('highlights_of: https://example.com/article\narticle: "[[Title]]"');
+const HEAD = '---\nhighlights_of: "https://example.com/article"\narticle: "[[Title]]"\n---\n';
+const EMPTY = newHighlightsFile('https://example.com/article', 'Title');
 const WORD = { text: 'set', context: 'The committee set a new date for the vote.', note: '' };
 const SENTENCE = { text: 'A whole sentence.', context: '', note: 'Mine.' };
 const PARAGRAPHS = { text: 'First one.\n\nSecond one.', context: '', note: '' };
@@ -140,9 +140,9 @@ describe('addHighlight', () => {
 
 	it('changes only the note of the entry it is about', () => {
 		const file = [WORD, SENTENCE, PARAGRAPHS].reduce((text, entry) => addHighlight(text, entry), EMPTY);
-		const changed = addHighlight(file, { ...SENTENCE, note: 'Better.' }, ['Mine.']);
+		const changed = addHighlight(file, { ...SENTENCE, note: 'Better.' }, 'Mine.');
 		expect(changed).toBe(file.replace('Mine.', 'Better.'));
-		expect(addHighlight(changed, { ...SENTENCE, note: '' }, ['Better.'])).toBe(
+		expect(addHighlight(changed, { ...SENTENCE, note: '' }, 'Better.')).toBe(
 			file.replace('\n\nMine.', ''),
 		);
 	});
@@ -156,13 +156,13 @@ describe('addHighlight', () => {
 
 describe('mergeNote', () => {
 	it.each([
-		['replaces the note the sender knew', 'old', 'new', ['old'], 'new'],
+		['replaces the note the sender knew', 'old', 'new', 'old', 'new'],
 		['fills an empty note', '', 'new', undefined, 'new'],
 		['takes a longer version', 'one', 'one two', undefined, 'one two'],
 		['keeps a longer version', 'one two', 'one', undefined, 'one two'],
-		['keeps both otherwise', 'mine', 'theirs', ['other'], 'mine\n\ntheirs'],
-		['removes a note the sender knew', 'old', '', ['old'], ''],
-		['does not remove a note the sender did not know', 'mine', '', ['old'], 'mine'],
+		['keeps both otherwise', 'mine', 'theirs', 'other', 'mine\n\ntheirs'],
+		['removes a note the sender knew', 'old', '', 'old', ''],
+		['does not remove a note the sender did not know', 'mine', '', 'old', 'mine'],
 	])('%s', (_, current, next, known, expected) => {
 		expect(mergeNote(current, next, known)).toBe(expected);
 		expect(mergeNote(expected, next, known)).toBe(expected);
@@ -193,14 +193,7 @@ describe('a drawing', () => {
 		expect(addDrawing(file, 'A.excalidraw')).toBe(file);
 	});
 
-	it('is about its link, else about the title as kobo-draw writes it', () => {
-		expect(subjectOf('https://example.com/news/?id=7&utm_source=mail', '[[The News]]')).toBe(
-			'https://example.com/news/?id=7',
-		);
-		for (const link of [undefined, '', 'isbn:123']) {
-			expect(subjectOf(link, '[[The News]]')).toBe(drawingKey('The "News"'));
-		}
-		expect(subjectOf(undefined, undefined)).toBeNull();
+	it('has the title as kobo-draw writes it', () => {
 		expect(drawingKey('[[What Why a set matters]]')).toBe(drawingKey('What? Why a "set" matters'));
 	});
 });

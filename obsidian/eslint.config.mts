@@ -37,7 +37,7 @@ export default tseslint.config(
 			'obsidianmd/ui/sentence-case': [
 				'error',
 				{
-					brands: ['Hugo', 'Dots', 'EXIF', 'Typefully', 'X', 'Kobo'],
+					brands: ['Hugo', 'Dots', 'EXIF', 'Typefully', 'X'],
 				},
 			],
 		},

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileNameOf, noteOf, readPage } from '../src/reading/page';
+import { fileNameOf, noteOf, readPage } from '../src/reading/links';
 
 const TEXT = 'Every reader leaves something behind in the margin. '.repeat(20);
 
@@ -7,20 +7,15 @@ function html(head: string, body = `<article><h1>A title</h1><p>${TEXT}</p></art
 	return `<!doctype html><html><head><title>A title</title>${head}</head><body>${body}</body></html>`;
 }
 
-describe('noteOf', () => {
-	const page = readPage(
+describe('noteOf', async () => {
+	const page = (await readPage(
 		html(`
 			<meta name="author" content="Ann Lee, Bo Ray">
 			<meta property="og:site_name" content="The &quot;Site&quot;">
 			<meta property="og:image" content="https://a.com/i.png">
 			<meta property="article:published_time" content="2024-05-06T12:00:00Z">`),
 		'https://www.blog.a.com/x?utm_source=b',
-	)!;
-
-	it('writes only text and links to the web', () => {
-		const content = '[a](obsidian://new?file=x)\n\n```dataviewjs\nx\n```';
-		expect(noteOf({ ...page, content })).not.toMatch(/\]\(obsidian|dataviewjs/);
-	});
+	))!;
 
 	it('writes them like Web Clipper', () => {
 		expect(noteOf(page).replace(/created: .*/, 'created: DAY')).toBe(`---
@@ -47,58 +42,34 @@ ${TEXT.trim()}
 });
 
 describe('readPage', () => {
-	it('keeps the pictures of a site with a name that ends like x.com', () => {
-		const address = 'https://slatestarcodex.com/2014/a/';
-		const pictures = `<p>${TEXT}</p>
-			<p><img src="https://slatestarcodex.com/one.png" alt="One"></p><p>${TEXT}</p>
-			<p><img src="/two.png" alt="Two"></p><p>${TEXT}</p>
-			<p><img src="three.png" srcset="/3.png 300w, /6.png 600w" alt="Three"></p><p>${TEXT}</p>
-			<p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="https://slatestarcodex.com/four.png" alt="Four"></p><p>${TEXT}</p>
-			<p><img src="https://a.com/five.png" alt="Five"> and <a href="/about">a link</a></p>`;
-		const content = readPage(html('', `<article>${pictures}</article>`), address)!.content;
-		expect(content).not.toContain('c--om');
-		expect(content).toContain('[a link](https://slatestarcodex.com/about)');
-		expect(content.match(/!\[[^)]*\)/g)).toEqual([
-			'![One](https://slatestarcodex.com/one.png)',
-			'![Two](https://slatestarcodex.com/two.png)',
-			expect.stringMatching(/^!\[Three\]\(https:\/\/slatestarcodex\.com\/(2014\/a\/three|3|6)\.png\)$/),
-			'![Four](https://slatestarcodex.com/four.png)',
-			'![Five](https://a.com/five.png)',
-		]);
-	});
-
 	describe('with the picture of the image property', () => {
-		const read = (body: string, image = 'https://a.com/i/bread.jpg') =>
-			readPage(
-				html(`<meta property="og:image" content="${image}">`, `<article>${body}</article>`),
-				'https://a.com/bread',
-			)!;
-		const picturesIn = (content: string) => content.match(/!\[[^)]*\)/g) ?? [];
+		const image = 'https://a.com/i/bread.jpg';
 		const bread = '<p><img src="i/bread.jpg" alt="Bread"></p>';
 
-		it('keeps it at its place in the text', () => {
-			const page = read(`<p>Before. ${TEXT}</p>${bread}<p>After. ${TEXT}</p>`);
-			expect(page.image).toBe('https://a.com/i/bread.jpg');
+		it('keeps it at its place in the text', async () => {
+			const page = (await readPage(
+				html(
+					`<meta property="og:image" content="${image}">`,
+					`<article><p>Before. ${TEXT}</p>${bread}<p>After. ${TEXT}</p></article>`,
+				),
+				'https://a.com/bread',
+			))!;
+			expect(page.image).toBe(image);
 			expect(page.content).toMatch(/^Before\.[^!]*\n\n!\[Bread\]\(https:\/\/a\.com\/i\/bread\.jpg\)\n\nAfter\./);
 		});
-
-		it('has it once when the page has it twice', () => {
-			const page = read(`${bread}<p>${TEXT}</p>${bread}<p>${TEXT}</p>`);
-			expect(picturesIn(page.content)).toHaveLength(1);
-		});
 	});
 
-	it('gives nothing for a page without its text', () => {
-		expect(readPage(html('', '<p>Turn on JavaScript.</p>'), 'https://a.com/x')).toBeNull();
+	it('gives nothing for a page without its text', async () => {
+		expect(await readPage(html('', '<p>Turn on JavaScript.</p>'), 'https://a.com/x')).toBeNull();
 	});
 
-	it('takes the real address of a page behind a redirect', () => {
+	it('takes the real address of a page behind a redirect', async () => {
 		const canonical = (url: string) => html(`<link rel="canonical" href="${url}">`);
 		const address = 'https://click.mail.com/abc';
-		expect(readPage(canonical('https://a.com/x?utm_source=b'), address)?.url).toBe('https://a.com/x');
-		expect(readPage(canonical('https://a.com/'), address)?.url).toBe(address);
-		expect(readPage(canonical('javascript:alert(1)'), address)?.url).toBe(address);
-		expect(readPage(canonical('https://a.com/other'), 'https://www.a.com/x')?.url).toBe('https://www.a.com/x');
+		expect((await readPage(canonical('https://a.com/x?utm_source=b'), address))?.url).toBe('https://a.com/x');
+		expect((await readPage(canonical('https://a.com/'), address))?.url).toBe(address);
+		expect((await readPage(canonical('javascript:alert(1)'), address))?.url).toBe(address);
+		expect((await readPage(canonical('https://a.com/other'), 'https://www.a.com/x'))?.url).toBe('https://www.a.com/x');
 	});
 });
 
