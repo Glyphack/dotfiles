@@ -1,9 +1,9 @@
 --[[
-Pairing with read-later on the owner's computers, over HTTPS requests, and
+Pairing with Cobble on the owner's computers, over HTTPS requests, and
 finding them on the network. Each computer is paired once. After that every
 send and every sync asks the network which of them is there.
 
-Pairing. The owner runs `read-later pair` on the computer, which opens
+Pairing. The owner runs `cobble pair` on the computer, which opens
 pairing there for three minutes, and taps Pair here.
   1. POST /pair { name, nonce } to whatever certificate answers; the device
      keeps its fingerprint. Answer: { nonce }.
@@ -21,7 +21,7 @@ pairing there for three minutes, and taps Pair here.
      certificate (https.lua, opts.pin).
 
 Finding. The device calls out one small UDP datagram on the network;
-read-later answers with its certificate's fingerprint and whether pairing is
+Cobble answers with its certificate's fingerprint and whether pairing is
 open. The address is where the answer came from. Anyone
 on the network can send such an answer, so it is only a hint: the
 certificate decides, on the connection that follows.
@@ -40,7 +40,7 @@ local socket = require("socket")
 
 local Pair = {}
 
--- The port of read-later, for HTTPS and for finding it.
+-- The port of Cobble, for HTTPS and for finding it.
 Pair.PORT = 7323
 -- Where the call goes: everybody on this network.
 Pair.TARGETS = { "255.255.255.255" }

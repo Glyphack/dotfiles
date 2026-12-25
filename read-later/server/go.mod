@@ -1,4 +1,4 @@
-module read-later
+module cobble
 
 go 1.26
 

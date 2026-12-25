@@ -171,7 +171,7 @@ func (s *server) answerFinders() {
 				"t": "reading_server", "n": string(asked[1]), "fp": s.pairing.fingerprint, "pair": open,
 			})), from)
 			if err != nil {
-				log.Printf("A Kobo at %v looks for this computer, but the answer cannot go out. On a Mac, allow your terminal in System Settings, Privacy & Security, Local Network: %v", from, err)
+				log.Printf("A Kobo at %v looks for this computer, but the answer cannot go out. On a Mac, allow what started Cobble (Hammerspoon or the terminal) in System Settings, Privacy & Security, Local Network: %v", from, err)
 			} else if open {
 				log.Printf("A Kobo at %v looks for this computer: answered", from)
 			}

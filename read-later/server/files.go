@@ -30,7 +30,7 @@ func (where notDownloaded) Error() string {
 
 // A file that is being written. Obsidian and iCloud leave names with a dot in
 // front alone.
-const draftName = ".read-later.tmp"
+const draftName = ".cobble.tmp"
 
 var linkName = regexp.MustCompile(`^\[\[(?:.*\|)?(.*)\]\]$`)
 

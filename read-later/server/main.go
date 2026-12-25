@@ -1,4 +1,4 @@
-// Read later: the server on the computer that has the vault. A paired Kobo asks
+// Cobble: the server on the computer that has the vault. A paired Kobo asks
 // it for the Inbox and tells it what you did, and it reads and writes the notes
 // at once.
 package main
@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-const usage = `read-later [vault]         serve the vault to your Kobo
-read-later pair [vault]    the same, and pair a Kobo first
+const usage = `cobble [vault]         serve the vault to your Kobo
+cobble pair [vault]    the same, and pair a Kobo first
 
 Without [vault] it is the folder in the variable vault.`
 
@@ -45,7 +45,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	folder := filepath.Join(home, ".config", "read-later")
+	folder := filepath.Join(home, ".config", "cobble")
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return err
 	}
@@ -57,9 +57,9 @@ func run(args []string) error {
 	s := &server{reading: reading{files}, kobos: kobos, pairing: &pairing{fingerprint: fingerprint, kobos: kobos}}
 	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
-		return fmt.Errorf("%w\nIf read-later runs already, stop that one first", err)
+		return fmt.Errorf("%w\nIf Cobble runs already, stop that one first: pkill cobble", err)
 	}
-	fmt.Printf("Read later serves %s. Stop it with Ctrl+C.\n", vault)
+	fmt.Printf("Cobble serves %s.\n", vault)
 	fmt.Println("The Kobo finds this computer by itself. If it does not, type the address there:")
 	all, _ := net.InterfaceAddrs()
 	for _, address := range all {

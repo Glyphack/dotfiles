@@ -69,7 +69,7 @@ function SyncUI.failure_text(r)
     if r.kind == "secret" then
         return T(_("%1 does not know this e-reader. Pair it again: Settings > Pair with your computer."), r.error)
     elseif r.kind == "cert" then
-        return _("The computer that answers is not one this e-reader is paired with, so nothing was sent to it. If read-later was set up anew there, pair again: Settings > Pair with your computer.")
+        return _("The computer that answers is not one this e-reader is paired with, so nothing was sent to it. If Cobble was set up anew there, pair again: Settings > Pair with your computer.")
     elseif r.kind == "status" then
         return T(_("Your computer could not do it (%1). Try again later."), r.error)
     elseif r.kind == "bad_reply" then
@@ -77,7 +77,7 @@ function SyncUI.failure_text(r)
     elseif r.kind == "save" then
         return T(_("The plugin could not write its own file: %1"), r.error)
     end
-    return T(_("Your computer could not be reached: %1\n\nIt has to be awake and on the same Wi-Fi, with read-later running."), r.error)
+    return T(_("Your computer could not be reached: %1\n\nIt has to be awake and on the same Wi-Fi, with Cobble running."), r.error)
 end
 
 -- The library (store.lua), or nil and why it cannot be read.

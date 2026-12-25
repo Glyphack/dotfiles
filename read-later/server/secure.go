@@ -63,7 +63,7 @@ func makeIdentity(file string) error {
 	}
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "read-later"},
+		Subject:      pkix.Name{CommonName: "cobble"},
 		NotBefore:    time.Now().AddDate(0, 0, -1),
 		NotAfter:     time.Now().AddDate(50, 0, 0),
 	}

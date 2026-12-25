@@ -1,5 +1,5 @@
 --[[
-read-later on one of the owner's computers, as the device sees it. It reads and
+Cobble on one of the owner's computers, as the device sees it. It reads and
 writes the notes of the Obsidian vault at once and has two requests:
 
   GET /inbox       every article in the Inbox with its text and its

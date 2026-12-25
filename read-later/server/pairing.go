@@ -50,6 +50,7 @@ type paired struct {
 
 func proofOf(role, code, fingerprint string, r *pairRequest) string {
 	mac := hmac.New(sha256.New, []byte(code))
+	// The plugin on the Kobo has the same words, so they stay as they are.
 	fmt.Fprintf(mac, "read-later pair %s\n%s\n%s\n%s", role, fingerprint, r.koboNonce, r.serverNonce)
 	return hex.EncodeToString(mac.Sum(nil))
 }
@@ -93,7 +94,7 @@ func (p *pairing) answer(line string) string {
 	defer p.mu.Unlock()
 	r := p.request
 	if !time.Now().Before(p.openUntil) {
-		return "Pairing is closed. Start again with: read-later pair"
+		return "Pairing is closed. Start again with: cobble pair"
 	} else if r == nil || r.proof == "" {
 		return "No Kobo asks to pair yet."
 	}

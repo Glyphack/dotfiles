@@ -116,7 +116,7 @@ The icon after a passage opens its entry, and `Show in article` goes back.
 
 ### Kobo
 
-`Reading/Inbox` can be on a Kobo too, see [read-later](../read-later/README.md). A program on the Mac, [read-later](../read-later/server/README.md), syncs the files in the vault with it. It has to run, and the Mac has to be awake on the same Wi-Fi when the Kobo syncs. Obsidian does not need to be open: Dots itself sends nothing.
+`Reading/Inbox` can be on a Kobo too, see [read-later](../read-later/README.md). A program on the Mac, [Cobble](../read-later/server/README.md), syncs the files in the vault with it. It has to run, and the Mac has to be awake on the same Wi-Fi when the Kobo syncs. Obsidian does not need to be open: Dots itself sends nothing.
 
 What you do on the Kobo is in the files right after its sync, and an article that is open shows it:
 
