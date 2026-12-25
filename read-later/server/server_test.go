@@ -206,9 +206,6 @@ func TestEdit(t *testing.T) {
 	check(t, "the file before", string(old[:size]), "typed")
 	left, _ := filepath.Glob(filepath.Join(b.vault, "Reading/.*"))
 	check(t, "nothing is left", len(left), 0)
-	b.write("Reading/Inbox/"+draftName, "half")
-	openFiles(b.vault)
-	check(t, "what a killed server left", b.read("Reading/Inbox/"+draftName), "")
 }
 
 func TestOutside(t *testing.T) {

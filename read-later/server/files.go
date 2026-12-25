@@ -94,16 +94,6 @@ func openFiles(vault string) (*files, error) {
 			return nil, err
 		}
 		f.roots[name] = folder
-		// Left by a server that was killed while it wrote.
-		err = fs.WalkDir(folder.FS(), ".", func(file string, entry fs.DirEntry, err error) error {
-			if err == nil && entry.Name() == draftName {
-				err = folder.Remove(file)
-			}
-			return err
-		})
-		if err != nil {
-			return nil, err
-		}
 	}
 	return f, nil
 }
