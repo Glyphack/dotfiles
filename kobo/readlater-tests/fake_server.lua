@@ -25,8 +25,9 @@ FakeServer.BASE = "https://server.example"
 function FakeServer.new()
     local s = setmetatable({ articles = {}, order = {}, messages = {}, requests = {} }, FakeServer)
     s.api = assert(Server.new{
-        https = { request = function(req) return s:answer(req) end }, base = FakeServer.BASE,
-        secret = FakeServer.SECRET, pin = "made up too",
+        https = { request = function(req) return s:answer(req) end },
+        find = function() return { base = FakeServer.BASE, secret = FakeServer.SECRET, pin = "made up too" } end,
+        deadline = function() end,
     })
     return s
 end

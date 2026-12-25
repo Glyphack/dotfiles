@@ -150,7 +150,7 @@ function Store:each()
 end
 
 -- The links (URLs) the owner asked to save to Obsidian, oldest first, that
--- the next sync sends.
+-- were not sent yet.
 function Store:links()
     return self.doc.links
 end

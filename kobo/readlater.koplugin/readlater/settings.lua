@@ -1,12 +1,12 @@
 --[[
 The owner's choices, in KOReader's settings folder (readlater.lua):
-  address, secret, pin  from pairing (pair.lua): where the computer is, the
-                   secret it gave this device (never shown, logged or put in a
-                   report) and the fingerprint of its certificate
+  computers        the paired computers (pair.lua), the one that answered last
+                   first: { name, pin, secret, base }. pin is the fingerprint of
+                   its certificate, secret what it gave this device (never shown,
+                   logged or put in a report), base where it was last
   folder           where the EPUBs go
   last_sync        no choice, but kept here: how the last whole sync went
-                   (sync_ui.lua, SyncUI.remember)
-  sleep_sync       whether a sync runs when the device goes to sleep
+                   (sync_ui.lua, SyncUI.sync)
 ]]
 
 local Settings = {}
@@ -20,7 +20,7 @@ function Settings.open(home)
     local path = require("datastorage"):getSettingsDir() .. "/readlater.lua"
     return setmetatable({
         store = require("luasettings"):open(path),
-        defaults = { sleep_sync = true, last_sync = {}, folder = home .. "/Read later API" },
+        defaults = { computers = {}, last_sync = {}, folder = home .. "/Read later API" },
     }, Settings)
 end
 
@@ -37,9 +37,20 @@ function Settings:set(key, value)
     self.store:flush()
 end
 
--- True when the plugin can ask the computer for something.
 function Settings:is_paired()
-    return self:get("secret") ~= nil
+    return #self:get("computers") > 0
+end
+
+-- Takes the computer with this pin out of the list, and puts `first`, one that
+-- was just paired or found, at its start.
+function Settings:replace_computer(pin, first)
+    local computers = { first }
+    for _, computer in ipairs(self:get("computers")) do
+        if computer.pin ~= pin then
+            computers[#computers + 1] = computer
+        end
+    end
+    self:set("computers", computers)
 end
 
 return Settings

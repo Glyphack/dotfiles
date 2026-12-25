@@ -4,9 +4,8 @@ Settings > Pair with your computer (pair.lua does the exchange).
 The owner runs `read-later pair` on the computer and taps here. The computer is
 looked for on the network; when it does not answer, its address can be typed.
 Then the code shows until the owner typed it on the computer, or cancels, or
-pairing closes there. When it fits, the address, the secret and the certificate
-are stored and the plugin syncs with that computer from then on. The secret is
-never shown.
+pairing closes there. When it fits, the computer is kept, next to those paired
+before. The secret is never shown.
 ]]
 
 local ButtonDialog = require("ui/widget/buttondialog")
@@ -59,20 +58,17 @@ local function with(plugin, base, touchmenu)
         if not running then
             return
         end
-        local secret, why, wrong = Pair.poll(session)
-        if secret == "waiting" then
+        local computer, why, wrong = Pair.poll(session)
+        if computer == "waiting" then
             UIManager:scheduleIn(PairUI.EVERY, ask)
             return
         end
         UIManager:close(dialog)
-        if secret then
-            local settings = plugin.shared.settings
-            settings:set("address", session.base)
-            settings:set("pin", session.fingerprint)
-            settings:set("secret", secret)
+        if computer then
+            plugin.shared.settings:replace_computer(computer.pin, computer)
         end
         touchmenu:updateItems()
-        Dialogs.tell(secret and _("Paired. The plugin syncs with that computer now.") or failure_text(why, wrong))
+        Dialogs.tell(computer and _("Paired. The e-reader finds this computer by itself from now on.") or failure_text(why, wrong))
     end
     UIManager:scheduleIn(0, ask)
 end
@@ -83,7 +79,6 @@ local function ask_address(plugin, touchmenu, found)
         title = _("Address of your computer"),
         description = (found and _("Your computer answered, but pairing is not open there.") or _("Your computer did not answer on this network."))
             .. "\n\n" .. HOW .. "\n\n" .. _("Then tap Pair again. When that does not find it, type the address read-later shows here, like 192.168.1.20:7323."),
-        text = (plugin.shared.settings:get("address") or ""):gsub("^https://", ""),
         hint = "192.168.1.20:7323",
         save = function(text)
             local base = Pair.base_of(text)
@@ -99,15 +94,13 @@ end
 function PairUI.run(plugin, touchmenu)
     plugin.shared.wifi(_("Waiting for Wi-Fi to pair…"), function()
         local done = Dialogs.busy(_("Looking for your computer…"))
-        local found = Pair.find()
+        local found, others = Pair.find(function(answer) return answer.open end)
         done()
-        for _, server in ipairs(found) do
-            if server.open then
-                with(plugin, server.base, touchmenu)
-                return
-            end
+        if found then
+            with(plugin, found.base, touchmenu)
+        else
+            ask_address(plugin, touchmenu, others)
         end
-        ask_address(plugin, touchmenu, #found > 0)
     end, {
         no_wifi = _("Wi-Fi did not connect, so the e-reader could not pair. Check Wi-Fi and try again."),
         busy = _("Wi-Fi is still connecting from an earlier request. Try again in a moment."),

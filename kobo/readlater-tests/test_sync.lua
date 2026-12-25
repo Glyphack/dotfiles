@@ -74,14 +74,19 @@ local function setup()
         no_problems(r)
         return r
     end
-    -- One article only (ctx.only), what is sent while Wi-Fi is on.
+    -- What waits in one article, or without a title everywhere, and only that.
     function e.send(title)
-        e.ctx.only = address(title)
+        e.ctx.sending, e.ctx.only = true, title and { [address(title)] = true }
         local r = e.sync()
-        e.ctx.only = nil
+        e.ctx.sending, e.ctx.only = nil, nil
         return r
     end
-    function e.waiting(title) return Sync.waiting(e.ctx, address(title)) end
+    function e.waiting(title)
+        e.ctx.only = title and { [address(title)] = true }
+        local waiting = Sync.waiting(e.ctx)
+        e.ctx.only = nil
+        return waiting
+    end
     -- The messages sent since the last look, as "kind text or value > note
     -- (was)" in order.
     function e.sent()
@@ -412,9 +417,7 @@ T.case("the request fails: nothing is settled, and the next sync sends all of it
     T.same(r.sent, { links = 0, highlights = 0, notes = 0, deleted = 0, positions = 0, edits = 0, moved = 0 })
     T.eq(e.record("Four"), nil, "the download had not started")
     T.eq(e.record("One").edits, nil, "nothing made up waits")
-    T.eq(e.waiting("One"), 3)
-    T.eq(e.waiting("Two"), 2)
-    T.eq(e.waiting("Three"), 2)
+    for _, title in ipairs({ "One", "Two", "Three" }) do T.eq(e.waiting(title), true) end
     e.server.fail = nil
     e.quiet()
     T.eq(sent_now(e), ALL)
@@ -540,54 +543,44 @@ end)
 T.case("one article: its note, highlights and move are sent and nothing else happens", function()
     local e, file = synced_one()
     e.add("Two")
-    e.store:add_link("https://example.org/a")
     e.dev:open(file)
     e.dev.books[file].page = 9
     local item = e.dev:highlight(file, "quick brown fox", "mine")
     e.record("One").edits = { note = "thoughts", location = "archive" }
-    T.truthy(e.waiting("One"))
+    T.eq(e.waiting("One"), true)
     e.server.requests = {}
     no_problems(e.send("One"))
     T.eq(e.sent(), "highlight quick brown fox > mine, article_note thoughts, move archive")
     T.same(e.server.requests, { "POST /messages" })
     T.truthy(item.readlater_id)
-    T.eq(e.waiting("One"), 0)
+    T.eq(e.waiting("One"), false)
     T.truthy(e.dev.files[file], "the file stays until a Sync")
     T.eq(e.record("Two"), nil, "nothing is downloaded")
-    T.eq(#e.store:links(), 1)
     -- The next Sync finds nothing left to send but does the rest.
     e.dev:close()
-    e.store:remove_link("https://example.org/a")
     e.server.messages = {}
     T.eq(e.quiet().removed, 1)
     T.eq(e.sent(), "progress 0.08")
     T.truthy(e.record("Two"))
 end)
 
-T.case("one article in pieces: a stop comes after a change was sent, never before, and the rest follows", function()
-    local e, file = synced_one()
-    for i = 1, 40 do e.dev:highlight(file, "word" .. i, "note " .. i) end
-    e.record("One").edits = { note = "thoughts" }
-    T.eq(e.waiting("One"), 41)
-    -- The time is always up: the smallest piece there is. All of it goes
-    -- together.
-    e.cancel = function(written) return written == true end
-    e.server.requests = {}
-    T.truthy(e.send("One").ok)
-    T.same(e.server.requests, { "POST /messages" })
-    T.eq(e.waiting("One"), 0)
-    T.eq(#e.article("One").highlights, 40)
-    T.eq(e.article("One").note, "thoughts")
-    for _, item in ipairs(e.dev.books[file].items) do T.truthy(item.readlater_id) end
-    -- Refused together they go one by one, and then each is a piece.
-    for i = 1, 5 do e.dev:highlight(file, "more" .. i) end
-    e.server.fail = function(_, body) return #body > 1 and { status = 400 } or nil end
-    for left = 4, 1, -1 do
-        T.eq(e.send("One").stopped.kind, "cancelled")
-        T.eq(e.waiting("One"), left)
-    end
-    e.send("One")
-    T.eq(#e.article("One").highlights, 45)
+T.case("before sleep: what waits everywhere is sent, and nothing else happens", function()
+    local e = busy()
+    e.add("Four")
+    e.store:add_link("https://example.org/a")
+    e.dev:open(e.file("Two"))
+    T.eq(e.waiting(), true)
+    no_problems(e.send())
+    T.same(e.server.requests, { "POST /messages", "POST /messages" }, "the link, and all the rest")
+    T.eq(sent_now(e), "save_link https://example.org/a, " .. ALL, "also the place in the open book")
+    arrived(e)
+    T.eq(e.waiting(), false)
+    T.eq(e.record("Four"), nil, "nothing is downloaded")
+    T.truthy(e.dev.files[e.file("Three")], "no file leaves")
+    -- A file the owner deleted is not forgotten, or it would come back.
+    e.dev.files[e.file("One")] = nil
+    e.send()
+    T.truthy(e.record("One"))
 end)
 
 -- A library of three articles, and which files are there.
@@ -707,30 +700,25 @@ T.case("what was sent is noted down before the next request", function()
     T.eq(noted, true)
 end)
 
-T.case("books: sent in lists after the articles, noted down as each list is taken", function()
+T.case("books: sent in one request after the articles, and noted down when it is taken", function()
     local e = with_boats()
-    local changes, noted, saved = {}, 0, {}
+    local changes, noted, saved = {}, 0, 0
     for i = 1, 5 do changes[i] = { name = "b.epub", key = "k" .. i, body = { text = ("t"):rep(700000) .. i } } end
     e.ctx.books = {
         changes = function() return changes, { { title = "c.epub", text = "could not be read" } } end,
         sent = function() noted = noted + 1 end,
-        save = function(_, all) saved[#saved + 1] = noted .. tostring(all) return true end,
+        save = function() saved = saved + 1 return true end,
     }
-    local posts = 0
-    e.server.fail = function(what)
-        if what ~= "POST /messages" then return end
-        posts = posts + 1
-        return posts == 2 and { status = 500 } or nil
-    end
+    T.eq(e.waiting(), true)
+    e.server.fail = function(what) return what == "POST /messages" and { status = 500 } or nil end
+    T.eq(e.sync().ok, false)
+    T.eq(noted + saved, 0)
+    e.server.fail, e.server.requests = nil, {}
     local r = e.sync()
-    T.eq(r.ok, false)
-    T.eq(r.books, 2)
-    T.same(saved, { "2false" }, "the second list is not noted")
-    T.eq(#e.server.messages, 2)
+    T.same(e.server.requests, { "GET /inbox", "POST /messages" })
+    T.eq(r.books, 5)
+    T.eq(noted, 5)
+    T.eq(saved, 1)
     T.eq(e.server.messages[1].kind .. e.server.messages[1].article, "book_highlight")
     T.eq(texts(r), "c.epub: could not be read")
-    e.server.fail, changes = nil, { unpack(changes, 3) }
-    r = e.sync()
-    T.eq(r.books, 3)
-    T.eq(saved[#saved], "5true")
 end)

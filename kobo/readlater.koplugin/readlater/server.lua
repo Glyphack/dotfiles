@@ -1,5 +1,5 @@
 --[[
-read-later on the owner's computer, as the device sees it. It reads and
+read-later on one of the owner's computers, as the device sees it. It reads and
 writes the notes of the Obsidian vault at once and has two requests:
 
   GET /inbox       every article in the Inbox with its text and its
@@ -20,7 +20,7 @@ Every call is one HTTPS request through the injected client (https.lua), so
 tests pass a fake. Results are { ok = true, ... } or { ok = false, kind,
 error, status }. The kinds this module adds to the transport kinds of the
 client:
-  secret        not paired, or the server does not know this device
+  secret        the server does not know this device
   rejected      the server refused what was sent: 4xx (error says what it
                 said, shortened). It concerns that message, not the
                 connection
@@ -29,7 +29,7 @@ client:
   bad_reply     a 2xx answer that is not what is expected
 
 The secret from pairing goes into the Authorization header and nowhere else,
-and only to the certificate the device is paired with.
+and only to the certificate it came from.
 ]]
 
 local Text = require("readlater.text")
@@ -39,10 +39,8 @@ local bit = require("bit")
 local Server = {}
 Server.__index = Server
 
--- What the server takes in one request (its limit is 2 MB; some room is left).
-Server.MAX_BYTES = 1800000
 -- Largest answer read: the Inbox with every text.
-Server.MAX_ANSWER = 16 * 1024 * 1024
+Server.MAX_ANSWER = 64 * 1024 * 1024
 -- Characters of the server's error text kept in an error.
 Server.ERROR_CHARS = 300
 
@@ -52,14 +50,11 @@ end
 
 --[[
 opts:
-  base      the address, https://host:port
-  secret    what the computer gave this device at pairing
-  pin       the fingerprint of the certificate of that computer
-  relocate  optional: function(pin) returning the new base when the computer
-            is found at another address, or nil
+  find      function() returning the computer to talk to (Pair.computer). It
+            is asked once, at the first request
   kept      optional: the file that keeps the last Inbox, so that it is not
             downloaded again while it is the same
-  deadline  passed to every request
+  deadline  function() returning the seconds the next request may take
   https     the HTTPS client (https.lua when not given)
 ]]
 function Server.new(opts)
@@ -81,40 +76,25 @@ answer the caller still has. Returns the client's result for a 2xx answer,
 else a failure of this module's kinds (status 304 when that ETag is right).
 ]]
 function Server:request(method, path, body, etag)
-    -- Without the certificate from pairing nothing is sent.
-    if not self.pin then
-        return failure("secret", "this e-reader is not paired with a computer")
-    end
-    local function ask()
-        return self.https.request{
-            method = method,
-            url = self.base .. path,
-            headers = { Authorization = "Bearer " .. self.secret, Accept = "application/json", ["If-None-Match"] = etag,
-                ["Content-Type"] = body and "application/json" },
-            body = body and json.encode(body),
-            max_bytes = Server.MAX_ANSWER,
-            deadline = self.deadline,
-            pin = self.pin,
-        }
-    end
-    local r = ask()
-    if not r.ok and not r.status and self.relocate then
-        -- The computer may have another address now. It is looked for once;
-        -- the certificate decides whether it is the one.
-        local base = self.relocate(self.pin)
-        self.relocate = nil
-        if base and base ~= self.base then
-            self.base = base
-            r = ask()
-        end
-    end
+    self.computer = self.computer or self.find()
+    local computer = self.computer
+    local r = self.https.request{
+        method = method,
+        url = computer.base .. path,
+        headers = { Authorization = "Bearer " .. computer.secret, Accept = "application/json", ["If-None-Match"] = etag,
+            ["Content-Type"] = body and "application/json" },
+        body = body and json.encode(body),
+        max_bytes = Server.MAX_ANSWER,
+        deadline = self.deadline(),
+        pin = computer.pin,
+    }
     local status = r.status
     if r.ok then
         return r
     elseif r.kind ~= "status" then
         return failure(r.kind, r.error)
     elseif status == 401 then
-        return failure("secret", "the computer does not know this e-reader", status)
+        return failure("secret", computer.name, status)
     elseif status == 404 then
         -- No answer of such a server: the address is another one's.
         return failure("status", "HTTP 404, is the address right?", status)
@@ -233,24 +213,8 @@ local function key(m)
     return table.concat({ m.kind, m.article, unpack(parts) }, "\0\0")
 end
 
--- The messages in lists the server takes in one request.
-function Server:batches(messages)
-    local out, bytes = {}, 0
-    for _, m in ipairs(messages) do
-        local size = #json.encode(m) + 1
-        local last = out[#out]
-        if not last or bytes + size > Server.MAX_BYTES then
-            last, bytes = {}, 0
-            out[#out + 1] = last
-        end
-        last[#last + 1] = m
-        bytes = bytes + size
-    end
-    return out
-end
-
--- Sends the messages, except those ahead() sent already. `early` marks
--- them as sent for the calls that come after it.
+-- Sends the messages in one request, except those ahead() sent already. `early`
+-- marks them as sent for the calls that come after it.
 function Server:post(messages, early)
     local left = {}
     for _, m in ipairs(messages) do
@@ -262,16 +226,11 @@ function Server:post(messages, early)
             left[#left + 1] = m
         end
     end
-    for _, batch in ipairs(self:batches(left)) do
-        local r = self:request("POST", "/messages", json.array(batch))
-        if not r.ok then
-            return r
-        end
-        for _, m in ipairs(early and batch or {}) do
-            self.taken[key(m)] = true
-        end
+    local r = left[1] and self:request("POST", "/messages", json.array(left)) or { ok = true }
+    for _, m in ipairs(early and r.ok and left or {}) do
+        self.taken[key(m)] = true
     end
-    return { ok = true }
+    return r
 end
 
 -- What the device can say, as lists of messages. A change of a highlight or an article
@@ -316,10 +275,9 @@ function Server:send(call)
 end
 
 --[[
-Sends what several calls say, in as few requests as the server allows. The
-calls are then sent as always, each finds its message gone and answers at once.
-When this fails the ones that did not go are not marked, so each of those
-sends for itself and one the server refuses does not hold back the others.
+Sends what several calls say in one request. The calls are then sent as always,
+each finds its message gone and answers at once. When this fails none is marked,
+so each sends for itself and one the server refuses does not hold back the others.
 ]]
 function Server:ahead(calls)
     local messages = {}
@@ -331,8 +289,8 @@ function Server:ahead(calls)
     return self:post(messages, true)
 end
 
--- A highlight of one of the owner's own books (books.lua makes the body). A
--- list of them from batches() goes with post().
+-- A highlight of one of the owner's own books (books.lua makes the body), for
+-- post().
 function Server.book_message(body)
     return message("book_highlight", "", body)
 end

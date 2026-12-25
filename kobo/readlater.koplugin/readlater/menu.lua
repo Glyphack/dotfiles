@@ -179,16 +179,33 @@ function Menu.settings(plugin)
     local settings = plugin.shared.settings
     return {
         {
-            text_func = function()
-                return settings:is_paired() and _("Pair with your computer: paired") or _("Pair with your computer")
-            end,
+            text = _("Pair with your computer"),
             keep_menu_open = true,
             callback = function(touchmenu) require("readlater.pair_ui").run(plugin, touchmenu) end,
         },
         {
-            text = _("Sync when the device goes to sleep"),
-            checked_func = function() return settings:get("sleep_sync") end,
-            callback = function() settings:set("sleep_sync", not settings:get("sleep_sync")) end,
+            text_func = function()
+                local names = {}
+                for i, computer in ipairs(settings:get("computers")) do
+                    names[i] = computer.name
+                end
+                return T(_("Paired with: %1"), names[1] and table.concat(names, ", ") or _("none"))
+            end,
+            enabled_func = function() return settings:is_paired() end,
+            sub_item_table_func = function()
+                local items = {}
+                for i, computer in ipairs(settings:get("computers")) do
+                    items[i] = {
+                        text = T(_("Forget %1"), computer.name),
+                        keep_menu_open = true,
+                        callback = function(touchmenu)
+                            settings:replace_computer(computer.pin)
+                            touchmenu:backToUpperMenu()
+                        end,
+                    }
+                end
+                return items
+            end,
         },
         {
             text_func = function() return SyncUI.last_line(settings) end,
@@ -203,8 +220,8 @@ end
 
 --[[
 The owner tapped a link in a book and chose Save to Obsidian: the link
-waits in the library and the next Sync sends it (Sync's send_links), so it
-works without Wi-Fi like everything else. Says what happened.
+waits in the library until it is sent (Sync's send_links), so it works without
+Wi-Fi like everything else. Says what happened.
 ]]
 function Menu.save_link(plugin, url)
     local store, err = SyncUI.store(plugin)
@@ -222,7 +239,8 @@ function Menu.save_link(plugin, url)
         Dialogs.tell(T(_("The link was not saved: %1"), save_err))
         return
     end
-    Dialogs.notice(_("Saved. It goes to Obsidian at the next Sync."))
+    Dialogs.notice(_("Saved. It goes to Obsidian when your computer is there."))
+    SyncUI.send_now(plugin)
 end
 
 -- The entries of the menu, built each time it opens.

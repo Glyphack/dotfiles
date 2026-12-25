@@ -4,8 +4,8 @@ that can stop it, then a report. Also what happens when a
 book of the library is opened: a position taken from Obsidian is jumped to
 and highlights that waited for the book are placed. And what the owner
 changes in an article while Wi-Fi is on is sent soon after
-(SyncUI.send_soon). SyncUI.engine is the one way into the engine, also for
-the sync before sleep (sleep.lua).
+(SyncUI.send_soon), and before the device sleeps (SyncUI.before_sleep).
+SyncUI.engine is the one way into the engine.
 
 The engine blocks the screen while it talks to the server. It runs inside
 KOReader's Trapper, which shows the message, and another line only while
@@ -32,6 +32,8 @@ local Books = require("readlater.books")
 local Dialogs = require("readlater.dialogs")
 local Epub = require("readlater.epub")
 local Kodoc = require("readlater.kodoc")
+local Pair = require("readlater.pair")
+local Server = require("readlater.server")
 local Store = require("readlater.store")
 local Sync = require("readlater.sync")
 
@@ -47,14 +49,13 @@ SyncUI.LOOK_FOR_TAP = 1
 SyncUI.LOOK = 0.1
 -- Sending what the owner just changed, in seconds: after a choice in the
 -- menu, without a touch after a change in the book, until the next look
--- while something else is on the screen, for one request and for one piece
--- of what is sent unasked (the screen stands still meanwhile), and without
--- a try of its own after one that failed.
+-- while something else is on the screen, for the sending (the screen stands
+-- still meanwhile), and without a try of its own after one that failed: away
+-- from home each try takes a few seconds.
 SyncUI.AT_ONCE = 0.5
 SyncUI.UNTOUCHED = 4
 SyncUI.LOOK_AGAIN = 2
-SyncUI.SEND_DEADLINE = 10
-SyncUI.SEND_FOR = 3
+SyncUI.SEND_LIMIT = 10
 SyncUI.LEAVE_ALONE = 600
 
 -- Seconds since the device started, also while its clock is set. Not
@@ -63,36 +64,12 @@ function SyncUI.now()
     return time.to_number(time.boottime_or_monotonic())
 end
 
--- The computer (server.lua). hooks: deadline, the seconds one request may
--- take, and unasked, when the owner did not ask for it.
-function SyncUI.server(plugin, hooks)
-    local shared = plugin.shared
-    local settings = shared.settings
-    return require("readlater.server").new{
-        kept = shared.data .. "/api-inbox",
-        base = settings:get("address"),
-        secret = settings:get("secret"),
-        pin = settings:get("pin"),
-        deadline = hooks.deadline or SyncUI.DEADLINE,
-        -- The computer has another address now: found on the network by its
-        -- certificate, and kept. Not while the owner reads and did not ask:
-        -- looking takes two seconds, and away from home it finds nothing.
-        relocate = not hooks.unasked and function(pin)
-            local base = require("readlater.pair").relocate(pin)
-            if base then
-                settings:set("address", base)
-            end
-            return base
-        end,
-    }
-end
-
 -- What to say after a call to a server failed (a failure of server.lua).
 function SyncUI.failure_text(r)
     if r.kind == "secret" then
-        return _("Your computer does not know this e-reader. Pair it again: Settings > Pair with your computer.")
+        return T(_("%1 does not know this e-reader. Pair it again: Settings > Pair with your computer."), r.error)
     elseif r.kind == "cert" then
-        return _("The computer that answers is not the one this e-reader is paired with, so nothing was sent to it. If read-later was set up anew there, pair again: Settings > Pair with your computer.")
+        return _("The computer that answers is not one this e-reader is paired with, so nothing was sent to it. If read-later was set up anew there, pair again: Settings > Pair with your computer.")
     elseif r.kind == "status" then
         return T(_("Your computer could not do it (%1). Try again later."), r.error)
     elseif r.kind == "bad_reply" then
@@ -156,9 +133,8 @@ end
 
 --[[
 What the sync engine works with (sync.lua's ctx), or nil and what to tell
-the owner. hooks: progress, cancelled, deadline, only, the one
-article to sync, and unasked, when the owner did not ask for it (all
-optional).
+the owner. hooks, all optional: progress, cancelled, sending and only, as in
+sync.lua, and stop_at, when everything has to be over (SyncUI.now).
 ]]
 function SyncUI.context(plugin, hooks)
     local shared = plugin.shared
@@ -174,7 +150,13 @@ function SyncUI.context(plugin, hooks)
         end
     end
     return {
-        server = SyncUI.server(plugin, hooks),
+        server = Server.new{
+            kept = shared.data .. "/api-inbox",
+            find = function() return Pair.computer(shared.settings) end,
+            deadline = function()
+                return hooks.stop_at and hooks.stop_at - SyncUI.now() or SyncUI.DEADLINE
+            end,
+        },
         store = store,
         books = books,
         settings = shared.settings,
@@ -185,7 +167,7 @@ function SyncUI.context(plugin, hooks)
             local r = require("readlater.https").request{
                 url = url,
                 max_bytes = max_bytes,
-                deadline = math.min(SyncUI.PICTURE_DEADLINE, hooks.deadline or SyncUI.PICTURE_DEADLINE),
+                deadline = SyncUI.PICTURE_DEADLINE,
                 follow = true,
             }
             return r.ok and r.body or nil
@@ -195,6 +177,7 @@ function SyncUI.context(plugin, hooks)
         progress = hooks.progress,
         cancelled = hooks.cancelled,
         log = function(text) logger.warn("readlater: sync:", text) end,
+        sending = hooks.sending,
         only = hooks.only,
     }
 end
@@ -223,10 +206,9 @@ function SyncUI.engine(plugin, hooks)
     local ok, report = xpcall(function() return Sync.run(ctx) end, debug.traceback)
     running = false
     PluginShare.pause_auto_suspend = paused
-    -- Files came and went, unless it was one article: the file browser
-    -- shows them.
+    -- Files came and went: the file browser shows them.
     local chooser = plugin.ui and plugin.ui.file_chooser
-    if not ctx.only and chooser then
+    if not ctx.sending and chooser then
         chooser:refreshPath()
     end
     if not ok then
@@ -237,29 +219,14 @@ function SyncUI.engine(plugin, hooks)
     return report
 end
 
---[[
-Keeps how the last whole sync went, as the setting last_sync:
-  tried, done   seconds (os.time) of the last one, and of the last one that
-                finished
-  before_sleep  true when the last one ran because the device went to sleep
-  text          its report, or why there is none
-]]
-function SyncUI.remember(plugin, before_sleep, text, finished)
-    local settings = plugin.shared.settings
-    local now = os.time()
-    settings:set("last_sync", { tried = now, before_sleep = before_sleep, text = text,
-        done = finished and now or settings:get("last_sync").done })
-end
-
--- That record as one line for the menu.
+-- How the last whole sync went (the setting last_sync) as one line for the menu.
 function SyncUI.last_line(settings)
     local last = settings:get("last_sync")
     if not last.tried then
         return _("Last sync: never")
     end
     return T(_("Last sync: %1"), os.date("%d %b %H:%M", last.tried))
-        .. (last.before_sleep and _(", before sleep") or "")
-        .. (last.done ~= last.tried and _(", not finished") or "")
+        .. (last.finished and "" or _(", not finished"))
 end
 
 -- The lines of the report that count what this sync did, in the order
@@ -405,7 +372,8 @@ function SyncUI.sync(plugin)
         send_drawings(report)
     end
     Trapper:reset()
-    SyncUI.remember(plugin, false, report and SyncUI.report_text(report) or why, report and report.ok)
+    plugin.shared.settings:set("last_sync", { tried = os.time(), finished = report ~= nil and report.ok,
+        text = report and SyncUI.report_text(report) or why })
     if report then
         SyncUI.show_report(report)
     else
@@ -438,18 +406,6 @@ local function offline_context(plugin, store)
     return { store = store, kodoc = Kodoc, fs = plugin.shared.fs, ui = plugin.ui }
 end
 
--- Whether a whole sync has something of the owner's to send (for the sync
--- before sleep). No network.
-function SyncUI.anything_waiting(plugin)
-    local store = SyncUI.store(plugin)
-    if not store then
-        return false
-    end
-    local ctx = offline_context(plugin, store)
-    ctx.books = open_books(plugin)
-    return Sync.anything_waiting(ctx)
-end
-
 -- A book was opened (plugin.ui is the reader): when it is one of the
 -- library's, jump to a position taken from Obsidian and place the
 -- highlights that waited for it. No network.
@@ -476,17 +432,14 @@ The screen stands still during a request. So it waits until the reader or
 the file browser is on top, not a menu, a dialog or another plugin's page,
 and what was not asked for in the menu also waits until nobody touched the
 screen for a few seconds: a pen that writes meanwhile must not lose a
-stroke. For the same reason that goes in pieces: after SEND_FOR seconds no
-further request starts, and the rest waits until the screen is untouched
-again. At least one change goes in every piece, however long the requests
-before it took, so it comes to an end.
+stroke.
 ]]
 
--- The articles to send, by id, true when the owner chose something in the
+-- The ids of the articles to send; whether the owner chose something in the
 -- menu and is told how it went; the scheduled look at them; whether the
 -- screen was touched since the last look; until when nothing is sent
 -- unasked.
-local queue, look, touched, leave_alone_until = {}, nil, false, 0
+local queue, asked, look, touched, leave_alone_until = {}, false, nil, false, 0
 
 -- Notes every touch, before any plugin takes it for itself.
 local watching = false
@@ -497,52 +450,47 @@ local function watch_touches()
     end
 end
 
--- Sends one article. What was not asked for stops at stop_at; the rest
--- goes back into the queue.
-local function send(plugin, id, asked, stop_at)
+-- Sends what waits: the links and what changed in the articles `only` (a set
+-- of ids), without it in every article and book. Returns whether all of it
+-- went, nil when nothing waited.
+local function send(plugin, only, shown)
     local store = SyncUI.store(plugin)
     local function waiting()
-        return Sync.waiting(offline_context(plugin, store), id)
+        local ctx = offline_context(plugin, store)
+        ctx.only, ctx.books = only, not only and open_books(plugin) or nil
+        return Sync.waiting(ctx)
     end
-    local before = store and waiting() or 0
-    if before == 0 then
-        return
+    if not store or not waiting() then
+        return nil
     end
-    local close = asked and Dialogs.busy(_("Sending to Obsidian…"))
-    local report = SyncUI.engine(plugin, {
-        only = id,
-        deadline = SyncUI.SEND_DEADLINE,
-        unasked = not asked,
-        cancelled = not asked and function(written) return written and SyncUI.now() >= stop_at end or nil,
-    })
+    local close = shown and Dialogs.busy(_("Sending to Obsidian…"))
+    local report = SyncUI.engine(plugin, { sending = true, only = only, stop_at = SyncUI.now() + SyncUI.SEND_LIMIT })
     if close then
         close()
     end
-    local after = waiting()
-    local sent = report and report.ok and after == 0
+    local sent = report ~= nil and report.ok and not waiting()
     if not sent then
-        local cut = report and report.stopped and report.stopped.kind == "cancelled"
-        if cut and after < before then
-            queue[id] = false
-        else
-            leave_alone_until = SyncUI.now() + SyncUI.LEAVE_ALONE
-        end
+        leave_alone_until = SyncUI.now() + SyncUI.LEAVE_ALONE
     end
-    if asked then
-        Dialogs.notice(sent and _("Sent to Obsidian.") or _("Not sent. It waits for the next Sync."))
-    end
+    return sent
+end
+
+local function can_send(plugin)
+    return plugin.shared.settings:is_paired() and plugin.shared.online()
+end
+
+-- The device goes to sleep (sleep.lua) and waits for this. Returns whether there
+-- was something to send.
+function SyncUI.before_sleep(plugin)
+    return can_send(plugin) and not running and send(plugin, nil, true) ~= nil
 end
 
 local schedule
 
 local function send_queue(plugin)
-    if not plugin.shared.settings:is_paired() or not plugin.shared.online() then
-        queue = {}
+    if not can_send(plugin) then
+        queue, asked = {}, false
         return
-    end
-    local asked = false
-    for __, told in pairs(queue) do
-        asked = asked or told
     end
     if running or UIManager:getTopmostVisibleWidget() ~= plugin.ui then
         schedule(plugin, SyncUI.LOOK_AGAIN)
@@ -551,22 +499,17 @@ local function send_queue(plugin)
         schedule(plugin, SyncUI.UNTOUCHED)
         return
     end
-    local ids = queue
-    queue = {}
+    local ids, told = queue, asked
+    queue, asked = {}, false
     local open = SyncUI.open_record(plugin)
-    if open and not ids[open.id] then
-        ids[open.id] = false
+    if open then
+        ids[open.id] = true
     end
-    local stop_at = SyncUI.now() + SyncUI.SEND_FOR
-    for id, told in pairs(ids) do
-        if not told and SyncUI.now() >= stop_at then
-            queue[id] = false
-        elseif told or SyncUI.now() >= leave_alone_until then
-            send(plugin, id, told, stop_at)
+    if told or SyncUI.now() >= leave_alone_until then
+        local sent = send(plugin, ids, told)
+        if told and sent ~= nil then
+            Dialogs.notice(sent and _("Sent to Obsidian.") or _("Not sent. It waits for the next Sync."))
         end
-    end
-    if next(queue) ~= nil then
-        schedule(plugin, SyncUI.UNTOUCHED)
     end
 end
 
@@ -586,9 +529,13 @@ function schedule(plugin, seconds)
     UIManager:scheduleIn(seconds, look)
 end
 
--- The owner chose something for an article in the menu.
+-- The owner chose something for an article in the menu, or saved a link (id is
+-- nil).
 function SyncUI.send_now(plugin, id)
-    queue[id] = true
+    if id then
+        queue[id] = true
+    end
+    asked = true
     schedule(plugin, SyncUI.AT_ONCE)
 end
 
@@ -598,7 +545,7 @@ end
 function SyncUI.closed(plugin)
     local record = SyncUI.open_record(plugin)
     if record then
-        queue[record.id] = queue[record.id] or false
+        queue[record.id] = true
         watch_touches()
         schedule(plugin, SyncUI.UNTOUCHED)
     end
@@ -612,7 +559,7 @@ function SyncUI.send_soon(plugin, changed)
     end
     local record = changed and SyncUI.open_record(plugin)
     if record then
-        queue[record.id] = queue[record.id] or false
+        queue[record.id] = true
     end
     if record or not (changed or look) then
         watch_touches()

@@ -26,18 +26,16 @@ pass a fake server and a fake KOReader:
   fs         mode(path), make_dir(path)
   ui         ReaderUI or FileManager, only handed on to kodoc (may be nil)
   progress(text)  optional: a line for the screen, only for what takes long
-  cancelled(written)  optional: true to stop here; written is true once
-             the server took a change of this run
+  cancelled()  optional: true to stop here
   log(text)  optional: the trace of a fault in the plugin's own code
   time()     optional: the device's clock (default os.time)
-  only       optional: the id of one article. Then what the owner changed in
-             it is sent and nothing else happens: no links, no Inbox, no
-             download, no file removed, no reading position moved.
+  sending    optional: true to send what waits and nothing else: no Inbox, no
+             download, no file removed, no reading position moved
+  only       optional, with sending: the articles to look at, a set of ids
 
 Sync.run(ctx) -> report (see new_report)
-Sync.waiting(ctx, id) -> how many changes the owner made in that article
-             that Obsidian does not have yet (its note and place are one)
-Sync.anything_waiting(ctx) -> true when a whole sync has something to send
+Sync.waiting(ctx) -> true when the owner did something that Obsidian does not
+             have yet: a link, a change in an article or in a book
 Sync.place_pending(ctx, id) -> { placed, unplaced }
 Sync.apply_position(ctx, id) -> true when it went to another page
 The last two are what also happens when a book is opened; they never
@@ -167,7 +165,7 @@ end
 local function check_cancel(run)
     -- What was sent together is noted down to the end, or it would be sent
     -- again.
-    if not run.settling and run.ctx.cancelled(run.written) then
+    if not run.settling and run.ctx.cancelled() then
         stop("cancelled")
     end
 end
@@ -225,7 +223,7 @@ end
 local function write(run, fn)
     local r = request(run, fn)
     if r.ok then
-        run.written, run.unsaved = true, true
+        run.unsaved = true
     end
     return r
 end
@@ -236,7 +234,7 @@ end
 
 -- Several changes in one request: the calls that follow (settle) are then
 -- answered at once. A refusal says nothing about each of them, so then settle
--- sends them itself: one by one, or in smaller lists with together again.
+-- sends them itself: one by one, or each article its own with together again.
 local function together(run, calls, settle)
     if run.settling or #calls < 2 then
         return settle()
@@ -517,13 +515,11 @@ end
 -- The actions that bring something of the owner's to Obsidian.
 local SENDS = { link = true, create = true, send_note = true, delete_there = true }
 
--- How many of them wait.
 local function highlights_wait(record, state)
-    local n = 0
     for _, a in ipairs(plan(record, state)) do
-        if SENDS[a.op] then n = n + 1 end
+        if SENDS[a.op] then return true end
     end
-    return n
+    return false
 end
 
 -- Step 3, the highlights: sets d.there and d.actions, and adds what they send
@@ -709,7 +705,7 @@ local function compare(run, id, record)
         -- Deleted by hand: not downloaded again while it is in the Inbox.
         if doc then
             record.removed, record.file = true, nil
-        else
+        elseif not ctx.sending then
             run.store:forget(id)
         end
         return nil
@@ -787,7 +783,7 @@ the refused message concerns its article only.
 local function sync_documents(run)
     local found, calls, lists = {}, {}, 0
     for id, record in run.store:each() do
-        if record.file and (not run.ctx.only or id == run.ctx.only) then
+        if record.file and (not run.ctx.only or run.ctx.only[id]) then
             guarded(run, record, function()
                 local d = compare(run, id, record)
                 found[#found + 1] = d
@@ -948,63 +944,29 @@ local function place_waits(record, state)
     }) == "send"
 end
 
--- How many changes the owner made that were not sent yet: to the article's
--- note and place, and to its highlights. An article that is not on the device
--- has nothing to send. The place in an open book changes with every page, so
--- it counts only for a whole sync (whole).
-local function waits(ctx, id, whole)
-    local record = ctx.store:get(id)
-    if not record or not record.file or ctx.fs.mode(record.file) == nil then
-        return 0, 0
-    end
-    local state = ctx.kodoc.read(ctx.ui, record.file)
-    local edits = record.edits and next(record.edits) and 1 or 0
-    if state.ok and (whole or not state.open) and place_waits(record, state) then
-        edits = edits + 1
-    end
-    return edits, state.ok and highlights_wait(record, state) or 0
-end
-
-function Sync.waiting(ctx, id)
-    local edits, highlights = waits(prepare(ctx), id)
-    return edits + highlights
-end
-
-function Sync.anything_waiting(ctx)
+-- See the top. The place in an open book changes with every page, so it does not
+-- count for ctx.only, which is what is sent while the owner reads.
+function Sync.waiting(ctx)
     ctx = prepare(ctx)
     if #ctx.store:links() > 0 then
         return true
     end
-    for id in ctx.store:each() do
-        local edits, highlights = waits(ctx, id, true)
-        if edits + highlights > 0 then
-            return true
+    for id, record in ctx.store:each() do
+        if record.file and (not ctx.only or ctx.only[id]) and ctx.fs.mode(record.file) then
+            local state = ctx.kodoc.read(ctx.ui, record.file)
+            if record.edits or state.ok and (highlights_wait(record, state)
+                or not (ctx.only and state.open) and place_waits(record, state)) then
+                return true
+            end
         end
     end
-    if not ctx.books then
-        return false
-    end
-    if #ctx.books:changes(ctx.kodoc, ctx.ui) > 0 then
-        return true
-    end
-    -- So that these books are not read again at the next sleep.
-    ctx.books:save(true)
-    return false
-end
-
--- What ctx.only does: step 3 for that article, without looking in the Inbox.
--- The other side merges by itself.
-local function send_one(run)
-    local edits, highlights = waits(run.ctx, run.ctx.only)
-    if edits + highlights > 0 then
-        sync_documents(run)
-    end
+    return ctx.books ~= nil and #ctx.books:changes(ctx.kodoc, ctx.ui) > 0
 end
 
 --[[
 Step 4: the highlights and notes in the owner's own books that were not sent
-yet, in lists. The record of what was sent is written after each
-list it took. A refused one stays unsent, and is tried again next time.
+yet, in one request. When it is refused they stay unsent, and are tried again
+next time.
 ]]
 local function send_books(run)
     local ctx = run.ctx
@@ -1015,41 +977,38 @@ local function send_books(run)
     for _, p in ipairs(problems) do
         problem(run, p, p.text)
     end
-    local messages, change_of = {}, {}
-    for i, change in ipairs(changes) do
-        messages[i] = Server.book_message(change.body)
-        change_of[messages[i]] = change
-    end
-    local function keep(all)
-        local ok, err = ctx.books:save(all)
-        if not ok then
-            stop("save", "the record of your books could not be saved: " .. tostring(err))
+    if #changes > 0 then
+        local messages = {}
+        for i, change in ipairs(changes) do
+            messages[i] = Server.book_message(change.body)
         end
-    end
-    local refused = false
-    for _, batch in ipairs(ctx.server:batches(messages)) do
-        local r = write(run, function() return ctx.server:post(batch) end)
-        if r.ok then
-            for _, message in ipairs(batch) do
-                ctx.books:sent(change_of[message])
-            end
-            run.report.books = run.report.books + #batch
-        else
-            refused = true
+        local r = write(run, function() return ctx.server:post(messages) end)
+        if not r.ok then
             problem(run, nil, "Obsidian refused highlights in your books (" .. quote(r.error, Sync.REASON_CHARS) .. ")")
+            return
         end
-        keep(false)
+        for _, change in ipairs(changes) do
+            ctx.books:sent(change)
+        end
+        run.report.books = #changes
     end
-    if not refused then
-        keep(true)
+    local ok, err = ctx.books:save()
+    if not ok then
+        stop("save", "the record of your books could not be saved: " .. tostring(err))
     end
 end
 
 local function everything(run)
     send_links(run)
-    list_inbox(run)
+    -- Without the Inbox the other side merges by itself.
+    if not run.ctx.sending then
+        list_inbox(run)
+    end
     sync_documents(run)
     guarded(run, { id = "books", title = "Your books" }, function() send_books(run) end)
+    if run.ctx.sending then
+        return
+    end
     download(run)
     check_cancel(run)
     remove_left(run)
@@ -1062,7 +1021,7 @@ function Sync.run(ctx)
         ctx = ctx, store = ctx.store, report = new_report(),
         inbox = {}, to_download = {}, confirmed = {}, moved = {}, saved = {},
     }
-    local ok, err = pcall(ctx.only and send_one or everything, run)
+    local ok, err = pcall(everything, run)
     if not ok then
         if type(err) ~= "table" or not err.sync_stop then
             error(err, 0)

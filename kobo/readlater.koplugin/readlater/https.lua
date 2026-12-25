@@ -12,7 +12,7 @@ local Https = {}
 -- Seconds one socket step may wait, and the connection to a pinned server:
 -- that one is on the network at home and answers at once or is not there.
 Https.TIMEOUT = 20
-Https.NEAR_TIMEOUT = 4
+Https.NEAR_TIMEOUT = 2
 -- Bytes read at a time.
 Https.BLOCK = 16384
 Https.MAX_REDIRECTS = 5
@@ -53,25 +53,24 @@ end
 local Connection = {}
 Connection.__index = Connection
 
-function Connection:check_deadline()
-    if self.deadline_at and socket.gettime() > self.deadline_at then
+-- Seconds the next step may wait. Ends the request when its time is up.
+function Connection:time_left()
+    local left = self.deadline_at - socket.gettime()
+    if left <= 0 then
         fail("timeout", "took too long")
     end
+    return math.min(Https.TIMEOUT, left)
 end
 
 function Connection:open(target, pin)
-    local ip, unknown = socket.dns.toip(target.host)
-    if not ip then
-        fail("resolve", unknown)
-    end
-    self:check_deadline()
-    self.tcp = socket.tcp()
-    self.tcp:settimeout(pin and Https.NEAR_TIMEOUT or Https.TIMEOUT)
-    local ok, err = self.tcp:connect(ip, target.port)
+    -- Not socket.dns.toip, which fails for an address that has no name.
+    self.tcp = socket.tcp4()
+    self.tcp:settimeout(math.min(pin and Https.NEAR_TIMEOUT or Https.TIMEOUT, self:time_left()))
+    local ok, err = self.tcp:connect(target.host, target.port)
     if not ok then
         fail(err == "timeout" and "timeout" or "connect", err)
     end
-    local conn, kind, why, made = Tls.wrap(self.tcp, target.host, Https.TIMEOUT, pin)
+    local conn, kind, why, made = Tls.wrap(self.tcp, target.host, self:time_left(), pin)
     self.conn = conn or made
     if not conn then
         fail(kind, why)
@@ -110,11 +109,11 @@ function Connection:send(target, opts)
 end
 
 function Connection:line()
+    self.conn:settimeout(self:time_left())
     local line, err = self.conn:receive("*l")
     if not line then
         fail(Tls.io_kind(err), err)
     end
-    self:check_deadline()
     return (line:gsub("\r$", ""))
 end
 
@@ -139,6 +138,7 @@ end
 -- connection.
 function Connection:read(n)
     while not n or n > 0 do
+        self.conn:settimeout(self:time_left())
         local data, err, partial = self.conn:receive(math.min(n or Https.BLOCK, Https.BLOCK))
         local got = data or partial or ""
         n = n and n - #got
@@ -147,7 +147,6 @@ function Connection:read(n)
             fail("too_large", "more than " .. self.max_bytes .. " bytes")
         end
         self.parts[#self.parts + 1] = got
-        self:check_deadline()
         if not data then
             if err ~= "closed" or (n and n > 0) then
                 fail(Tls.io_kind(err), err)
@@ -210,12 +209,12 @@ Sends a request. opts:
   deadline   seconds for everything, redirects included
 Returns { ok = true, status, headers, body, fingerprint } for an answer 2xx,
 else { ok = false, kind, error }. kind is one of refused (not an https URL),
-redirects, resolve, connect, timeout, tls, cert, hostname, lost, bad_reply,
+redirects, connect, timeout, tls, cert, hostname, lost, bad_reply,
 too_large, bug, or status for any other answer, which then has the fields of a
 good one too.
 ]]
 function Https.request(opts)
-    local deadline_at = opts.deadline and socket.gettime() + opts.deadline
+    local deadline_at = socket.gettime() + opts.deadline
     local url = opts.url
     for _ = 0, Https.MAX_REDIRECTS do
         local target = parse_url(url)

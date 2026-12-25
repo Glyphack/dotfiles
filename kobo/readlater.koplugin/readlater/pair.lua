@@ -1,6 +1,7 @@
 --[[
-Pairing with read-later on the owner's computer, over HTTPS
-requests, and finding that computer on the network at home.
+Pairing with read-later on the owner's computers, over HTTPS requests, and
+finding them on the network. Each computer is paired once. After that every
+send and every sync asks the network which of them is there.
 
 Pairing. The owner runs `read-later pair` on the computer, which opens
 pairing there for three minutes, and taps Pair here.
@@ -14,7 +15,7 @@ pairing there for three minutes, and taps Pair here.
      computer can only check it with the code the owner typed, and its own
      certificate: for somebody in between, who shows another certificate, it
      never fits, and the code itself is never sent.
-  4. The answer 200 { proof, secret } carries the computer's proof of
+  4. The answer 200 { proof, secret, name } carries the computer's proof of
      the same, which is checked before the secret is kept. From then on the
      device sends that secret with every request, and only to that
      certificate (https.lua, opts.pin).
@@ -80,17 +81,18 @@ function Pair.base_of(text)
     return host and "https://" .. host:lower() .. ":" .. (tonumber(port) or Pair.PORT)
 end
 
--- Calls out and listens for LISTEN seconds. Returns the computers that
--- answered, each { base, fingerprint, open }.
-function Pair.find()
+-- Calls out and listens until good(answer) is true for a computer's answer
+-- { base, fingerprint, open }, at most LISTEN seconds. Returns that answer, or
+-- nil and whether another computer answered.
+function Pair.find(good)
     local udp = socket.udp()
-    local found, seen = {}, {}
+    local found, others = nil, false
     local nonce = sha2.bin_to_hex(random_bytes(8))
     udp:setsockname("*", 0)
     udp:setoption("broadcast", true)
     udp:settimeout(0.1)
     local started, sent = socket.gettime(), 0
-    while socket.gettime() - started < Pair.LISTEN do
+    while not found and socket.gettime() - started < Pair.LISTEN do
         if Pair.SENDS[sent + 1] and socket.gettime() - started >= Pair.SENDS[sent + 1] then
             sent = sent + 1
             for _, target in ipairs(Pair.TARGETS) do
@@ -99,22 +101,34 @@ function Pair.find()
         end
         local data, ip = udp:receivefrom(512)
         local answer = data and json.decode(data)
-        if type(answer) == "table" and answer.t == "reading_server" and answer.n == nonce and not seen[ip] then
-            seen[ip] = true
-            found[#found + 1] = { base = "https://" .. ip .. ":" .. Pair.PORT, fingerprint = answer.fp, open = answer.pair == true }
+        if type(answer) == "table" and answer.t == "reading_server" and answer.n == nonce then
+            answer = { base = "https://" .. ip .. ":" .. Pair.PORT, fingerprint = answer.fp, open = answer.pair }
+            found = good(answer) and answer
+            others = true
         end
     end
     udp:close()
-    return found
+    return found, others
 end
 
--- Where the computer with this certificate is now, as a base, or nil.
-function Pair.relocate(pin)
-    for _, server in ipairs(Pair.find()) do
-        if server.fingerprint == pin then
-            return server.base
+-- The paired computer to talk to: the first that answers, else the one that
+-- answered last, where it was then. Some networks drop the call.
+function Pair.computer(settings)
+    local computers = settings:get("computers")
+    local computer
+    local found = Pair.find(function(answer)
+        for _, paired in ipairs(computers) do
+            if paired.pin == answer.fingerprint then
+                computer = paired
+                return true
+            end
         end
+    end)
+    if found and (computer ~= computers[1] or computer.base ~= found.base) then
+        computer.base = found.base
+        settings:replace_computer(computer.pin, computer)
     end
+    return computer or computers[1]
 end
 
 local function post(base, path, body, pin)
@@ -153,8 +167,9 @@ end
 
 --[[
 Step 3 and 4, once. Returns "waiting" while the owner has not typed the code,
-the secret, or nil, the reason and the error: closed, unreachable, or mismatch
-(the computer did not prove that it knows the code: it is not kept).
+the computer as it is kept (settings.lua), or nil, the reason and the error:
+closed, unreachable, or mismatch (the computer did not prove that it knows the
+code: it is not kept).
 ]]
 function Pair.poll(s)
     local r, answer = post(s.base, "/pair/result", { nonce = s.nonce, proof = proof("kobo", s) }, s.fingerprint)
@@ -167,7 +182,7 @@ function Pair.poll(s)
     elseif answer.proof ~= proof("server", s) then
         return nil, "mismatch"
     end
-    return answer.secret
+    return { name = answer.name, pin = s.fingerprint, secret = answer.secret, base = s.base }
 end
 
 return Pair

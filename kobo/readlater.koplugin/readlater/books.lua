@@ -117,15 +117,12 @@ function Books:sent(change)
     self.dirty = true
 end
 
--- Writes the record, when it changed. all: everything changes() found was
--- taken, so the books it read need no look until their sidecar changes.
-function Books:save(all)
-    if all then
-        for path, written in pairs(self.read) do
-            self:record(name_of(path)).files[path] = written
-            self.dirty = true
-        end
-        self.read = {}
+-- Writes the record, when it changed. Everything changes() found was taken, so
+-- the books it read need no look until their sidecar changes.
+function Books:save()
+    for path, written in pairs(self.read) do
+        self:record(name_of(path)).files[path] = written
+        self.dirty = true
     end
     if not self.dirty then
         return true
