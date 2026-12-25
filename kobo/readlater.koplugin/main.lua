@@ -8,43 +8,13 @@ package.path), and are loaded inside a guard, so a fault in one never reaches
 KOReader.
 ]]
 
+local Device = require("device")
 local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local logger = require("logger")
 local T = require("ffi/util").template
 local _ = require("gettext")
-
--- The newest plugin instance, the one whose screens are there: KOReader
--- makes a new one on every switch between the file browser and a book.
-local newest
-local function current() return newest end
-
--- What the file browser's instance and the reader's share, made once per
--- KOReader start, when first needed (see menu.lua for the fields).
-local shared
-local function share()
-    if shared then
-        return shared
-    end
-    local DataStorage = require("datastorage")
-    local Device = require("device")
-    local home = (Device.home_dir or DataStorage:getDataDir()):gsub("/+$", "")
-    shared = {
-        home = home,
-        data = DataStorage:getDataDir() .. "/readlater",
-        settings = require("readlater.settings").open(home),
-        fs = require("readlater.store").real_fs(),
-        make_dir = require("util").makePath,
-        wifi = require("readlater.dialogs").when_connected,
-        online = function()
-            local NetworkMgr = require("ui/network/manager")
-            return NetworkMgr:isWifiOn() and NetworkMgr:isConnected()
-        end,
-        current = current,
-    }
-    return shared
-end
 
 -- Puts Read later at the top of the Tools tab, in the file browser and in the
 -- reader: just above KOReader's own first entry, so below what plugins that
@@ -66,27 +36,62 @@ local ReadLater = WidgetContainer:extend{
     is_doc_only = false,
 }
 
-function ReadLater:init()
-    newest = self
-    for __, step in ipairs({
-        pin_to_tools,
-        function() self:onDispatcherRegisterActions() end,
-        function() self:add_link_button() end,
-        function() require("readlater.sleep").install(current) end,
-    }) do
-        local ok, err = pcall(step)
-        if not ok then
-            logger.err("readlater: a part did not start:", err)
-        end
+--[[
+Sends what waits when the device goes to sleep with Wi-Fi on.
+
+KOReader sleeps through UIManager.event_handlers.Suspend, which turns Wi-Fi off.
+This puts a handler in front of that one, once. Other plugins do the same before
+or after this one, so the replaced handler is never put back. It is called once
+for every sleep, after a fault too: the device always sleeps.
+
+The screen stands still meanwhile, and a press of the power button is read only
+afterwards, by a device that sleeps already and would wake up. So KOReader's loop
+gets one short turn before the device sleeps. Not with the cover closed:
+KOReader ignores the button then, and an opened cover must wake it up.
+]]
+local has_sleep_handler = false
+local function send_before_sleep()
+    local replaced = UIManager.event_handlers.Suspend
+    if has_sleep_handler or not replaced then
+        return
     end
-    if self.ui and self.ui.menu then
-        self.ui.menu:registerToMainMenu(self)
+    has_sleep_handler = true
+    local waiting = false
+    UIManager.event_handlers.Suspend = function()
+        if waiting then
+            return
+        end
+        local plugin, sent = ReadLater.newest, false
+        -- Not when it sleeps already (a charger was plugged in).
+        if plugin and not Device.screen_saver_mode then
+            sent = plugin:guarded(false, function() return require("readlater.sync_ui").before_sleep(plugin) end)
+        end
+        if not sent or Device.is_cover_closed then
+            replaced()
+            return
+        end
+        waiting = true
+        UIManager:scheduleIn(0.3, function()
+            waiting = false
+            replaced()
+        end)
     end
 end
 
+function ReadLater:init()
+    -- The instance whose screens are there: KOReader makes a new one on every
+    -- switch between the file browser and a book.
+    ReadLater.newest = self
+    pin_to_tools()
+    send_before_sleep()
+    self:onDispatcherRegisterActions()
+    self:add_link_button()
+    self.ui.menu:registerToMainMenu(self)
+end
+
 function ReadLater:onCloseWidget()
-    if newest == self then
-        newest = nil
+    if ReadLater.newest == self then
+        ReadLater.newest = nil
     end
 end
 
@@ -94,7 +99,7 @@ end
 -- tapped in a book (readerlink.lua, addToExternalLinkDialog; the Wallabag
 -- plugin adds its button the same way).
 function ReadLater:add_link_button()
-    local link = self.ui and self.ui.link
+    local link = self.ui.link
     if not link then
         return
     end
@@ -125,10 +130,7 @@ end
 -- Runs something of the plugin and returns what it returns. A fault in it is
 -- logged and, when `say` is set, shown; it never reaches KOReader.
 function ReadLater:guarded(say, action)
-    local ok, result = xpcall(function()
-        self.shared = share()
-        return action()
-    end, debug.traceback)
+    local ok, result = xpcall(action, debug.traceback)
     if ok then
         return result
     end

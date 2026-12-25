@@ -11,6 +11,7 @@ local plugin_dir = tests_dir .. "/../readlater.koplugin"
 
 package.path = plugin_dir .. "/?.lua;" .. tests_dir .. "/?.lua;" .. package.path
 
+local stubs = require("stubs")
 local T = require("helper")
 local pattern = (arg or {})[1]
 
@@ -32,4 +33,5 @@ for _, name in ipairs(files) do
     end
 end
 
+os.execute("rm -rf " .. stubs.dir:match("^/tmp/[^/]+%.d"))
 os.exit(T.report() and 0 or 1)

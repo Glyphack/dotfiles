@@ -1,15 +1,23 @@
 local T = require("helper")
 local H = require("readlater.highlights")
 
+-- The plan, without the parts of a note action that say what it is about.
 local function plan(known, here, there, extra)
-    local args = { known = known, here = here, there = there }
-    for k, v in pairs(extra or {}) do args[k] = v end
-    return H.plan(args)
+    local out = H.plan(known, here or {}, there or {}, extra and extra.lost)
+    for _, a in ipairs(out) do
+        if a.op == "create" then a.key = a.keys[1] end
+        if a.op ~= "create" and a.op ~= "link" then
+            if a.op ~= "import" then a.text = nil end
+            a.context, a.was = nil, nil
+        end
+        if a.op == "delete_there" then a.note = nil end
+    end
+    return out
 end
 
 local function ops(actions)
     local out = {}
-    for i, a in ipairs(actions) do out[i] = a.op .. ":" .. tostring(a.id or a.key) end
+    for i, a in ipairs(actions) do out[i] = a.op .. ":" .. tostring(a.id or a.keys[1]) end
     return table.concat(out, " ")
 end
 
@@ -97,12 +105,6 @@ T.case("deleted on the device but the note changed in Obsidian: it comes back", 
         { { op = "import", id = "r1", text = "Hello", note = "newer" } })
 end)
 
-T.case("unreadable device side: never a delete, never a create", function()
-    local known = { r1 = placed("Hello", "n"), r2 = placed("Other", nil) }
-    T.same(plan(known, nil, nil), {})
-    T.same(plan(known, nil, { { id = "r2", text = "Other", note = nil } }), {})
-end)
-
 T.case("lost sidecar (no linked mark): placed highlights are placed again, never deleted", function()
     local known = { r1 = placed("Hello", "n"), r2 = placed("Other", nil), r3 = { text = "P", state = "pending" } }
     local a = plan(known, {}, { { id = "r2", text = "Other text", note = "fresh" } }, { lost = true })
@@ -119,7 +121,6 @@ T.case("lost sidecar: highlights the device has are compared as usual", function
         { op = "send_note", id = "r1", keys = {}, note = "mine" },
         { op = "import", id = "r2", text = "Other" },
     })
-    T.same(plan(known, nil, nil, { lost = true }), {}, "an unreadable side still does nothing")
 end)
 
 T.case("import what Obsidian has and the device does not", function()

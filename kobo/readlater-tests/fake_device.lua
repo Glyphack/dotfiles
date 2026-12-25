@@ -32,43 +32,18 @@ function FakeDevice.new()
     local dev = setmetatable({ files = {}, dirs = {}, books = {}, ui = { name = "ui" }, open_file = nil,
         saves = 0, removed = {}, built = {}, n = 0 }, FakeDevice)
 
-    dev.fs = {
-        mode = function(path)
-            if dev.files[path] then return "file" end
-            if dev.dirs[path] then return "directory" end
-            return nil
-        end,
-        make_dir = function(path)
-            dev.dirs[path] = true
-            return true
-        end,
-        rename = function(a, b)
-            dev.files[b], dev.files[a] = dev.files[a], nil
-            return true
-        end,
-        remove = function(path)
-            dev.files[path] = nil
-            return true
-        end,
-    }
-
     dev.epub = {
-        build = function(args)
-            dev.built[#dev.built + 1] = args
-            if args.progress(1, 1) == false then
-                return { ok = false, kind = "cancelled", error = "cancelled" }
-            end
-            local text = plain(args.html)
-            dev.files[args.out_path] = "epub " .. args.id
-            dev.books[args.out_path] = { known = false, linked = false, items = {}, text = text,
+        build = function(article, path, progress)
+            dev.built[#dev.built + 1] = article
+            progress(1, 1)
+            dev.files[path] = "epub " .. article.id
+            dev.books[path] = { known = false, linked = false, items = {}, text = plain(article.html),
                 page = 1, pages = 100, finished = false }
-            return { ok = true, images = 0, skipped = 0 }
         end,
     }
 
     local kodoc = {}
     dev.kodoc = kodoc
-    local function fail(kind, msg) return { ok = false, kind = kind, error = msg } end
     local function find(book, key)
         for _, item in ipairs(book.items) do
             if key_of(item) == key then return item end
@@ -79,50 +54,45 @@ function FakeDevice.new()
     end
     function kodoc.read(ui, file)
         local book = dev.books[file]
-        if book.unreadable then
-            return fail("unreadable", "the sidecar does not load")
-        end
+        if book.unreadable then error("the sidecar does not load") end
         local open = kodoc.is_open(ui, file)
         if not book.known and not open then
-            return { ok = true, open = false, known = false, linked = false, highlights = {}, finished = false }
+            return { open = false, linked = false, highlights = {} }
         end
         local list = {}
         for _, item in ipairs(book.items) do
             list[#list + 1] = { key = key_of(item), readlater_id = item.readlater_id, context = item.readlater_context, text = item.text, note = item.note,
                 pos0 = item.pos0, pos1 = item.pos1 }
         end
-        return { ok = true, open = open, known = true, linked = book.linked, highlights = list,
-            page = book.page, pages = book.pages, finished = book.finished, last_read = book.last_read }
+        return { open = open, linked = book.linked, highlights = list, pages = book.pages, finished = book.finished,
+            progress = book.finished and 1 or (book.page - 1) / book.pages, last_read = book.last_read or 1700000000 }
     end
-    function kodoc.link(ui, file, key, readlater_id)
-        local book = dev.books[file]
-        if dev.write_fails then return fail("write", "the sidecar could not be written") end
-        local item = find(book, key)
-        if not item then return fail("not_found", "no highlight " .. key) end
-        item.readlater_id = readlater_id
-        book.linked = true
-        return { ok = true }
-    end
-    function kodoc.set_note(ui, file, key, note)
-        local book = dev.books[file]
-        if dev.write_fails then return fail("write", "the sidecar could not be written") end
-        local item = find(book, key)
-        if not item then return fail("not_found", "no highlight " .. key) end
-        item.note = note ~= "" and note or nil
-        return { ok = true }
-    end
-    function kodoc.add(ui, file, h)
-        if not kodoc.is_open(ui, file) then return fail("not_open", "the book is not open") end
-        local book = dev.books[file]
-        for _, item in ipairs(book.items) do
-            if h.readlater_id ~= nil and item.readlater_id == h.readlater_id then
-                return fail("exists", "already there")
-            end
+    local function change(file, keys, fn)
+        for _, key in ipairs(keys) do
+            if dev.write_fails then error("the highlights could not be written") end
+            fn(assert(find(dev.books[file], key)))
         end
-        local item = dev:new_item(book, h.text, h.note, h.pos0, h.pos1)
-        item.readlater_id, item.readlater_context = h.readlater_id, h.context
+    end
+    function kodoc.link(_, file, keys, readlater_id)
+        change(file, keys, function(item) item.readlater_id, dev.books[file].linked = readlater_id, true end)
+    end
+    function kodoc.set_note(_, file, keys, note)
+        change(file, keys, function(item) item.note = note ~= "" and note or nil end)
+    end
+    function kodoc.add(_, id, entry, pos0, pos1, text)
+        local book = assert(dev.books[dev.open_file])
+        for _, item in ipairs(book.items) do
+            if item.readlater_id == id then return end
+        end
+        local item = dev:new_item(book, text, entry.note ~= "" and entry.note or nil, pos0, pos1)
+        item.readlater_id, item.readlater_context = id, entry.context
         book.linked = true
-        return { ok = true }
+    end
+    function kodoc.note_contexts() end
+    function kodoc.history() return dev.history or {} end
+    function kodoc.sidecar_time(file) return dev.books[file].written end
+    function kodoc.page(progress, pages)
+        return math.max(1, math.min(math.floor(progress * pages + 0.01) + 1, pages))
     end
     function kodoc.book(ui)
         local book = dev.open_file and dev.books[dev.open_file]
@@ -144,31 +114,18 @@ function FakeDevice.new()
             before = function(a, b) return tonumber(a) < tonumber(b) end,
         }
     end
-    function kodoc.jump(ui, fraction)
-        if not dev.open_file then return fail("not_open", "no book is open") end
+    function kodoc.jump(_, progress)
         local book = dev.books[dev.open_file]
-        local page = math.floor(fraction * book.pages + 0.01) + 1
-        if page == book.page then
-            return { ok = true, page = page, moved = false }
-        end
+        local page = kodoc.page(progress, book.pages)
+        local moved = page ~= book.page
         book.page = page
-        return { ok = true, page = page, moved = true }
+        return moved
     end
-    function kodoc.save(ui, file)
-        dev.saves = dev.saves + 1
-        return { ok = true }
-    end
-    function kodoc.remove_file(file, ui)
-        if ui and kodoc.is_open(ui, file) then return fail("open", "the book is open") end
-        local state = kodoc.read(nil, file)
-        if not state.ok then return state end
-        for _, h in ipairs(state.highlights) do
-            if h.readlater_id == nil then return fail("unsynced", "a highlight is not in Obsidian yet") end
-        end
-        dev.files[file] = nil
-        dev.books[file] = nil
+    function kodoc.save() dev.saves = dev.saves + 1 end
+    function kodoc.remove_file(file)
+        assert(dev.open_file ~= file)
+        dev.files[file], dev.books[file] = nil, nil
         dev.removed[#dev.removed + 1] = file
-        return { ok = true }
     end
     return dev
 end

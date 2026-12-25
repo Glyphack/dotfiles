@@ -13,6 +13,7 @@ of the sync.
                               the transport { kind, error } instead, or nil
 ]]
 
+local stubs = require("stubs")
 local Server = require("readlater.server")
 local json = require("rapidjson")
 
@@ -24,17 +25,20 @@ FakeServer.BASE = "https://server.example"
 
 function FakeServer.new()
     local s = setmetatable({ articles = {}, order = {}, messages = {}, requests = {} }, FakeServer)
-    s.api = assert(Server.new{
-        https = { request = function(req) return s:answer(req) end },
-        find = function() return { base = FakeServer.BASE, secret = FakeServer.SECRET, pin = "made up too" } end,
-        deadline = function() end,
-    })
+    s.api = Server.new()
     return s
+end
+
+function Server.request(req) return stubs.server:answer(req) end
+function Server.computer()
+    return { name = "mac", base = FakeServer.BASE, secret = FakeServer.SECRET, pin = "made up too" }
 end
 
 function FakeServer:put(a)
     if not self.articles[a.url] then table.insert(self.order, a.url) end
     a.highlights = json.array(a.highlights or {})
+    a.author, a.site, a.note = a.author or "", a.site or "", a.note or ""
+    a.progress, a.progress_at = a.progress or 0, a.progress_at or ""
     self.articles[a.url] = a
 end
 
@@ -86,10 +90,10 @@ function FakeServer:answer(req)
     local body = req.body and json.decode(req.body)
     local other = self.fail and self.fail(what, body)
     if other and other.kind then
-        return { ok = false, kind = other.kind, error = other.error }
+        return { error = other.error }
     end
     local status, answer = 200, nil
-    if req.headers.Authorization ~= "Bearer " .. FakeServer.SECRET then
+    if req.headers.authorization ~= "Bearer " .. FakeServer.SECRET then
         status, answer = 401, { error = "This Kobo is not paired with this computer." }
     elseif other then
         status, answer = other.status, other.body or { error = "no" }
@@ -103,14 +107,16 @@ function FakeServer:answer(req)
             self:apply(m)
         end
         if self.lose then
-            return { ok = false, kind = "closed", error = "the answer was lost" }
+            return { error = "the answer was lost" }
         end
         answer = { ok = true }
     else
         status, answer = 404, { error = "There is nothing here." }
     end
-    return { ok = status == 200, kind = status ~= 200 and "status" or nil, status = status, headers = {},
-        body = json.encode(answer) }
+    local text = json.encode(answer)
+    local etag = Server.hash(text)
+    if req.headers["if-none-match"] == etag then return { status = 304, headers = {}, body = "" } end
+    return { status = status, headers = { etag = etag }, body = text }
 end
 
 return FakeServer
