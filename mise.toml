@@ -9,7 +9,6 @@ min_version = "2026.11.9"
 "~/.config/rumdl" = { source = "rumdl" }
 "~/.config/karabiner" = { source = "karabiner/config" }
 "~/.config/fd/ignore" = { source = "fd/ignore" }
-"~/.hammerspoon" = { source = "hammerspoon" }
 "~/.config/Hammerspoon2" = { source = "hammerspoon2/build" }
 "~/.ripgreprc" = { source = "ripgrep/.ripgreprc" }
 # Linked file by file, because Neovim keeps its lazy-lock.json in there

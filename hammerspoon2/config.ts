@@ -182,7 +182,7 @@ export function configure(clay: Clay): void {
 
 	// Everything copied in the last two days
 	const clipboard = new Clipboard({ ocrScript: `${SCRIPTS_DIR}/ocr.swift` });
-	clay.map(clay.HYPER, "c", () => {
+	clay.map(clay.HYPER, "l", () => {
 		clipboard.toggle();
 	}, "clipboard history");
 

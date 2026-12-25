@@ -85,16 +85,6 @@ install_guest_tools() {
     mise -C "$HOME" exec -- nvim --headless +qa >/dev/null 2>&1 || echo "Some plugins failed to install, start nvim to see why."
 }
 
-restart_hammerspoon() {
-    if [[ ! -d /Applications/Hammerspoon.app ]]; then
-        echo "Hammerspoon is not installed, its shortcuts work once you install and open it."
-        return
-    fi
-    pkill -x Hammerspoon || true
-    sleep 1
-    open -a Hammerspoon
-}
-
 # Makes hammerspoon2/build, the folder Hammerspoon 2 loads, from the TypeScript
 # config. The types of its API come with the app.
 build_hammerspoon2() {
@@ -116,7 +106,7 @@ setup_guest() {
     install_guest_tools
     if [[ "$(uname -s)" == Darwin ]]; then
         restart_karabiner
-        restart_hammerspoon
+        build_hammerspoon2
     fi
     echo "Done. WezTerm opens fish. In another terminal, start it with: ~/.local/share/mise/shims/fish"
 }

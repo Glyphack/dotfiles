@@ -67,8 +67,6 @@ cask "db-browser-for-sqlite"
 cask "font-caskaydia-cove-nerd-font"
 # Hack patched with Nerd Fonts developer icons
 cask "font-hack-nerd-font"
-# Desktop automation application
-cask "hammerspoon"
 # Desktop automation application that runs JavaScript
 cask "hammerspoon2"
 # Free and open-source media player

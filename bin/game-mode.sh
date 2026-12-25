@@ -8,7 +8,7 @@
 
 # Documentation:
 # @raycast.author glyphack
-# @raycast.description Toggle game mode. On turns off Karabiner key remaps, quits Hammerspoon, turns off Universal Control, and makes the pointer small. Off brings them back.
+# @raycast.description Toggle game mode. On turns off Karabiner key remaps, quits Hammerspoon 2, turns off Universal Control, and makes the pointer small. Off brings them back.
 
 set -euo pipefail
 
@@ -25,8 +25,8 @@ set_universal_control_disabled() {
 
 game_mode_on() {
   "$KARABINER_CLI" --select-profile "$GAME_PROFILE"
-  if pgrep -xq Hammerspoon; then
-    osascript -e 'quit app "Hammerspoon"'
+  if pgrep -xq "Hammerspoon 2"; then
+    osascript -e 'quit app "Hammerspoon 2"'
   fi
   set_universal_control_disabled true
   "$BIN_DIR/pointer-size.swift" small
@@ -35,7 +35,7 @@ game_mode_on() {
 
 game_mode_off() {
   "$KARABINER_CLI" --select-profile "$NORMAL_PROFILE"
-  open -a Hammerspoon
+  open -a "Hammerspoon 2"
   set_universal_control_disabled false
   "$BIN_DIR/pointer-size.swift" big
   echo "Game mode off"
