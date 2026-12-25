@@ -58,3 +58,113 @@
 .dots-zen .status-bar {
 	display: none;
 }
+
+.dots-selection-bar {
+	position: fixed;
+	left: var(--dots-left, 0);
+	top: min(
+		var(--dots-top, 0px),
+		100vh - 3.5rem - var(--safe-area-inset-bottom, 0px) - var(--dots-bottom, 0px)
+	);
+	z-index: var(--layer-popover);
+	display: flex;
+	gap: var(--size-2-1);
+	padding: var(--size-2-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background-color: var(--background-primary);
+	box-shadow: var(--shadow-s);
+	user-select: none;
+	-webkit-user-select: none;
+	touch-action: manipulation;
+}
+
+.is-mobile .dots-selection-bar {
+	--dots-bottom: 4rem;
+}
+
+.dots-selection-bar button {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	white-space: nowrap;
+	box-shadow: none;
+	background-color: transparent;
+}
+
+.dots-selection-bar button:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+.dots-selection-bar button span,
+.dots-show-in-article span {
+	display: inline-flex;
+}
+
+mark.dots-highlight.is-target {
+	background-color: hsla(var(--color-accent-hsl), 0.4);
+}
+
+.dots-highlight-icon {
+	--icon-size: 0.8em;
+	display: inline-flex;
+	padding: 0.15em 0 0.15em 0.25em;
+	vertical-align: middle;
+	color: var(--text-faint);
+	cursor: pointer;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.dots-highlight-icon.has-note,
+.dots-highlight-icon:hover {
+	color: var(--text-accent);
+}
+
+.is-mobile .dots-highlight-icon {
+	position: relative;
+}
+
+.is-mobile .dots-highlight-icon::after {
+	content: "";
+	position: absolute;
+	inset: -10px;
+}
+
+button.dots-show-in-article {
+	--icon-size: 0.9em;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3em;
+	height: auto;
+	margin-inline-start: 0.5em;
+	padding: 0.1em 0.4em;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-style: normal;
+	background-color: transparent;
+	box-shadow: none;
+}
+
+button.dots-show-in-article:hover {
+	color: var(--text-accent);
+}
+
+.dots-note-passage {
+	max-height: 8em;
+	margin: 0 0 var(--size-4-2);
+	padding-inline-start: var(--size-4-3);
+	border-inline-start: 2px solid var(--interactive-accent);
+	color: var(--text-muted);
+	overflow: auto;
+	white-space: pre-line;
+}
+
+/* Without a size, or with display: none, the page in it does not load. */
+.dots-hidden-page {
+	position: fixed;
+	left: -10000px;
+	width: 1200px;
+	height: 2000px;
+	pointer-events: none;
+}

@@ -38,6 +38,36 @@ export async function ensureNote(app: App, notePath: string): Promise<TFile> {
 	return await app.vault.create(path, '');
 }
 
+export async function editFile(
+	app: App,
+	filePath: string,
+	change: (text: string) => string,
+): Promise<void> {
+	const { vault } = app;
+	const path = normalizePath(filePath);
+	if (!(await vault.adapter.exists(path))) {
+		const text = change('');
+		if (text) {
+			await vault.create(path, text);
+		}
+		return;
+	}
+	const text = await vault.adapter.read(path);
+	if (change(text) === text) {
+		return;
+	}
+	const file = vault.getFileByPath(path);
+	await (file ? vault.process(file, change) : vault.adapter.process(path, change));
+}
+
+export async function freePath(app: App, folder: string, name: string): Promise<string> {
+	let path = normalizePath(`${folder}/${name}.md`);
+	for (let i = 1; await app.vault.adapter.exists(path); i++) {
+		path = normalizePath(`${folder}/${name} ${i}.md`);
+	}
+	return path;
+}
+
 export async function insertTemplate(
 	app: App,
 	templatePath: string,
