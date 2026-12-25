@@ -35,7 +35,7 @@ note. When iCloud has not downloaded a file it changes nothing and says so.
   `~/.config/cobble`. Delete `kobos.json` there and no Kobo is paired.
 - A note from the Kobo cannot break the highlights file: a line that would end
   its entry or start another one gets a backslash. What is in it otherwise stays
-  as you typed it. Dots takes out what Dataview would run.
+  as you typed it. Dots takes out what Dataview would run in `Reading`.
 
 Tested on Linux with the real KOReader and a made up vault, and used on a Mac
 with a real Kobo. Not tested: two Macs that share the vault through iCloud.
