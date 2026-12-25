@@ -16,7 +16,6 @@ Https.NEAR_TIMEOUT = 2
 -- Bytes read at a time.
 Https.BLOCK = 16384
 Https.MAX_REDIRECTS = 5
-Https.MAX_HEADERS = 100
 -- Bytes of the body of a failed answer that are read: the server explains
 -- there what it refused.
 Https.ERROR_BODY_BYTES = 64 * 1024
@@ -121,7 +120,7 @@ end
 function Connection:head()
     local status = tonumber(self:line():match("^HTTP/1%.[01] (%d%d%d)")) or fail("bad_reply", "not an HTTP answer")
     local headers = {}
-    for _ = 1, Https.MAX_HEADERS do
+    while true do
         local line = self:line()
         if line == "" then
             return status, headers
@@ -131,7 +130,6 @@ function Connection:head()
             headers[name:lower()] = value
         end
     end
-    fail("bad_reply", "too many header lines")
 end
 
 -- Reads n bytes of the body, or with n nil all until the server closes the

@@ -25,11 +25,7 @@ function Settings.open(home)
 end
 
 function Settings:get(key)
-    local v = self.store:readSetting(STORED[key] or key)
-    if v == nil then
-        return self.defaults[key]
-    end
-    return v
+    return self.store:readSetting(STORED[key] or key) or self.defaults[key]
 end
 
 function Settings:set(key, value)

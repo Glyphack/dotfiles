@@ -187,10 +187,6 @@ end
 -- asks first.
 local running = false
 
-function SyncUI.is_running()
-    return running
-end
-
 -- Runs the engine with `hooks` (SyncUI.context) and returns its report, or
 -- nil and what to tell the owner. A fault in the plugin is logged.
 function SyncUI.engine(plugin, hooks)
