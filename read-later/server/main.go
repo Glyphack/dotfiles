@@ -5,12 +5,14 @@ package main
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -47,9 +49,9 @@ func run(args []string) error {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return err
 	}
-	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	listener, err := listen(pair)
 	if err != nil {
-		return fmt.Errorf("%w\nIf Cobble runs already, stop that one first: pkill cobble", err)
+		return err
 	}
 	cert, fingerprint, err := identityIn(folder)
 	if err != nil {
@@ -80,4 +82,25 @@ func run(args []string) error {
 		WriteTimeout: 60 * time.Second,
 	}
 	return web.ServeTLS(listener, "", "")
+}
+
+// listen waits while another Cobble has the port, like the one that you started
+// to pair, and goes on when that one stops. Pairing itself does not wait.
+func listen(pair bool) (net.Listener, error) {
+	for tries := 0; ; tries++ {
+		listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+		if err == nil {
+			return listener, nil
+		}
+		if pair {
+			return nil, fmt.Errorf("%w\nIf Cobble runs already, stop that one first: pkill cobble", err)
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			return nil, err
+		}
+		if tries == 0 {
+			log.Printf("Port %d is taken, maybe by another Cobble. This one goes on when it is free.", port)
+		}
+		time.Sleep(5 * time.Second)
+	}
 }

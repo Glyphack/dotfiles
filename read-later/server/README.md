@@ -12,7 +12,9 @@ Kobo syncs with it on the network at home: it gets the articles in
 To pair, tap Read later > Settings > Pair with your computer on the Kobo, and
 type the code it shows in the terminal. Without a folder it takes the one in
 the variable `vault`. macOS may ask whether Cobble may take connections:
-allow it. It uses port 7323 (TCP, and UDP so that the Kobo finds it).
+allow it. It uses port 7323 (TCP, and UDP so that the Kobo finds it). When
+another Cobble has that port, `cobble` waits and goes on when that one stops.
+`cobble pair` does not wait: stop the other one first.
 
 Pair once with each computer. The Kobo then finds whichever is there, at any
 address. With Wi-Fi on it sends what you did soon after, and before it sleeps.
@@ -31,7 +33,9 @@ note. When iCloud has not downloaded a file it changes nothing and says so.
   to both sides that nobody is in between, and never travels.
 - Each Kobo has a secret of its own. Only its SHA-256 is on the computer, in
   `~/.config/cobble`. Delete `kobos.json` there and no Kobo is paired.
-- Text from the Kobo is written so that nothing in it runs in Obsidian.
+- A note from the Kobo cannot break the highlights file: a line that would end
+  its entry or start another one gets a backslash. What is in it otherwise stays
+  as you typed it. Dots takes out what Dataview would run.
 
 Tested on Linux with the real KOReader and a made up vault, and used on a Mac
 with a real Kobo. Not tested: two Macs that share the vault through iCloud.
