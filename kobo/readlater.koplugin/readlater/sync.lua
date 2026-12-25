@@ -277,16 +277,14 @@ local function list_inbox(run)
         stop(r.kind, r.error)
     end
     for _, doc in ipairs(r.articles) do
-        -- Two notes about one address are one article.
-        local first = not run.inbox[doc.id]
-        run.inbox[doc.id] = run.inbox[doc.id] or doc
+        run.inbox[doc.id] = doc
         local record = run.store:get(doc.id)
         if record then
             record.missing_since = nil
         end
         -- One that had no text is tried again once it has another text (the
         -- page may be fetched only later).
-        if first and (not record or (record.skipped and record.skipped ~= #doc.html)) then
+        if not record or (record.skipped and record.skipped ~= #doc.html) then
             run.to_download[#run.to_download + 1] = doc
         end
     end
