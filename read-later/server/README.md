@@ -1,6 +1,6 @@
 # read-later
 
-One program for the computer that has the vault. The plugin "Read later" on the
+One program for each computer that has the vault. The plugin "Read later" on the
 Kobo syncs with it on the network at home: it gets the articles in
 `Reading/Inbox`, and what you did on the Kobo goes into the notes at once.
 
@@ -13,6 +13,12 @@ To pair, tap Read later > Settings > Pair with your computer on the Kobo, and
 type the code it shows in the terminal. Without a folder it takes the one in
 the variable `vault`. macOS may ask whether read-later may take connections:
 allow it. It uses port 7323 (TCP, and UDP so that the Kobo finds it).
+
+Pair once with each computer. The Kobo then finds whichever is there, at any
+address. With Wi-Fi on it sends what you did soon after, and before it sleeps.
+What cannot go waits on the Kobo. When two computers share the vault through
+iCloud, give iCloud time before you sync with the other one: until then the Kobo
+gets the older files back from it.
 
 It reads and writes only `Reading` and `Clippings`: highlights and notes in
 `Reading/Highlights`, positions in `Reading/progress.json`, saved links in

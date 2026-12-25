@@ -6,7 +6,7 @@ Articles are notes in the vault: `Reading/Inbox` is what I am reading now, `Read
 
 A KOReader plugin, [readlater.koplugin](../kobo/readlater.koplugin), syncs with a program on the Mac, [read-later](server/README.md). It gives the Kobo the Inbox from the files in the vault, and writes the highlights, notes, positions, moves and saved links of the Kobo into them. They are there right after the sync.
 
-The program has to run, and the Mac has to be awake and on the same Wi-Fi as the Kobo. Obsidian does not need to be open.
+The program has to run, and the Mac has to be awake and on the same Wi-Fi as the Kobo. With several Macs any one of them will do. Obsidian does not need to be open.
 
 ## Install
 
@@ -20,4 +20,4 @@ It installs Dots in the vault, the plugin on the Kobo and the program in `~/.loc
 
 To try a branch, take the script from that branch and name it at the end: `-- <owner/repo> <branch>`.
 
-Pair the Kobo once: run `read-later pair "$vault"` on the Mac, choose pair in the Read later menu on the Kobo, and type the code it shows into the terminal. After that run `read-later "$vault"`. Nothing starts by itself.
+Pair the Kobo once with each Mac: run `read-later pair "$vault"` on the Mac, choose pair in the Read later menu on the Kobo, and type the code it shows into the terminal. After that run `read-later "$vault"`, and the Kobo finds whichever Mac is there. Nothing starts by itself.
