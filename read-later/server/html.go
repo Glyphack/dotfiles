@@ -93,9 +93,7 @@ func htmlOf(markdown string) string {
 // clean writes the elements and attributes that are allowed, each closed.
 func clean(markdown goldmark.Markdown, text string) (string, error) {
 	var rendered bytes.Buffer
-	if err := markdown.Convert([]byte(text), &rendered); err != nil {
-		return "", err
-	}
+	markdown.Convert([]byte(text), &rendered)
 	decoder := xml.NewDecoder(io.MultiReader(strings.NewReader("<body>"), &rendered, strings.NewReader("</body>")))
 	decoder.Strict = false
 	decoder.Entity = xml.HTMLEntity
@@ -121,9 +119,7 @@ func clean(markdown goldmark.Markdown, text string) (string, error) {
 				kept[strings.ToLower(attribute.Name.Local)] = attribute.Value
 			}
 			if leftOut[name] || kept["class"] == "footnote-backref" {
-				if err := decoder.Skip(); err != nil {
-					return "", err
-				}
+				decoder.Skip()
 				continue
 			}
 			written := elements[name] && (name != "a" || link.MatchString(kept["href"])) &&

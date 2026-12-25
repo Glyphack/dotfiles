@@ -167,9 +167,7 @@ func (f *files) note(file string, entry fs.DirEntry) (note, error) {
 	n := note{path: file, name: strings.TrimSuffix(path.Base(file), ".md")}
 	if parts := frontMatter.FindStringSubmatch(text); parts != nil {
 		// Broken properties are as good as none, as in Obsidian.
-		if yaml.Unmarshal([]byte(parts[1]), &n.properties) != nil {
-			n.properties = nil
-		}
+		yaml.Unmarshal([]byte(parts[1]), &n.properties)
 	}
 	f.known[file] = knownNote{note: n, size: info.Size(), changed: info.ModTime()}
 	return n, nil
