@@ -95,11 +95,8 @@ func (r reading) inbox() ([]article, error) {
 		if html == "" {
 			continue
 		}
-		a := article{URL: url, Title: n.property("title"), Author: n.property("author"), Site: n.property("site"),
+		a := article{URL: url, Title: cmp.Or(n.property("title"), n.name), Author: n.property("author"), Site: n.property("site"),
 			Highlights: []highlight{}, HTML: html}
-		if a.Title == "" {
-			a.Title = n.name
-		}
 		if file := find(marks, "highlights_of", url); file != nil {
 			text, err := r.files.read(file.path)
 			if err != nil {
@@ -175,10 +172,7 @@ func (r reading) apply(m message) error {
 	case "article_note":
 		return r.changeHighlights(url, func(file string) string { return setArticleNote(file, m.text("text"), was) })
 	case "progress":
-		value, ok := m.Body["value"].(float64)
-		if !ok || value < 0 || value > 1 {
-			return missing("value")
-		}
+		value, _ := m.Body["value"].(float64)
 		return r.setProgress(url, value, m.At)
 	case "move":
 		switch m.text("to") {

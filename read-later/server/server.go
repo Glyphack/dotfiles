@@ -69,8 +69,7 @@ func refuse(w http.ResponseWriter, status int, why string) {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, limit int64, value any) error {
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil || json.Unmarshal(data, value) != nil {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(value) != nil {
 		return badMessage("The body is too large or not what the server expects.")
 	}
 	return nil
