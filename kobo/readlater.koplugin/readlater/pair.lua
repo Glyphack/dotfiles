@@ -85,7 +85,7 @@ end
 -- { base, fingerprint, open }, at most LISTEN seconds. Returns that answer, or
 -- nil and whether another computer answered.
 function Pair.find(good)
-    local udp = socket.udp()
+    local udp = socket.udp4()
     local found, others = nil, false
     local nonce = sha2.bin_to_hex(random_bytes(8))
     udp:setsockname("*", 0)

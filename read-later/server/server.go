@@ -166,9 +166,15 @@ func (s *server) answerFinders() {
 	for {
 		size, from, _ := socket.ReadFrom(data)
 		if asked := finder.FindSubmatch(data[:size]); asked != nil {
-			socket.WriteTo([]byte(jsonOf(map[string]any{
-				"t": "reading_server", "n": string(asked[1]), "fp": s.pairing.fingerprint, "pair": s.pairing.isOpen(),
+			open := s.pairing.isOpen()
+			_, err := socket.WriteTo([]byte(jsonOf(map[string]any{
+				"t": "reading_server", "n": string(asked[1]), "fp": s.pairing.fingerprint, "pair": open,
 			})), from)
+			if err != nil {
+				log.Printf("A Kobo at %v looks for this computer, but the answer cannot go out. On a Mac, allow your terminal in System Settings, Privacy & Security, Local Network: %v", from, err)
+			} else if open {
+				log.Printf("A Kobo at %v looks for this computer: answered", from)
+			}
 		}
 	}
 }
