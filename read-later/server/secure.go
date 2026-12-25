@@ -103,12 +103,12 @@ func (file kobos) add() (string, error) {
 }
 
 // knows says whether this is the Authorization header of a paired Kobo.
-func (file kobos) knows(authorization string) (bool, error) {
-	hashes, err := file.hashes()
+func (file kobos) knows(authorization string) bool {
+	hashes, _ := file.hashes()
 	hash := sha256Hex([]byte(strings.TrimPrefix(authorization, "Bearer ")))
 	known := 0
 	for _, each := range hashes {
 		known |= subtle.ConstantTimeCompare([]byte(hash), []byte(each))
 	}
-	return known == 1, err
+	return known == 1
 }

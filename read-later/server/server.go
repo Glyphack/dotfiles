@@ -78,16 +78,13 @@ func readJSON(w http.ResponseWriter, r *http.Request, limit int64, value any) er
 // paired lets only a paired Kobo in, one request at a time.
 func (s *server) paired(handle func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		known, err := s.kobos.knows(r.Header.Get("Authorization"))
-		if err == nil && !known {
+		if !s.kobos.knows(r.Header.Get("Authorization")) {
 			refuse(w, http.StatusUnauthorized, "This Kobo is not paired with this computer.")
 			return
 		}
-		if err == nil {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			err = handle(w, r)
-		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		err := handle(w, r)
 		if err == nil {
 			return
 		}
