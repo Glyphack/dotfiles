@@ -1,15 +1,5 @@
 package main
 
-// The requests of the Kobo, always over TLS:
-//
-//	GET  /inbox         {"articles":[...]}: the Inbox as it is now.
-//	                    304 without it when the ETag the Kobo sends is still right
-//	POST /messages      a list of changes, applied before it answers
-//	POST /pair          a Kobo asks to pair; only in the three minutes after `pair`
-//	POST /pair/result   its proof, and then whether you typed its code
-//
-// Everything but pairing needs the secret of a paired Kobo.
-
 import (
 	"bufio"
 	"crypto/ecdsa"
@@ -41,27 +31,21 @@ import (
 )
 
 const (
-	// For HTTPS, and for the Kobo to find this computer (UDP).
-	port = 7323
-	// A paired Kobo sends all it has in one request.
+	port         = 7323
 	maxBytes     = 64_000_000
 	maxPairBytes = 2000
-	// Pairing takes requests this long after you asked for it.
-	openFor = 3 * time.Minute
+	openFor      = 3 * time.Minute
 )
 
 type server struct {
-	vault *vault
-	// Two requests never work on the same files.
+	vault       *vault
 	files       sync.Mutex
 	kobos       kobos
 	fingerprint string
 
-	// For what comes after it.
 	pairing   sync.Mutex
 	openUntil time.Time
-	// The Kobo that asked last.
-	request *pairRequest
+	request   *pairRequest
 }
 
 func (s *server) handler() http.Handler {
@@ -90,7 +74,6 @@ func readJSON(w http.ResponseWriter, r *http.Request, limit int64, value any) er
 	return nil
 }
 
-// paired lets only a paired Kobo in, one request at a time.
 func (s *server) paired(handle func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.kobos.knows(r.Header.Get("Authorization")) {
@@ -144,8 +127,8 @@ func (s *server) messages(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// answerFinders tells a Kobo that calls out on the network who is here. The
-// answer is a hint only: the certificate decides, on the connection that follows.
+// Anyone can send such an answer, so it is only a hint: the Kobo checks the
+// certificate.
 func (s *server) answerFinders() {
 	socket, err := net.ListenUDP("udp4", &net.UDPAddr{Port: port})
 	if err != nil {
@@ -174,26 +157,20 @@ func (s *server) answerFinders() {
 	}
 }
 
-// Pairing, as kobo-draw does it: the Kobo makes a code and shows it, you type it
-// here. Both sides prove that they know the code with an HMAC over the
-// certificate the Kobo saw and a random value of each side. Somebody in between
-// has another certificate, so the proofs do not match, and the code itself never
-// travels.
-
+// The proofs cover the certificate the Kobo saw. Somebody in between has another
+// one, so they never match, and the code itself is never sent.
 type pairRequest struct {
 	name        string
 	koboNonce   string
 	serverNonce string
 	proof       string
-	// What the Kobo gets once you typed its code.
-	result *paired
+	result      *paired
 }
 
 type paired struct {
 	Proof  string `json:"proof"`
 	Secret string `json:"secret"`
-	// What the Kobo calls this computer.
-	Name string `json:"name"`
+	Name   string `json:"name"`
 }
 
 func (s *server) isOpen() bool {
@@ -213,7 +190,6 @@ func (s *server) pair(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]string{"nonce": s.request.serverNonce})
 }
 
-// pairResult takes the Kobo's proof, again and again until you typed the code.
 func (s *server) pairResult(w http.ResponseWriter, r *http.Request) {
 	var asked struct{ Nonce, Proof string }
 	err := readJSON(w, r, maxPairBytes, &asked)
@@ -243,7 +219,6 @@ func (s *server) pairDialog() {
 	}
 }
 
-// pairAnswer checks the code you typed and says how that went.
 func (s *server) pairAnswer(line string) string {
 	s.pairing.Lock()
 	defer s.pairing.Unlock()
@@ -269,17 +244,12 @@ func (s *server) pairAnswer(line string) string {
 
 func proofOf(role, code, fingerprint string, q *pairRequest) string {
 	mac := hmac.New(sha256.New, []byte(code))
-	// The plugin on the Kobo has the same words, so they stay as they are.
+	// The plugin on the Kobo has the same words.
 	fmt.Fprintf(mac, "read-later pair %s\n%s\n%s\n%s", role, fingerprint, q.koboNonce, q.serverNonce)
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// Who may ask: the certificate of this computer and the secrets of the paired
-// Kobos. Both are in a folder that only you can read, not in the vault and not in
-// git.
-
-// identityIn is the certificate of this computer and its fingerprint, which the
-// Kobo keeps: it talks to nobody else. Made once. A new one means pairing again.
+// A new one means pairing again.
 func identityIn(folder string) (tls.Certificate, string, error) {
 	file := filepath.Join(folder, "identity.pem")
 	if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
@@ -318,8 +288,7 @@ func makeIdentity(file string) error {
 	return os.WriteFile(file, text, 0o600)
 }
 
-// kobos is the file with the SHA-256 of the secret of each paired Kobo. The
-// secrets themselves are only on the Kobos. Without the file none is paired.
+// Only the SHA-256 of each secret. The secrets themselves are on the Kobos.
 type kobos string
 
 func (file kobos) hashes() ([]string, error) {
@@ -334,7 +303,6 @@ func (file kobos) hashes() ([]string, error) {
 	return hashes, err
 }
 
-// add returns the secret of a new Kobo.
 func (file kobos) add() (string, error) {
 	hashes, err := file.hashes()
 	if err != nil {
@@ -345,7 +313,6 @@ func (file kobos) add() (string, error) {
 	return secret, os.WriteFile(string(file), []byte(jsonOf(hashes)), 0o600)
 }
 
-// knows says whether this is the Authorization header of a paired Kobo.
 func (file kobos) knows(authorization string) bool {
 	hashes, _ := file.hashes()
 	hash := sha256Hex([]byte(strings.TrimPrefix(authorization, "Bearer ")))

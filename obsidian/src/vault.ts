@@ -38,10 +38,6 @@ export async function ensureNote(app: App, notePath: string): Promise<TFile> {
 	return await app.vault.create(path, '');
 }
 
-/**
- * Changes a text file, and makes it when it is missing. The file is read right
- * before it is written, and only written when its text changes.
- */
 export async function editFile(
 	app: App,
 	filePath: string,
@@ -64,7 +60,6 @@ export async function editFile(
 	await (file ? vault.process(file, change) : vault.adapter.process(path, change));
 }
 
-/** A path for a note that is not taken yet: Title.md, Title 1.md and so on. */
 export async function freePath(app: App, folder: string, name: string): Promise<string> {
 	let path = normalizePath(`${folder}/${name}.md`);
 	for (let i = 1; await app.vault.adapter.exists(path); i++) {

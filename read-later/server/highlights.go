@@ -1,9 +1,6 @@
 package main
 
-// The highlights file. Its format is that of Dots, which reads and writes it too
-// (obsidian/src/reading/highlights.ts). You also type in it by hand, so a change
-// touches only the text it is about and everything else stays as it is, byte for
-// byte.
+// Dots reads and writes the same format: obsidian/src/reading/highlights.ts
 
 import (
 	"cmp"
@@ -18,35 +15,27 @@ var (
 	quoteLine   = regexp.MustCompile(`^ {0,3}> ?`)
 	fenceLine   = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
 	frontMatter = regexp.MustCompile(`^---[ \t]*\r?\n([\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)`)
-	// Right under the properties. They are not part of the note about the article.
-	drawings = regexp.MustCompile(`^(?:\s*!\[\[[^\]\r\n]*\.excalidraw(?:[|#][^\]\r\n]*)?\]\][ \t]*(?:\r?\n|$))+`)
+	drawings    = regexp.MustCompile(`^(?:\s*!\[\[[^\]\r\n]*\.excalidraw(?:[|#][^\]\r\n]*)?\]\][ \t]*(?:\r?\n|$))+`)
 
-	// Soft hyphens and zero width spaces: in the page, never in what you read.
 	invisible = strings.NewReplacer("\u00ad", "", "\u200b", "", "\u2060", "", "\ufeff", "")
-	// The half space of Persian and what holds an emoji together: not every device
-	// keeps them. And the backslash that cleanNote puts into a note.
+	// The half space of Persian and emoji joiners, which not every device keeps, and
+	// the backslash of cleanNote.
 	uncertain = strings.NewReplacer("\u200c", "", "\u200d", "", `\`, "")
 )
 
-// A highlight as the Kobo gets it.
 type highlight struct {
-	// With an empty line between paragraphs.
-	Text string `json:"text"`
-	// The sentence around it. Empty when the passage is long enough itself.
+	Text    string `json:"text"`
 	Context string `json:"context"`
 	Note    string `json:"note"`
 }
 
 type entry struct {
 	highlight
-	// Where the entry is in the file, with the line that closes it.
-	start, end int
-	// Where its note is. Both are the end of the text before it when there is none.
+	start, end         int
 	noteStart, noteEnd int
 }
 
 type highlightsFile struct {
-	// The note about the whole article.
 	note               string
 	noteStart, noteEnd int
 	entries            []entry
@@ -59,8 +48,7 @@ type line struct {
 
 type quote struct {
 	from, to int
-	// The line with the context, or -1.
-	context int
+	context  int
 }
 
 func newHighlightsFile(properties string) string {
@@ -101,10 +89,8 @@ func parseHighlights(file string) highlightsFile {
 	return f
 }
 
-// entriesBetween are the entries between two lines with a rule. Normally that is
-// one, which starts with the first quote. Quotes after it belong to the note,
-// unless a context line follows them: then the rule in between is gone. Before
-// the first rule is the note about the article, and that can have quotes in it too.
+// A quote in a note is no highlight, unless a context line follows it: then the
+// rule in between is gone.
 func entriesBetween(file string, lines []line, from, to int) []entry {
 	firstText := from
 	for firstText < to && strings.TrimSpace(lines[firstText].text) == "" {
@@ -168,8 +154,6 @@ func quotesBetween(lines []line, from, to int) []quote {
 	return quotes
 }
 
-// fenceAfter is the fence of the code block that is open after a line, "" when
-// none is. `open` is the one before it.
 func fenceAfter(line, open string) string {
 	mark := fenceLine.FindStringSubmatch(line)
 	switch {
@@ -185,10 +169,6 @@ func isRule(line string) bool {
 	return trimRight(line) == rule
 }
 
-// `was` is the note that the sender of a change knew. Only that one is replaced
-// or removed.
-
-// addHighlight adds a highlight, or its note when the passage is already there.
 func addHighlight(file string, h highlight, was string, exact bool) string {
 	if e := findEntry(parseHighlights(file).entries, h, exact); e != nil {
 		return setNote(file, *e, mergeNote(e.Note, cleanNote(h.Note), was))
@@ -204,7 +184,6 @@ func addHighlight(file string, h highlight, was string, exact bool) string {
 	if note := cleanNote(h.Note); note != "" {
 		parts = append(parts, note)
 	}
-	// What you typed at the end may miss the empty line or the rule.
 	for !strings.HasSuffix(file, "\n\n") {
 		file += "\n"
 	}
@@ -214,9 +193,8 @@ func addHighlight(file string, h highlight, was string, exact bool) string {
 	return file + strings.Join(append(parts, rule), "\n\n") + "\n"
 }
 
-// removeHighlight removes a highlight, unless it has a note that the sender did not know.
 func removeHighlight(file string, h highlight, was string) string {
-	// Only this one, and not another place with the same word.
+	// Not another place with the same word.
 	e := findEntry(parseHighlights(file).entries, h, true)
 	if e == nil || e.Note != "" && !same(was, e.Note) {
 		return file
@@ -246,9 +224,7 @@ func setArticleNote(file, text, was string) string {
 	return trimRight(file[:f.noteEnd]) + "\n\n" + next + "\n\n" + after
 }
 
-// mergeNote is which note to keep. The new one replaces the old one only when
-// its sender knew the old one or it says the same. Otherwise both stay, because
-// nothing you wrote may get lost.
+// Both notes stay when the sender did not know the old one.
 func mergeNote(current, next, was string) string {
 	a, b := comparable(current), comparable(next)
 	switch {
@@ -262,9 +238,7 @@ func mergeNote(current, next, was string) string {
 	return current + "\n\n" + next
 }
 
-// findEntry is the entry of a passage. The Kobo can see the end of a sentence in
-// another place, so unless it has to be exact a context inside the other is the
-// same one. An empty one says nothing.
+// The Kobo can see the end of a sentence in another place.
 func findEntry(entries []entry, h highlight, exact bool) *entry {
 	wanted := letters(h.Context)
 	var alike, unknown *entry
@@ -302,8 +276,6 @@ func setNote(file string, e entry, note string) string {
 	return trimRight(file[:e.noteStart]) + note + cmp.Or(file[e.noteEnd:], "\n")
 }
 
-// cleanNote keeps a note in its own place: no line in it ends the entry or
-// starts another one, and a code block that is opened is closed.
 func cleanNote(note string) string {
 	lines := strings.Split(strings.TrimSpace(note), "\n")
 	open := ""
@@ -325,12 +297,10 @@ func trimRight(text string) string {
 	return strings.TrimRightFunc(text, unicode.IsSpace)
 }
 
-// collapse is a text on one line.
 func collapse(text string) string {
 	return strings.Join(strings.Fields(invisible.Replace(text)), " ")
 }
 
-// comparable is only to compare: two texts that look the same are the same.
 func comparable(text string) string {
 	return uncertain.Replace(collapse(text))
 }
@@ -339,7 +309,6 @@ func same(a, b string) bool {
 	return comparable(a) == comparable(b)
 }
 
-// letters is to compare sentences: quotes, dashes and spaces are not the same everywhere.
 func letters(text string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsNumber(r) {

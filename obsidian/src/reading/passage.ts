@@ -1,15 +1,9 @@
-/**
- * Finding a passage in a rendered article and coloring it. Texts are compared
- * with every run of white space as one space, so a line break or a paragraph
- * break in between makes no difference.
- */
 import type { Highlight } from './highlights';
 
 export const MARK_CLASS = 'dots-highlight';
 const ICON_CLASS = 'dots-highlight-icon';
 
 const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, td, th, pre, blockquote, dt, dd, figcaption, div';
-/** What Obsidian adds to the text of a note. */
 const NOT_TEXT = [
 	'.mod-header',
 	'.mod-footer',
@@ -24,10 +18,8 @@ const NOT_TEXT = [
 	'style',
 	'script',
 ].join(', ');
-// Soft hyphens and zero width spaces: in the page, never in what you read.
 const INVISIBLE = /[\u00ad\u200b\u2060\ufeff]/g;
-// The half space of Persian and what holds an emoji together. They are part of
-// how a word is written, but not every device keeps them.
+// The half space of Persian and emoji joiners. Not every device keeps them.
 const JOINERS = /[\u200c\u200d]/g;
 const SPACE = /\s/;
 export const LETTER = /[\p{L}\p{N}]/u;
@@ -38,7 +30,6 @@ interface Span {
 	end: number;
 }
 
-/** A piece of one text node. */
 interface Piece {
 	node: Text;
 	from: number;
@@ -49,15 +40,12 @@ export function collapse(text: string): string {
 	return text.replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
 }
 
-/** Only to compare: two texts that look the same are the same. */
 export function comparable(text: string): string {
 	return collapse(text).replace(JOINERS, '');
 }
 
-/** The text of the rendered blocks, to compare, and the way back from it to the page. */
 export class PageText {
 	text = '';
-	/** The same characters, each with the joiners after it. */
 	private readonly written: string[] = [];
 	private readonly nodes: { node: Text; start: number; offsets: number[] }[] = [];
 	private readonly blocks: Span[] = [];
@@ -79,7 +67,6 @@ export class PageText {
 			}
 			for (const node of textNodes(root)) {
 				if (!isText(node)) {
-					// A line break inside a paragraph.
 					if (!spaced) {
 						push(' ');
 					}
@@ -119,7 +106,6 @@ export class PageText {
 		this.text = parts.join('');
 	}
 
-	/** Where a selection is in the text, without the spaces around it. */
 	spanOf(range: Range): Span | null {
 		let start = -1;
 		let end = -1;
@@ -140,7 +126,6 @@ export class PageText {
 		return start === -1 ? null : { start, end };
 	}
 
-	/** The passage as written to the highlights file, paragraphs apart. */
 	passage(span: Span): string {
 		return this.blocks
 			.map((block) =>
@@ -150,7 +135,6 @@ export class PageText {
 			.join('\n\n');
 	}
 
-	/** The sentence around the passage, or nothing when it says as much itself. */
 	context(span: Span): string {
 		const block = this.blocks.find(
 			(candidate) => candidate.start <= span.start && span.end <= candidate.end,
@@ -225,11 +209,7 @@ function sentences(text: string): Span[] {
 	}));
 }
 
-/**
- * Finds the passage. When it occurs more than once, the place whose
- * surroundings look most like the context wins. Nothing is better than a wrong
- * place, so a context that is found nowhere gives null.
- */
+// Null when the context is found nowhere: no color is better than a wrong one.
 function findPassage(text: string, passage: string, context: string): Span | null {
 	const wanted = comparable(passage);
 	if (!wanted) {
@@ -241,8 +221,7 @@ function findPassage(text: string, passage: string, context: string): Span | nul
 			(start) =>
 				!LETTER.test(text.charAt(start - 1)) && !LETTER.test(text.charAt(start + wanted.length)),
 		);
-		// Part of a word, or a language without spaces: only its sentence tells
-		// that this is the place.
+		// Part of a word, or a language without spaces.
 		places = words.length > 0 || !context ? words : places;
 	}
 	const sentence = comparable(context);
@@ -303,10 +282,6 @@ function sameEnd(text: string, wanted: string): number {
 	return count;
 }
 
-/**
- * Colors the highlights that are found, each with an icon after it, and removes
- * the colors of before. `icon` fills the icon of one highlight.
- */
 export function paint(
 	roots: HTMLElement[],
 	highlights: Highlight[],
@@ -328,8 +303,7 @@ export function paint(
 		});
 	});
 	for (const [node, pieces] of byNode) {
-		// Highlights can overlap, so the text is cut wherever one starts or
-		// ends. From the back, so the offsets in front stay right.
+		// From the back, so the offsets in front stay right.
 		const cuts = [...new Set(pieces.flatMap(({ from, to }) => [from, to]))].sort((a, b) => b - a);
 		cuts.slice(1).forEach((from, i) => {
 			const to = cuts[i]!;

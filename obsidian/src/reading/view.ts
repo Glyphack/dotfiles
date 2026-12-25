@@ -1,7 +1,3 @@
-/**
- * What you see of an article: reading mode, the position, the colors and the
- * buttons. Nothing here changes the article itself.
- */
 import {
 	App,
 	Keymap,
@@ -38,17 +34,14 @@ const PAINT_DELAY_MS = 50;
 const SCROLL_SETTLE_MS = 300;
 const SAVE_DELAY_MS = 3000;
 const FLASH_MS = 2000;
-/** The selection changes all the time while you drag. */
 const SELECT_DELAY_MS = 200;
 const BAR_GAP_PX = 8;
-/** Room for the handles of a selection made by touch. */
 const TOUCH_GAP_PX = 28;
-/** The phone puts its own menu above the selection, or below it when it starts this near the top. */
+// The phone puts its own menu above the selection, or below it near the top.
 const NEAR_TOP_PX = 120;
 const PHONE_MENU_PX = 60;
 
-// The renderer of reading mode is not in the public API. It has the blocks of
-// the whole note, also those that are not on screen.
+// Not in the public API.
 declare module 'obsidian' {
 	interface MarkdownPreviewView {
 		renderer?: {
@@ -67,24 +60,19 @@ interface Mode {
 	source?: unknown;
 }
 
-/** What Dots knows about a tab. */
 interface Tab {
 	file: TFile;
-	/** The mode of the tab outside the articles. */
 	mode: Mode;
-	/** Set when the tab shows an article. */
 	article: {
 		url: string;
 		progress: number;
-		/** The time of the position it is at, to know a newer one. Null until it is placed. */
 		at: number | null;
-		/** A hidden tab cannot scroll: it goes to its position when you see it. */
+		// A hidden tab cannot scroll.
 		isWaiting: boolean;
 		scrolledAt: string | null;
 	} | null;
 }
 
-/** What is selected in an article. */
 interface Selected {
 	url: string;
 	passage: Passage;
@@ -93,16 +81,12 @@ interface Selected {
 export class ReadingView {
 	private readonly app: App;
 	private readonly tabs = new Map<WorkspaceLeaf, Tab>();
-	/** The highlight to go to when its article is on screen. */
 	private target: { file: TFile; passage: Passage } | null = null;
 
-	/** The buttons that open the drawing on an article. */
 	private readonly buttons = new Map<MarkdownView, HTMLElement>();
 
-	/** The highlights that are colored now, to leave alone what is right already. */
 	private painted = new WeakMap<MarkdownView, string>();
 
-	/** The buttons at the text that is selected. */
 	private bar: HTMLElement | null = null;
 
 	private readonly paintSoon = debounce(() => void this.paintAll(), PAINT_DELAY_MS, true);
@@ -136,13 +120,11 @@ export class ReadingView {
 		plugin.registerEditorExtension(this.backLinks());
 		const updateBar = debounce(() => this.updateBar(), SELECT_DELAY_MS, true);
 		plugin.registerDomEvent(document, 'selectionchange', updateBar);
-		// The buttons would stay behind while the text moves.
 		plugin.registerDomEvent(document, 'scroll', updateBar, { capture: true, passive: true });
 		plugin.register(() => this.bar?.remove());
 		update();
 	}
 
-	/** Looks again at every tab, after an article or its highlights changed. */
 	update(): void {
 		void this.savePositions();
 		const leaves = new Set<WorkspaceLeaf>();
@@ -159,10 +141,7 @@ export class ReadingView {
 		this.paintSoon();
 	}
 
-	/**
-	 * An article opens in reading mode, once: you can switch it by hand until
-	 * you leave it. Any other note gets the mode back that the tab had.
-	 */
+	// Once, so you can still switch the mode by hand.
 	private updateTab(leaf: WorkspaceLeaf): void {
 		const { view } = leaf;
 		if (!(view instanceof MarkdownView) || !view.file) {
@@ -213,7 +192,6 @@ export class ReadingView {
 		}
 	}
 
-	/** After the file with the positions changed: the articles that are open go to a newer one. */
 	showPositions(): void {
 		for (const [leaf, { file, article }] of this.tabs) {
 			if (article && leaf.view instanceof MarkdownView) {
@@ -222,7 +200,6 @@ export class ReadingView {
 		}
 	}
 
-	/** The one place that moves an article to its position. */
 	private async place(
 		leaf: WorkspaceLeaf,
 		view: MarkdownView,
@@ -231,7 +208,6 @@ export class ReadingView {
 		goesToHighlight = false,
 	): Promise<void> {
 		await new Promise<void>((done) => view.previewMode.renderer?.onRendered(done));
-		// Read as late as possible: the file can change meanwhile.
 		const position = (await this.reading.positions())[url];
 		const article = this.tabs.get(leaf)?.article;
 		if (view.file !== file || !article) {
@@ -241,7 +217,7 @@ export class ReadingView {
 		if (article.isWaiting) {
 			return;
 		}
-		// You may be scrolling right now, and that is the most recent position.
+		// You may be scrolling right now.
 		this.notePositions();
 		const at = position ? Date.parse(position.at) : 0;
 		if (article.at === null && (goesToHighlight || view.previewMode.getScroll())) {
@@ -302,8 +278,7 @@ export class ReadingView {
 	private onRender(el: HTMLElement, context: MarkdownPostProcessorContext): void {
 		const file = this.app.vault.getFileByPath(context.sourcePath);
 		if (file && this.reading.urlOf(file) !== null) {
-			// The app hands any other address to the computer, and an obsidian://
-			// one in a web page can write over your notes.
+			// An obsidian:// link in a web page can write over your notes.
 			el.querySelectorAll('a[href]:not(.internal-link, .tag)').forEach((link) => {
 				if (!/^(?:https?:|mailto:|#)/i.test(link.getAttribute('href') ?? '')) {
 					link.replaceWith(...Array.from(link.childNodes));
@@ -359,7 +334,6 @@ export class ReadingView {
 		});
 	}
 
-	/** From the article to the highlights file. */
 	private async openHighlight(url: string, highlight: Passage, event: MouseEvent): Promise<void> {
 		const file = this.reading.highlightsFile(url);
 		const entry = findEntry(await this.reading.highlightsOf(url), highlight);
@@ -373,7 +347,6 @@ export class ReadingView {
 		});
 	}
 
-	/** From the highlights file to the article. */
 	private async showInArticle(url: string, passage: Passage, event: MouseEvent): Promise<void> {
 		const file = this.reading.article(url);
 		if (!file) {
@@ -399,7 +372,7 @@ export class ReadingView {
 			new Notice('This passage is not in the article.');
 			return;
 		}
-		// Puts the block on screen first, because blocks far away are taken out of the page.
+		// Blocks far away are not in the page.
 		view.previewMode.applyScroll(section.start?.line ?? 0);
 		section.el.querySelector(marks)?.scrollIntoView({ block: 'center' });
 		const pieces = view.containerEl.querySelectorAll(marks);
@@ -425,7 +398,6 @@ export class ReadingView {
 		return link;
 	}
 
-	/** The same link after each passage while you edit the highlights file. */
 	private backLinks() {
 		const build = (editor: EditorView): DecorationSet => {
 			const { state } = editor;
@@ -513,14 +485,13 @@ export class ReadingView {
 		addButton('Save word', 'book-a', () =>
 			this.reading.try('save the word', this.reading.saveWord(passage.text)),
 		);
-		// A press must not take the selection away before the button is used.
+		// A press would take the selection away.
 		bar.addEventListener('mousedown', (event) => event.preventDefault());
 
 		const touchGap = TOUCH_GAP_PX + (at.top < NEAR_TOP_PX ? PHONE_MENU_PX : 0);
 		const gap = Platform.isMobile ? touchGap : BAR_GAP_PX;
 		const center = at.left + (at.width - bar.offsetWidth) / 2;
 		const maxLeft = window.innerWidth - bar.offsetWidth - BAR_GAP_PX;
-		// The style keeps it above the bottom of the screen for a long selection.
 		bar.setCssProps({
 			'--dots-left': `${Math.max(BAR_GAP_PX, Math.min(center, maxLeft))}px`,
 			'--dots-top': `${at.bottom + gap}px`,
@@ -589,7 +560,7 @@ class BackLinkWidget extends WidgetType {
 	}
 }
 
-/** A tab that is still opening its note ignores a change, so this tries again. */
+// A tab that is still opening its note ignores a change.
 async function setMode(leaf: WorkspaceLeaf, file: TFile, mode: Mode): Promise<void> {
 	const isDone = () => {
 		const { state } = leaf.getViewState();
@@ -608,7 +579,7 @@ function lineCount(view: MarkdownView): number {
 	return view.getViewData().split('\n').length;
 }
 
-/** Null when the tab is hidden: the app knows no scroll then, and 0 would be the start. */
+// The app knows no scroll for a hidden tab, and 0 would be the start.
 function progressOf(view: MarkdownView): number | null {
 	const scroll = view.previewMode.getScroll() as number | null;
 	return scroll === null ? null : Math.min(1, scroll / lineCount(view));

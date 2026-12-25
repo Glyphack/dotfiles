@@ -1,5 +1,3 @@
--- Does in KOReader what the owner does: pair, sync, read, highlight, note. It
--- uses the menu of Read later and nothing inside that plugin.
 local Event = require("ui/event")
 local ReaderUI = require("apps/reader/readerui")
 local UIManager = require("ui/uimanager")
@@ -26,14 +24,12 @@ local function wait_for(what, find)
     error("waited 10 seconds for " .. what)
 end
 
--- The text of what is on the screen on top of everything else.
 local function shown()
     local stack = UIManager._window_stack
     local top = stack[#stack].widget
     return tostring(top.title or top.text or ""), top
 end
 
--- Waits for a message that starts with this and closes it.
 local function dismiss(message)
     UIManager:close(wait_for(message, function()
         local text, dialog = shown()

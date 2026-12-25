@@ -1,13 +1,3 @@
---[[
-Tools > Read later. `plugin` as in sync_ui.lua.
-
-What the owner changes for the open article (note, Archive, Move to Later) is
-kept in its record until it is sent, so all of it works offline. It is sent at
-once when Wi-Fi is on, else by the next sync.
-
-Nothing here shows the secret from pairing.
-]]
-
 local ButtonDialog = require("ui/widget/buttondialog")
 local Device = require("device")
 local InputDialog = require("ui/widget/inputdialog")
@@ -22,11 +12,6 @@ local SyncUI = require("readlater.sync_ui")
 
 local Menu = {}
 
---[[
-Asks for text. opts: title, description, hint, text (what the field starts with),
-multiline (a note: as tall as the screen allows) and save(text), which returns
-true, or nil and why the text is refused; then the dialog stays.
-]]
 local function ask_text(opts)
     local dialog
     dialog = InputDialog:new{
@@ -61,8 +46,6 @@ local function ask_text(opts)
     dialog:onShowKeyboard()
 end
 
--- Opens the folder with the articles in the file browser. An open book is
--- closed first, as with KOReader's own file browser button.
 local function open_library(plugin)
     local folder = Library.settings():get("folder")
     require("util").makePath(folder)
@@ -79,10 +62,6 @@ local function open_library(plugin)
     end
 end
 
--- The open article.
-
--- Keeps what the owner chose for it and sends it. Returns true, or nil and what
--- to tell.
 local function set_edit(plugin, key, value)
     local record, store = SyncUI.open_record(plugin)
     Library.set_edit(record, key, value)
@@ -101,13 +80,11 @@ function Menu.edit_note(plugin)
         text = record.edits and record.edits.note or record.note,
         multiline = true,
         save = function(text)
-            -- The one Obsidian has needs no sending.
             return set_edit(plugin, "note", text ~= (record.note or "") and text or nil)
         end,
     }
 end
 
--- The entries for the open article, none when the book is not one.
 function Menu.document_items(plugin)
     if not SyncUI.open_record(plugin) then
         return {}
@@ -141,10 +118,6 @@ function Menu.document_items(plugin)
     }
 end
 
---[[
-The owner tapped a link in a book and chose Save to Obsidian: the link waits in
-the library until it is sent, so it works without Wi-Fi like everything else.
-]]
 function Menu.save_link(plugin, url)
     local store, why = Library.open("api.json")
     if store then
@@ -167,8 +140,6 @@ function Menu.save_link(plugin, url)
     SyncUI.tell(T(_("The link was not saved: %1"), why))
 end
 
--- The highlights from Obsidian that were not found in their book, as text, and
--- how many.
 local function unplaced_highlights(store)
     local lines, count = {}, 0
     for __, record in store:each() do
@@ -187,13 +158,6 @@ local function unplaced_highlights(store)
     return table.concat(lines, "\n"), count
 end
 
---[[
-Settings > Pair with your computer (Server.start_pairing). The computer is looked
-for on the network; when it does not answer, its address can be typed. Then the
-code shows until the owner typed it on the computer, or cancels, or pairing closes
-there. When it fits, the computer is kept, next to those paired before.
-]]
-
 local HOW = _("On the computer, run:\ncobble pair <the folder of your vault>")
 
 local function pairing_failure(reason)
@@ -208,7 +172,6 @@ end
 
 local function pair_with(base, touchmenu)
     local session, reason = SyncUI.busy(_("Asking the computer…"), function()
-        -- What the computer shows for this device.
         return Server.start_pairing(base, "Kobo " .. Device.model:gsub("^Kobo_?", ""))
     end)
     if not session then
@@ -314,10 +277,7 @@ function Menu.settings()
     }
 end
 
--- The entries of the menu, built each time it opens.
 function Menu.items(plugin)
-    -- The library and a sync have their own screens, or leave the book the menu
-    -- belongs to: the menu closes first.
     local items = {
         {
             text = _("Library"),
@@ -340,7 +300,6 @@ function Menu.items(plugin)
     for __, item in ipairs(Menu.document_items(plugin)) do
         items[#items + 1] = item
     end
-    -- Nothing of the library when its file cannot be read: a sync says why.
     local store = Library.open("api.json")
     if store then
         local text, count = unplaced_highlights(store)

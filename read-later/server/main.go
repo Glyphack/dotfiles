@@ -1,6 +1,3 @@
-// Cobble: the server on the computer that has the vault. A paired Kobo asks
-// it for the Inbox and tells it what you did, and it reads and writes the notes
-// at once.
 package main
 
 import (
@@ -84,8 +81,7 @@ func run(args []string) error {
 	return web.ServeTLS(listener, "", "")
 }
 
-// listen waits while another Cobble has the port, like the one that you started
-// to pair, and goes on when that one stops. Pairing itself does not wait.
+// The Cobble you started to pair can have the port: go on when it stops.
 func listen(pair bool) (net.Listener, error) {
 	for tries := 0; ; tries++ {
 		listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))

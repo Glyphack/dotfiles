@@ -1,18 +1,3 @@
---[[
-What the plugin shows: small messages, and a sync with one message that can stop
-it and then a report. And what happens by itself: a book that is opened gets the
-position and the highlights that waited for it, and what the owner changes while
-Wi-Fi is on is sent soon after, and before the device sleeps.
-
-A sync blocks the screen while it talks to the computer. It runs inside
-KOReader's Trapper, which shows the message, and another line only while articles
-are downloaded. Before each request it asks whether to stop, and a tap on the
-message is looked for then, so a stop takes effect after the request under way.
-
-`plugin` is the plugin instance (main.lua): plugin.ui is KOReader's file browser
-or reader, and plugin.newest the instance whose screens are there now.
-]]
-
 local Device = require("device")
 local Event = require("ui/event")
 local InfoMessage = require("ui/widget/infomessage")
@@ -33,41 +18,28 @@ local Sync = require("readlater.sync")
 
 local SyncUI = {}
 
--- Seconds until the next look whether the message of a sync was tapped, and
--- how long a look takes. KOReader ignores taps for the first 0.8 seconds of
--- a message, so an earlier look would lose them.
+-- KOReader ignores taps for the first 0.8 seconds of a message.
 local LOOK_FOR_TAP = 1
 local LOOK = 0.1
--- Sending what the owner just changed, in seconds: after a choice in the
--- menu, without a touch after a change in the book, until the next look
--- while something else is on the screen, for the sending (the screen stands
--- still meanwhile), and without a try of its own after one that failed: away
--- from home each try takes a few seconds.
 local AT_ONCE = 0.5
 local UNTOUCHED = 4
 local LOOK_AGAIN = 2
 local SEND_LIMIT = 10
+-- Away from home each try takes a few seconds.
 local LEAVE_ALONE = 600
 
--- Messages.
-
--- Shows a message until it is tapped. after_work: a tap from before it was there
--- does not close it.
 function SyncUI.tell(text, after_work)
     UIManager:show(InfoMessage:new{ text = text, flush_events_on_show = after_work })
 end
 
--- Shows a line at the top of the screen for a few seconds.
 function SyncUI.notice(text)
     UIManager:show(Notification:new{ text = text })
 end
 
--- Shows a long text to page through.
 function SyncUI.show_text(title, text)
     UIManager:show(TextViewer:new{ title = title, text = text })
 end
 
--- Shows a message while action() blocks the screen, and returns what it returns.
 function SyncUI.busy(text, action)
     local info = InfoMessage:new{ text = text }
     UIManager:show(info)
@@ -77,14 +49,10 @@ function SyncUI.busy(text, action)
     return a, b
 end
 
--- Wi-Fi.
-
 function SyncUI.online()
     return NetworkMgr:isWifiOn() and NetworkMgr:isConnected()
 end
 
--- Runs action once Wi-Fi is connected. KOReader turns it on, and says so when
--- that does not work. The owner can go to another book meanwhile.
 function SyncUI.with_wifi(action)
     if NetworkMgr:isConnected() then
         action()
@@ -95,17 +63,13 @@ function SyncUI.with_wifi(action)
     end
 end
 
--- A sync.
-
--- The record of the book open in this plugin's reader, and the store it is in;
--- nil when no book is open or it is not an article.
 function SyncUI.open_record(plugin)
     local doc = plugin.ui and plugin.ui.document
     local store = doc and Library.open("api.json")
     if not store then
         return nil
     end
-    -- Only files of that name: whether two paths are one file asks the disk.
+    -- Whether two paths are one file asks the disk.
     local name = doc.file:match("[^/]*$")
     for __, record in store:each() do
         if record.file and record.file:match("[^/]*$") == name and Kodoc.is_open(plugin.ui, record.file) then
@@ -114,12 +78,9 @@ function SyncUI.open_record(plugin)
     end
 end
 
--- True while a sync runs: it lets KOReader's loop turn between requests, and two
--- must never work on one library. Whoever starts one asks first.
+-- A sync lets KOReader's loop turn, and two must never work on one library.
 local running = false
 
--- Runs a sync and returns its report, or nil and what to tell the owner. ctx has
--- the optional parts of sync.lua's, and seconds, when it all has to be over.
 function SyncUI.engine(plugin, ctx)
     local why
     ctx.store, why = Library.open("api.json")
@@ -133,14 +94,12 @@ function SyncUI.engine(plugin, ctx)
         end
     end
     ctx.ui, ctx.server = plugin.ui, Server.new(ctx.seconds)
-    -- The device must not go to sleep in the middle.
     local paused = PluginShare.pause_auto_suspend
     PluginShare.pause_auto_suspend = true
     running = true
     local ok, report = xpcall(function() return Sync.run(ctx) end, debug.traceback)
     running = false
     PluginShare.pause_auto_suspend = paused
-    -- Files came and went: the file browser shows them.
     if not ctx.sending and plugin.ui.file_chooser then
         plugin.ui.file_chooser:refreshPath()
     end
@@ -152,7 +111,6 @@ function SyncUI.engine(plugin, ctx)
     return report
 end
 
--- What to say about what stopped a sync.
 local function failure_text(r)
     if r.kind == "secret" then
         return T(_("%1 does not know this e-reader. Pair it again: Settings > Pair with your computer."), r.error)
@@ -168,8 +126,6 @@ local function failure_text(r)
     return T(_("Your computer could not be reached: %1\n\nIt has to be awake and on the same Wi-Fi, with Cobble running."), r.error)
 end
 
--- The report of a sync as text, and whether it has a list of problems (then it is
--- long).
 local function report_text(report)
     local lines, stopped, problems = {}, report.stopped, report.problems
     local sent, taken = report.sent, report.taken
@@ -181,7 +137,6 @@ local function report_text(report)
         lines[1] = T(_("Sync stopped. %1\n\nWhat was done so far is saved; Sync again does the rest."),
             failure_text(stopped))
     end
-    -- A block of the lines with a number, after an empty line.
     local function block(list)
         local before = #lines
         for __, line in ipairs(list) do
@@ -214,7 +169,6 @@ local function report_text(report)
     if not did_something and report.ok and #problems == 0 then
         lines[#lines + 1] = _("Nothing had changed on either side.")
     end
-    -- How things stand, whatever this sync did.
     block{
         { report.links, _("Links that wait for the next Sync") },
         { report.pending, _("Highlights that wait for their book to be opened") },
@@ -243,7 +197,6 @@ function SyncUI.show_report(report)
     end
 end
 
--- How the last whole sync went, as one line for the menu.
 function SyncUI.last_line()
     local last = Library.settings():get("last_sync")
     if not last.tried then
@@ -253,10 +206,8 @@ function SyncUI.last_line()
         .. (last.finished and "" or _(", not finished"))
 end
 
--- Whether Trapper's message was tapped since it is there. Trapper itself only
--- looks when it shows another text, which costs a refresh of the screen. This
--- gives KOReader's loop a turn; a tap closes the message, which resumes this
--- coroutine with false.
+-- Trapper itself only looks when it shows another text, which refreshes the screen. A tap
+-- closes the message, and that resumes this coroutine with false.
 local function tapped()
     local co = coroutine.running()
     local function go_on() coroutine.resume(co, true) end
@@ -268,7 +219,6 @@ local function tapped()
     return true
 end
 
--- The sync itself, inside Trapper.
 local function sync(plugin)
     local stopped, shown, looked = false, nil, nil
     local function progress(text)
@@ -293,8 +243,6 @@ local function sync(plugin)
     progress(_("Syncing with Obsidian…"))
     local report, why = SyncUI.engine(plugin, { progress = progress, cancelled = cancelled })
     if report and report.ok then
-        -- kobo-draw, when it is installed, sends its drawings to the Mac, which
-        -- puts them in the vault. What it cannot send now goes the next time.
         UIManager:broadcastEvent(Event:new("KoboDrawSendNotes", function(result)
             report.drawings = result.sent
             report.drawings_wait = result.reason == "no_answer" or result.reason == "failed"
@@ -310,7 +258,6 @@ local function sync(plugin)
     end
 end
 
--- Read later > Sync.
 function SyncUI.run(plugin)
     if not Library.settings():is_paired() then
         SyncUI.tell(_("This e-reader is not paired with your computer yet. Settings > Pair with your computer says how."))
@@ -325,7 +272,6 @@ function SyncUI.run(plugin)
     end)
 end
 
--- A book was opened (plugin.ui is the reader).
 function SyncUI.opened(plugin)
     local record, store = SyncUI.open_record(plugin)
     if record and Sync.opened(store, record, plugin.ui) then
@@ -333,25 +279,11 @@ function SyncUI.opened(plugin)
     end
 end
 
---[[
-Sending what the owner changed while Wi-Fi is on. The change is kept in
-the library or the book first, as always, so nothing depends on this: what
-is not sent here waits for the next Sync. Wi-Fi is never turned on for it.
-
-The screen stands still during a request. So it waits until the reader or
-the file browser is on top, not a menu, a dialog or another plugin's page,
-and what was not asked for in the menu also waits until nobody touched the
-screen for a few seconds: a pen that writes meanwhile must not lose a
-stroke.
-]]
-
--- The ids of the articles to send; whether the owner chose something in the
--- menu and is told how it went; the scheduled look at them; whether the
--- screen was touched since the last look; until when nothing is sent
--- unasked.
+-- The screen stands still during a request. So sending waits until nobody touched it for a
+-- few seconds: a pen that writes meanwhile must not lose a stroke.
 local queue, asked, look, touched, leave_alone_until = {}, false, nil, false, 0
 
--- Notes every touch, before any plugin takes it for itself.
+-- Before any plugin takes the touch for itself.
 local watching = false
 local function watch_touches()
     if not watching then
@@ -360,9 +292,6 @@ local function watch_touches()
     end
 end
 
--- Sends what waits: the links and what changed in the articles `only` (a set
--- of ids), without it in every article and book. Returns whether all of it
--- went, nil when nothing waited.
 local function send(plugin, only, is_shown)
     local store = Library.open("api.json")
     if not store or not Sync.waiting{ store = store, books = not only and Library.open("api-books.json") or nil,
@@ -389,8 +318,6 @@ local function can_send()
     return Library.settings():is_paired() and SyncUI.online()
 end
 
--- The device goes to sleep (main.lua) and waits for this. Returns whether there
--- was something to send.
 function SyncUI.before_sleep(plugin)
     return can_send() and not running and send(plugin, nil, true) ~= nil
 end
@@ -430,7 +357,7 @@ function schedule(plugin, seconds)
     touched = false
     look = function()
         look = nil
-        -- The screens may have changed since: the newest instance has them.
+        -- The screens may have changed since.
         local newest = plugin.newest
         if newest then
             newest:guarded(false, function() send_queue(newest) end)
@@ -439,8 +366,6 @@ function schedule(plugin, seconds)
     UIManager:scheduleIn(seconds, look)
 end
 
--- The owner chose something for an article in the menu, or saved a link (id is
--- nil).
 function SyncUI.send_now(plugin, id)
     if id then
         queue[id] = true
@@ -449,9 +374,6 @@ function SyncUI.send_now(plugin, id)
     schedule(plugin, AT_ONCE)
 end
 
--- The book in this plugin's reader is being closed: where the owner is in it
--- is sent soon after, when its sidecar is written and like every
--- change with Wi-Fi on (send_queue), so closing does not wait for it.
 function SyncUI.closed(plugin)
     local record = SyncUI.open_record(plugin)
     if record then
@@ -461,8 +383,7 @@ function SyncUI.closed(plugin)
     end
 end
 
--- The owner changed a highlight of the open book, or turned a page. The
--- second is there because KOReader tells nobody when a note is changed.
+-- Also for every page, because KOReader tells nobody when a note is changed.
 function SyncUI.send_soon(plugin, changed)
     if changed then
         Kodoc.note_contexts(plugin.ui)

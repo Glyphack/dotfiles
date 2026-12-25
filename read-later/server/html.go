@@ -1,9 +1,6 @@
 package main
 
-// The text of an article for the Kobo: its Markdown as HTML, read like Obsidian
-// does, with only the text, its structure, its pictures and links to the web.
-// The Kobo finds highlights by their text, so the text has to be the same as in
-// Obsidian.
+// The Kobo finds highlights by their text, so it has to be the same as in Obsidian.
 
 import (
 	"bytes"
@@ -18,7 +15,6 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
-// Code and addresses stay as they are.
 const untouched = "(?s:```.*?```)|`[^`\n]*`|(?:https?:|data:)[^\\s<>)]+"
 
 func outside(pattern string) *regexp.Regexp {
@@ -26,14 +22,12 @@ func outside(pattern string) *regexp.Regexp {
 }
 
 var (
-	isUntouched = regexp.MustCompile("^(?:" + untouched + ")")
-	// What only Obsidian reads, and the same for everybody.
+	isUntouched  = regexp.MustCompile("^(?:" + untouched + ")")
 	obsidianOnly = []struct {
 		sign    string
 		pattern *regexp.Regexp
 		with    string
 	}{
-		// Comments, files of the vault, links to notes, the kind of a callout, ==marked==.
 		{"%%", outside(`(?s:%%.*?%%)`), ""},
 		{"![[", outside(`!\[\[[^\[\]\n]*\]\]`), ""},
 		{"[[", outside(`\[\[(?:[^\[\]|\n]*\|)?([^\[\]\n]*)\]\]`), "$1"},
@@ -48,25 +42,21 @@ var (
 	elements       = strings.Fields(`a abbr article b blockquote br caption cite code col colgroup dd del details dfn div dl dt em
 		figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p pre q s samp section small span strong sub
 		summary sup table tbody td tfoot th thead tr u ul var wbr`)
-	// Left out with all that is in them. Of any other element the text stays.
 	leftOut    = strings.Fields(`script style svg iframe noscript button`)
 	attributes = strings.Fields(`href src alt title width height align colspan rowspan start id dir lang`)
-	// Each finds its own direction, for text in Persian.
-	directed = strings.Fields(`p blockquote h1 h2 h3 h4 h5 h6 li`)
+	directed   = strings.Fields(`p blockquote h1 h2 h3 h4 h5 h6 li`)
 
 	markdown = goldmark.New(
 		goldmark.WithExtensions(extension.GFM, extension.NewFootnote(extension.WithFootnoteBacklinkHTML(""))),
 		goldmark.WithRendererOptions(goldhtml.WithHardWraps(), goldhtml.WithUnsafe()))
 )
 
-// htmlOf is empty when there is nothing to read.
 func htmlOf(text string) string {
 	for _, each := range obsidianOnly {
 		text = rewrite(text, each.sign, each.pattern, func(found string) string {
 			return each.pattern.ReplaceAllString(found, each.with)
 		})
 	}
-	// A formula stays as it is written: nothing in it is Markdown.
 	text = rewrite(text, "$", formula, func(found string) string {
 		parts := formula.FindStringSubmatch(found)
 		return punctuation.ReplaceAllString(strings.TrimSpace(parts[1]+parts[2]), `\$0`) + parts[3]
@@ -86,8 +76,7 @@ func htmlOf(text string) string {
 	return strings.TrimSpace(out.String())
 }
 
-// rewrite changes what the pattern finds outside code and addresses. The sign is
-// in all of it: most articles do not have it, and looking for that is fast.
+// Most articles do not have the sign, and looking for it is fast.
 func rewrite(text, sign string, pattern *regexp.Regexp, change func(found string) string) string {
 	if !strings.Contains(text, sign) {
 		return text
@@ -100,8 +89,6 @@ func rewrite(text, sign string, pattern *regexp.Regexp, change func(found string
 	})
 }
 
-// clean keeps the elements and attributes that are allowed, with links and
-// pictures only from the web.
 func clean(parent *html.Node) {
 	for _, n := range slices.Collect(parent.ChildNodes()) {
 		if n.Type == html.TextNode {

@@ -1,8 +1,3 @@
-/**
- * The reading list: articles are notes in Reading/Later, Inbox and Archive
- * with the address of the page as `source`. The folder is the status and the
- * source is the ID. Reading and highlighting never change an article.
- */
 import {
 	App,
 	FrontMatterCache,
@@ -32,7 +27,6 @@ const ROOT = 'Reading';
 const FOLDERS = ['Later', 'Inbox', 'Archive'] as const;
 const HIGHLIGHTS = `${ROOT}/Highlights`;
 const BOOKS = 'Clippings';
-/** The time of each drawing that Dots has shown, on this device. */
 const DRAWINGS_SEEN = 'dots-drawings-seen';
 const WORDS = `${ROOT}/Words.md`;
 const PROGRESS = `${ROOT}/progress.json`;
@@ -42,13 +36,10 @@ const INDEX_RETRY_MS = 500;
 type Folder = (typeof FOLDERS)[number];
 
 interface Position {
-	/** From 0 to 1. */
 	progress: number;
-	/** ISO time. */
 	at: string;
 }
 
-/** The three lists with their pictures. */
 const BASE = `${ROOT}/Reading.base`;
 const BASE_TEXT = `filters:
   and:
@@ -81,11 +72,8 @@ export class Reading {
 	readonly links: Links;
 	private readonly view: ReadingView;
 	private queue: Promise<unknown> = Promise.resolve();
-	/**
-	 * The properties of each note as they were last. After every change the app
-	 * has none until it has read the note again, and then an article or its
-	 * highlights would seem to be gone.
-	 */
+	// The app has no properties for a moment after each change, and then an article
+	// would seem to be gone.
 	private readonly properties = new WeakMap<TFile, FrontMatterCache | undefined>();
 
 	constructor(private readonly plugin: Plugin) {
@@ -117,15 +105,13 @@ export class Reading {
 		};
 		const { workspace } = this.app;
 		this.plugin.registerEvent(workspace.on('url-menu', addItem));
-		// What another app shares with Obsidian on the phone. Not in the public
-		// API: without this event only the item in that menu is missing.
+		// The share menu of the phone. Not in the public API.
 		this.plugin.registerEvent(
 			workspace.on('receive-text-menu' as 'url-menu', addItem),
 		);
 		workspace.onLayoutReady(() => this.try('start the reading list', this.watch()));
 	}
 
-	/** Shows a failure instead of losing it. */
 	try(what: string, work: Promise<unknown>): void {
 		work.catch((error: unknown) => {
 			console.error(`Reading: ${what}`, error);
@@ -151,8 +137,7 @@ export class Reading {
 		});
 	}
 
-	// Only after the layout is ready: before that every file in the vault is
-	// announced as new.
+	// Before the layout is ready every file in the vault is announced as new.
 	private async watch(): Promise<void> {
 		for (const folder of [...FOLDERS.map((name) => `${ROOT}/${name}`), HIGHLIGHTS]) {
 			await ensureFolder(this.app, folder);
@@ -181,7 +166,6 @@ export class Reading {
 		this.plugin.registerEvent(
 			vault.on('delete', () => this.view.update()),
 		);
-		// Also what Web Clipper, Cobble or another device wrote.
 		const onChanged = (file: TAbstractFile) => {
 			if (file.path.startsWith(`${ROOT}/`) && file.path.endsWith('.md')) {
 				this.try('clean the note', editFile(this.app, file.path, withoutDataview));
@@ -201,10 +185,7 @@ export class Reading {
 		this.try('show the drawings', this.showDrawings());
 	}
 
-	/**
-	 * Obsidian reads the properties of the notes a while after it opens. Before
-	 * that no note is an article.
-	 */
+	// Obsidian reads the properties of the notes a while after it opens.
 	private async whenIndexed(): Promise<void> {
 		const { metadataCache, vault } = this.app;
 		const isIndexed = () =>
@@ -220,21 +201,16 @@ export class Reading {
 		}
 	}
 
-	/** One change at a time, so two never look at the same old state. */
 	inOrder<T>(change: () => Promise<T>): Promise<T> {
 		const result = this.queue.then(change);
 		this.queue = result.catch(() => undefined);
 		return result;
 	}
 
-	// Articles
-
-	/** The ID of an article: its clean source. Null when the note is not an article. */
 	urlOf(file: TFile): string | null {
 		return folderOf(file.path) === null ? null : this.address(file, 'source');
 	}
 
-	/** With more than one note of an article: the one you are reading, else the one to read, the oldest first. */
 	article(url: string): TFile | null {
 		const files = this.app.vault.getMarkdownFiles().filter((file) => this.urlOf(file) === url);
 		const place = (file: TFile) => ['Inbox', 'Later', 'Archive'].indexOf(folderOf(file.path)!);
@@ -255,7 +231,6 @@ export class Reading {
 		return typeof value === 'string' && parseUrl(value) ? cleanUrl(value) : null;
 	}
 
-	/** Takes the tracking out of the source. Writes nothing when it is clean. */
 	private async cleanSource(file: TFile): Promise<void> {
 		const url = this.urlOf(file);
 		if (url !== null && this.property(file, 'source') !== url) {
@@ -265,7 +240,6 @@ export class Reading {
 		}
 	}
 
-	/** Only this command removes notes, and only the ones you saw and confirmed. */
 	private async tidy(): Promise<void> {
 		await this.whenIndexed();
 		const doubles: { kept: TFile; copy: TFile }[] = [];
@@ -307,7 +281,6 @@ export class Reading {
 		const { adapter } = this.app.vault;
 		let removed = 0;
 		for (const { kept, copy } of doubles) {
-			// Another device may have moved or removed one since.
 			if ((await adapter.exists(kept.path)) && (await adapter.exists(copy.path))) {
 				await this.app.fileManager.trashFile(copy);
 				removed++;
@@ -321,7 +294,6 @@ export class Reading {
 		await this.app.fileManager.renameFile(file, path);
 	}
 
-	/** Saving an article again brings it back from the archive. */
 	async isSaved(url: string): Promise<boolean> {
 		const file = this.article(url);
 		if (file && folderOf(file.path) === 'Archive') {
@@ -330,7 +302,6 @@ export class Reading {
 		return file !== null;
 	}
 
-	/** Dragging the file is the same as the command. */
 	private async onMoved(file: TFile, oldPath: string): Promise<void> {
 		const url = this.urlOf(file);
 		if (url && folderOf(file.path) === 'Archive' && folderOf(oldPath) !== 'Archive') {
@@ -342,9 +313,6 @@ export class Reading {
 		}
 	}
 
-	// Highlights
-
-	/** The article that a highlights file is about. */
 	highlightsUrlOf(file: TFile): string | null {
 		return file.path.startsWith(`${HIGHLIGHTS}/`) ? this.address(file, 'highlights_of') : null;
 	}
@@ -364,7 +332,6 @@ export class Reading {
 		return this.inOrder(async () => {
 			let file = this.highlightsFile(url);
 			if (!file) {
-				// Right after the app opens, or when the file was only just made.
 				await this.whenIndexed();
 				file = this.highlightsFile(url);
 			}
@@ -380,38 +347,27 @@ export class Reading {
 		});
 	}
 
-	/** `known` is the note you saw: another one in the file stays. */
 	highlight(url: string, highlight: Highlight, known?: string): Promise<void> {
 		return this.changeHighlights(url, (text) => addHighlight(text, highlight, known));
 	}
 
-	// Drawings. kobo-draw writes one file for each book on the Kobo, with the
-	// title of the book, and for an article also its `link`.
-
-	/**
-	 * What a drawing is about: the link to its article, or else what its title
-	 * comes to, for a book of your own. Null when the file is not a drawing.
-	 */
 	private drawingOf(file: TFile): string | null {
 		return this.property(file, 'kobodraw-id')
 			? (this.address(file, 'link') ?? this.drawingKeyOf(file, 'book'))
 			: null;
 	}
 
-	/** Null without that property. */
 	private drawingKeyOf(file: TFile, property: string): string | null {
 		const title = this.property(file, property);
 		return typeof title === 'string' && title ? drawingKey(title) : null;
 	}
 
-	/** What a drawing on this article can be about, the surest first. */
 	private drawingSubjects(article: TFile): string[] {
 		const url = this.urlOf(article);
 		const title = this.drawingKeyOf(article, 'title') ?? drawingKey(article.basename);
 		return url === null ? [] : [url, title];
 	}
 
-	/** The drawing on an article, to open it. */
 	drawing(article: TFile): TFile | null {
 		const files = this.app.vault.getMarkdownFiles();
 		return (
@@ -421,7 +377,6 @@ export class Reading {
 		);
 	}
 
-	/** Those that changed while Obsidian was closed. */
 	private async showDrawings(): Promise<void> {
 		await this.whenIndexed();
 		for (const file of this.app.vault.getMarkdownFiles()) {
@@ -429,10 +384,7 @@ export class Reading {
 		}
 	}
 
-	/**
-	 * Puts a drawing at the top of the highlights of its article or book, once
-	 * for each change. One you take out of the highlights stays out until then.
-	 */
+	// One that you take out of the highlights stays out until it changes.
 	private async showDrawing(drawing: TFile): Promise<void> {
 		const subject = this.drawingOf(drawing);
 		const seen = (this.app.loadLocalStorage(DRAWINGS_SEEN) ?? {}) as Record<string, number>;
@@ -452,7 +404,6 @@ export class Reading {
 		}
 	}
 
-	/** The most recent position wins. An archived article has none. */
 	async setProgress(url: string, progress: number, at: string): Promise<void> {
 		const article = this.article(url);
 		if (article && folderOf(article.path) === 'Archive') {
@@ -466,7 +417,6 @@ export class Reading {
 		});
 	}
 
-	/** Adds a word on its own line, unless it is there already. */
 	async saveWord(selected: string): Promise<void> {
 		const word = collapse(selected).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
 		await this.inOrder(() =>
@@ -478,8 +428,6 @@ export class Reading {
 		);
 		new Notice('Word saved.');
 	}
-
-	// Positions
 
 	async positions(): Promise<Record<string, Position>> {
 		const { adapter } = this.app.vault;
@@ -506,7 +454,6 @@ function folderOf(path: string): Folder | null {
 	return FOLDERS.find((folder) => path.startsWith(`${ROOT}/${folder}/`)) ?? null;
 }
 
-/** A broken file starts again. Only the positions are lost. */
 function parsePositions(text: string): Record<string, Position> {
 	try {
 		return (JSON.parse(text) ?? {}) as Record<string, Position>;

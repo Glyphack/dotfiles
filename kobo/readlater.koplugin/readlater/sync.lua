@@ -1,33 +1,5 @@
---[[
-The sync. In this order it
-
-  1. sends the links the owner saved, so that one Obsidian already made an
-     article of comes down in this same sync
-  2. reads the Inbox
-  3. compares every article on the device with Obsidian: its highlights and
-     notes, its position, the note on it and its move, what the owner did here and
-     what changed there both kept. What all of them have to send goes in one
-     request
-  4. sends the highlights in the owner's own books
-  5. downloads the articles that are not on the device
-  6. removes the files of the articles that left the Inbox, once everything
-     in them is in Obsidian
-
-ctx says what to work with:
-  server     a Server (server.lua)
-  store      the articles (library.lua)
-  books      what was sent from the owner's own books, nil to leave them alone
-  ui         the ReaderUI or FileManager on the screen
-  sending    true to send what waits and nothing else: no Inbox, no download, no
-             file removed
-  only       with sending: the articles to look at, a set of ids
-  progress(text)  optional: a line for the screen, only for what takes long
-  cancelled()     optional: true to stop here
-
-A request that Cobble refuses concerns one thing: it is noted and the sync goes
-on. Any other failure stops it: error({ sync_stop = failure }), caught in
-Sync.run. The next sync picks up, because every step is safe to repeat.
-]]
+-- Every step is safe to repeat, so the next sync picks up what this one did not finish. A
+-- file only leaves the device when everything in it is in Obsidian.
 
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
@@ -41,7 +13,6 @@ local Server = require("readlater.server")
 
 local Sync = {}
 
--- Why a highlight from Obsidian is not in the book, for the report and the menu.
 local UNPLACED = {
     not_found = "not found in the text",
     ambiguous = "found more than once",
@@ -54,8 +25,6 @@ end
 local function new_run(ctx)
     return {
         ctx = ctx, store = ctx.store,
-        -- Articles by id: what Obsidian has, what was moved from here just now,
-        -- and those with everything in Obsidian.
         inbox = {}, moved = {}, confirmed = {},
         report = {
             ok = true,
@@ -71,14 +40,12 @@ local function count(list, what)
     list[what] = list[what] + 1
 end
 
--- text on one line, not too long.
 local function quote(text)
     text = Highlights.trim(text):gsub("%s+", " ")
     local cut = Highlights.cut(text, 60)
     return cut == text and text or cut .. "..."
 end
 
--- A line of the report's "to look at", about an article or not (nil).
 local function problem(run, record, text)
     table.insert(run.report.problems, { title = record and record.title, text = text })
 end
@@ -100,9 +67,7 @@ local function save(store)
     end
 end
 
--- Runs one article's part of a step. A fault in it concerns this article only:
--- it is noted, the article is not confirmed (so its file stays), and the sync
--- goes on.
+-- A fault in one article does not stop the others, and its file stays.
 local function guarded(run, record, fn)
     local ok, err = xpcall(fn, function(e)
         return type(e) == "table" and e or debug.traceback(tostring(e), 2)
@@ -116,10 +81,6 @@ local function guarded(run, record, fn)
     end
 end
 
--- Sending. A step is one thing to do: { message = what to send, if anything,
--- what = its name in a problem line, done = what to do once it arrived }.
-
--- Returns true, or nil and why Cobble refused.
 local function post(run, messages)
     check_cancel(run)
     local ok, failure = run.ctx.server:post(messages)
@@ -129,8 +90,7 @@ local function post(run, messages)
     return ok, not ok and failure.error or nil
 end
 
--- Sends the messages of all steps in one request. When it is refused, or there
--- is only one, false: then each goes with its own step.
+-- False when Cobble refuses one of them: then each step is sent alone.
 local function post_together(run, steps)
     local messages = {}
     for _, step in ipairs(steps) do
@@ -139,7 +99,6 @@ local function post_together(run, steps)
     return #messages > 1 and post(run, messages)
 end
 
--- Does one step. Returns whether it was not refused.
 local function finish(run, record, step, is_sent)
     if step.message and not is_sent then
         local ok, err = post(run, { step.message })
@@ -152,7 +111,7 @@ local function finish(run, record, step, is_sent)
     return true
 end
 
--- Step 1. A refused link is taken off the list too: it would be refused again.
+-- A refused link is taken off the list too: it would be refused again.
 local function send_links(run)
     local steps = {}
     for _, url in ipairs(run.store:links()) do
@@ -173,10 +132,6 @@ local function send_links(run)
     save(run.store)
 end
 
--- Step 3: the comparison.
-
--- Places the pending highlights of a record in the open book. Returns how many,
--- and what to say about the others.
 local function place(ui, record)
     local placed, lines = 0, {}
     for id, entry in pairs(record.highlights) do
@@ -196,8 +151,6 @@ local function place(ui, record)
     return placed, lines
 end
 
--- A position from Obsidian: go there now when the book is open, else when it is
--- opened. Returns whether that changed the page shown.
 local function take_position(ui, record, position)
     if not Kodoc.is_open(ui, record.file) then
         record.remote_progress = position
@@ -207,12 +160,10 @@ local function take_position(ui, record, position)
     return Kodoc.jump(ui, position)
 end
 
--- The steps for the highlights of an article; doc is the article in the Inbox,
--- nil when it is not there or not known.
 local function add_highlight_steps(run, steps, record, doc, state)
     local ui, report, known = run.ctx.ui, run.report, record.highlights
     local there = Highlights.match(known, doc and doc.highlights or {})
-    -- How Obsidian writes the sentence is how it finds the highlight.
+    -- Obsidian finds a highlight by the sentence as it is written there.
     for _, h in ipairs(there) do
         if known[h.id] then
             known[h.id].context = h.context
@@ -221,7 +172,6 @@ local function add_highlight_steps(run, steps, record, doc, state)
     local function entry_of(a, state_now)
         return { text = a.text, context = a.context, note = a.note, state = state_now }
     end
-    -- What each action does once its message, if it has one, arrived.
     local DONE = {
         link = function(a)
             Kodoc.link(ui, record.file, a.keys, a.id)
@@ -278,13 +228,8 @@ local function add_highlight_steps(run, steps, record, doc, state)
     end
 end
 
---[[
-The step for the position. Each side has moved when it is on another page than
-the one both last agreed on, or is finished (1) when that is not. When only one
-moved that one wins, also backwards; when both did, the most recent one. The end
-of the last page is not finished, so a finished article that is opened again
-stays finished.
-]]
+-- When both sides moved, the most recent one wins. The end of the last page is not
+-- finished, so a finished article that is opened again stays finished.
 local function add_position_step(run, steps, record, doc, state)
     local agreed = record.progress or 0
     local here, there = state.progress or agreed, doc and doc.progress or agreed
@@ -310,7 +255,6 @@ local function add_position_step(run, steps, record, doc, state)
                 count(run.report.sent, "positions")
             end,
         }
-    -- One that waits for the book to be opened is not news.
     elseif take and (state.open or record.remote_progress ~= there) then
         steps[#steps + 1] = { done = function()
             take_position(run.ctx.ui, record, there)
@@ -319,7 +263,6 @@ local function add_position_step(run, steps, record, doc, state)
     end
 end
 
--- The step for the note on the article, merged when both sides changed it.
 local function add_note_step(run, steps, record, doc)
     local agreed = record.note or ""
     local there = doc and doc.note or agreed
@@ -343,7 +286,6 @@ local function add_note_step(run, steps, record, doc)
     }
 end
 
--- The step for where the article goes in Obsidian; a finished one is archived.
 local function add_move_step(run, steps, record, state)
     local to = state.finished and "archive" or record.edits and record.edits.location
     if to == record.moved then
@@ -361,14 +303,12 @@ local function add_move_step(run, steps, record, state)
     end
 end
 
--- What there is to do for each article on the device, as { record, steps }, and
--- all the steps in one list.
 local function compare(run)
     local ctx, articles, all = run.ctx, {}, {}
     for id, record in run.store:each() do
         local doc = run.inbox[id]
         if record.file and not lfs.attributes(record.file, "mode") then
-            -- Deleted by hand: not downloaded again while it is in the Inbox.
+            -- Deleted by hand: not downloaded again.
             if not ctx.sending then
                 record.file, record.removed = nil, true
             end
@@ -377,7 +317,7 @@ local function compare(run)
                 local steps = {}
                 local state = Kodoc.read(ctx.ui, record.file)
                 if doc then
-                    record.moved = nil -- or it was put back in the Inbox
+                    record.moved = nil
                     record.title, record.author = doc.title, doc.author
                 end
                 add_highlight_steps(run, steps, record, doc, state)
@@ -397,8 +337,6 @@ local function compare(run)
     return articles, all
 end
 
--- Step 3. When the request with everything is refused, each thing is sent alone,
--- and an article is not moved when something else in it was refused.
 local function sync_articles(run)
     local articles, all = compare(run)
     local is_sent = post_together(run, all)
@@ -417,23 +355,7 @@ local function sync_articles(run)
     save(run.store)
 end
 
---[[
-Step 4: the highlights and notes in the owner's own books, every book KOReader
-knows of that is not an article. They only go one way. ctx.books has a record for
-each file name, because that is how Obsidian finds the book's note again:
-
-  id     the file name
-  sent   { [key] = { note, context } }: what Obsidian has. key names a highlight
-         by when it was made and its text. context stays as it was first sent:
-         with another one it would be a second entry in Obsidian
-  files  { [path] = when its sidecar was written }: a closed book whose sidecar
-         is still from then has nothing new and is not read
-
-A highlight that is gone from the device stays in Obsidian.
-]]
-
--- Whether a file is an article: also those of the kobo-readwise plugin, and in
--- "Read later" what an earlier version of this one got.
+-- Also those of kobo-readwise and of an earlier version of this plugin.
 local function is_article(path)
     local home = Library.home()
     for _, folder in ipairs({ Library.settings():get("folder"), home .. "/Read later", home .. "/Readwise" }) do
@@ -445,7 +367,6 @@ local function is_article(path)
     return false
 end
 
--- What is new in the books, as steps, and how to note down what was looked at.
 local function compare_books(run)
     local ui, books = run.ctx.ui, run.ctx.books
     local steps, looked_at = {}, {}
@@ -465,6 +386,7 @@ local function compare_books(run)
             local old = record and record.sent[key]
             local note = h.note or ""
             if not old or Highlights.trim(old.note) ~= Highlights.trim(note) then
+                -- The one that was sent first: another one would be a second entry in Obsidian.
                 local context = old and (old.context or "") or h.context or ""
                 steps[#steps + 1] = {
                     message = Server.message("book_highlight", "", {
@@ -517,17 +439,13 @@ local function send_books(run)
     end
 end
 
--- Step 5: downloads.
-
--- text as a part of a file name on a FAT file system, at most so many bytes.
+-- What a FAT file system takes.
 local function name_part(text, bytes)
     text = (text or ""):gsub('[%c/\\:%*%?"<>|]', " "):gsub("%s+", " "):gsub("^[. ]+", "")
     return (Highlights.cut(text, bytes):gsub("[. ]+$", ""))
 end
 
--- folder/<title> From <author>.epub for a new article, with " (2)" when there is
--- one already. A file keeps its name for good: other plugins may know a book by
--- its path.
+-- A file keeps its name for good: other plugins may know a book by its path.
 local function new_path(folder, doc)
     local name, author = name_part(doc.title, 80), name_part(doc.author, 40)
     local base = folder .. "/" .. (name == "" and "Untitled" or name) .. (author == "" and "" or " From " .. author)
@@ -581,7 +499,6 @@ local function download(run)
     end
 end
 
--- Step 6: only reached when the whole Inbox was read and nothing stopped.
 local function remove_left(run)
     check_cancel(run)
     for id, record in run.store:each() do
@@ -626,8 +543,6 @@ local function everything(run)
     end
 end
 
--- Runs a sync and returns its report (new_run). One that stopped has `stopped`,
--- a failure as of Server:ask, or of kind cancelled or save.
 function Sync.run(ctx)
     local run = new_run(ctx)
     local report = run.report
@@ -650,8 +565,6 @@ function Sync.run(ctx)
     return report
 end
 
--- Whether the owner did something that Obsidian does not have yet. ctx as for
--- sending.
 function Sync.waiting(ctx)
     if #ctx.store:links() > 0 then
         return true
@@ -666,9 +579,6 @@ function Sync.waiting(ctx)
     return ctx.books ~= nil and #compare_books(run) > 0
 end
 
--- The book of this record was opened: goes to a position that waited for that and
--- places the highlights that did. No network. Returns whether it went to another
--- page.
 function Sync.opened(store, record, ui)
     local position = record.remote_progress
     local has_moved = position ~= nil and take_position(ui, record, position)

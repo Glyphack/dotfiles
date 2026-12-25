@@ -1,13 +1,3 @@
---[[
-Read later: reads the Inbox of articles in Obsidian on the e-reader and syncs
-highlights, notes and reading position both ways.
-
-This file wires the plugin into KOReader and stays small on purpose. The
-modules are in readlater/ (KOReader puts the plugin's folder on
-package.path), and are loaded inside a guard, so a fault in one never reaches
-KOReader.
-]]
-
 local Device = require("device")
 local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
@@ -16,9 +6,6 @@ local logger = require("logger")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
--- Puts Read later at the top of the Tools tab, in the file browser and in the
--- reader: just above KOReader's own first entry, so below what plugins that
--- loaded earlier put there.
 local function pin_to_tools()
     local util = require("util")
     for __, name in ipairs({ "ui/elements/filemanager_menu_order", "ui/elements/reader_menu_order" }) do
@@ -36,19 +23,10 @@ local ReadLater = WidgetContainer:extend{
     is_doc_only = false,
 }
 
---[[
-Sends what waits when the device goes to sleep with Wi-Fi on.
-
-KOReader sleeps through UIManager.event_handlers.Suspend, which turns Wi-Fi off.
-This puts a handler in front of that one, once. Other plugins do the same before
-or after this one, so the replaced handler is never put back. It is called once
-for every sleep, after a fault too: the device always sleeps.
-
-The screen stands still meanwhile, and a press of the power button is read only
-afterwards, by a device that sleeps already and would wake up. So KOReader's loop
-gets one short turn before the device sleeps. Not with the cover closed:
-KOReader ignores the button then, and an opened cover must wake it up.
-]]
+-- This handler also turns Wi-Fi off. Other plugins replace it too, so the old one is
+-- never put back. A press of the power button is read only after sending, when it
+-- would wake the device again: that is why it sleeps a moment later. With the cover
+-- closed KOReader ignores the button.
 local has_sleep_handler = false
 local function send_before_sleep()
     local replaced = UIManager.event_handlers.Suspend
@@ -62,7 +40,7 @@ local function send_before_sleep()
             return
         end
         local plugin, sent = ReadLater.newest, false
-        -- Not when it sleeps already (a charger was plugged in).
+        -- It sleeps already when a charger is plugged in.
         if plugin and not Device.screen_saver_mode then
             sent = plugin:guarded(false, function() return require("readlater.sync_ui").before_sleep(plugin) end)
         end
@@ -79,8 +57,7 @@ local function send_before_sleep()
 end
 
 function ReadLater:init()
-    -- The instance whose screens are there: KOReader makes a new one on every
-    -- switch between the file browser and a book.
+    -- KOReader makes a new instance on every switch between the file browser and a book.
     ReadLater.newest = self
     pin_to_tools()
     send_before_sleep()
@@ -95,9 +72,6 @@ function ReadLater:onCloseWidget()
     end
 end
 
--- Save to Obsidian in the dialog KOReader shows when a link to the web is
--- tapped in a book (readerlink.lua, addToExternalLinkDialog; the Wallabag
--- plugin adds its button the same way).
 function ReadLater:add_link_button()
     local link = self.ui.link
     if not link then
@@ -117,7 +91,6 @@ function ReadLater:add_link_button()
     end)
 end
 
--- Sync as an action for gestures and shortcuts.
 function ReadLater:onDispatcherRegisterActions()
     require("dispatcher"):registerAction("readlater_sync", {
         category = "none",
@@ -127,8 +100,6 @@ function ReadLater:onDispatcherRegisterActions()
     })
 end
 
--- Runs something of the plugin and returns what it returns. A fault in it is
--- logged and, when `say` is set, shown; it never reaches KOReader.
 function ReadLater:guarded(say, action)
     local ok, result = xpcall(action, debug.traceback)
     if ok then
@@ -147,23 +118,19 @@ function ReadLater:onReadLaterSync()
     return true
 end
 
--- A book was opened: a moment later, so the page shows first, a position
--- from Obsidian is jumped to and waiting highlights are placed.
+-- A moment later, so the page shows first.
 function ReadLater:onReaderReady()
     UIManager:scheduleIn(0.5, function()
-        -- Only while that book is still the one open.
         if self.ui and self.ui.document then
             self:guarded(false, function() require("readlater.sync_ui").opened(self) end)
         end
     end)
 end
 
--- What the owner changes in a book is sent soon after when Wi-Fi is on.
 function ReadLater:onAnnotationsModified()
     self:guarded(false, function() require("readlater.sync_ui").send_soon(self, true) end)
 end
 
--- The document is still there now, and its sidecar is written.
 function ReadLater:onCloseDocument()
     self:guarded(false, function() require("readlater.sync_ui").closed(self) end)
 end
@@ -176,7 +143,6 @@ function ReadLater:addToMainMenu(menu_items)
     menu_items.readlater = {
         text = _("Read later"),
         sorting_hint = "tools",
-        -- Built each time it opens.
         sub_item_table_func = function()
             return self:guarded(true, function() return require("readlater.menu").items(self) end) or {}
         end,

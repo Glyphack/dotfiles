@@ -1,11 +1,6 @@
 #!/bin/bash
-# Installs everything of Read later on this Mac, or updates it: Dots in the
-# vault, the plugin on the Kobo when it is connected, and the program that
-# syncs the two.
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/Glyphack/dotfiles/master/read-later/install.sh)"
 # To try a branch, take the script from there and name it: -- <owner/repo> <branch>
-# The vault is $vault, from the shell or from your fish config. $KOBO is the
-# drive of the Kobo, when it is not where a Mac puts it.
 set -euo pipefail
 
 repo="${1:-Glyphack/dotfiles}"

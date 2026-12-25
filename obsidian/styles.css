@@ -101,7 +101,6 @@
 	display: inline-flex;
 }
 
-/* The color of a highlight is the one of the theme, like ==this==. */
 mark.dots-highlight.is-target {
 	background-color: hsla(var(--color-accent-hsl), 0.4);
 }
@@ -122,7 +121,6 @@ mark.dots-highlight.is-target {
 	color: var(--text-accent);
 }
 
-/* A finger needs more room than the icon takes in the text. */
 .is-mobile .dots-highlight-icon {
 	position: relative;
 }
@@ -162,7 +160,7 @@ button.dots-show-in-article:hover {
 	white-space: pre-line;
 }
 
-/* Has a size and is not display: none, or the page in it does not load. */
+/* Without a size, or with display: none, the page in it does not load. */
 .dots-hidden-page {
 	position: fixed;
 	left: -10000px;

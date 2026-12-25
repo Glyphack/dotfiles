@@ -1,16 +1,5 @@
---[[
-Turns one article into one EPUB for KOReader's crengine: a short head block
-(title, author and site, the link) and the article in one content document,
-its pictures as files next to it, and a table of contents of its h1 to h3.
-
-Cobble writes only a few elements, each closed but the void ones, and every value
-in double quotes. An EPUB is XML, so the void ones are closed here. The text
-itself is copied as it is: a passage highlighted in KOReader must be found again
-in Obsidian.
-
-A built EPUB is never rebuilt, because KOReader's highlight positions depend
-on its structure.
-]]
+-- A built EPUB is never rebuilt, because KOReader's highlight positions depend on its
+-- structure. The text is copied as it is: a passage has to be found again in Obsidian.
 
 local Archiver = require("ffi/archiver")
 local sha2 = require("ffi/sha2")
@@ -20,12 +9,10 @@ local Server = require("readlater.server")
 
 local Epub = {}
 
--- Bytes of one picture, and of all in one EPUB.
 local MAX_PICTURE = 5 * 1024 * 1024
 local MAX_PICTURES = 30 * 1024 * 1024
 
--- Where the article is in the built document, as KOReader names places (an
--- xpointer): the second div of the body, after the head block.
+-- An xpointer: the div after the head block.
 Epub.ARTICLE = "/body/DocFragment/body/div[2]"
 
 local STYLESHEET = [[
@@ -106,7 +93,6 @@ end
 
 local VOID = { br = true, hr = true, wbr = true, col = true }
 
--- What a picture can be: how its bytes begin, its extension and media type.
 local TYPES = {
     { "\137PNG", "png", "image/png" }, { "\255\216\255", "jpg", "image/jpeg" },
     { "GIF8", "gif", "image/gif" }, { "RIFF", "webp", "image/webp" },
@@ -132,11 +118,8 @@ local function bytes_of(url)
     return kind:find(";base64", 1, true) and sha2.base64_to_bin(data) or data
 end
 
--- The article as XML, with its pictures put in the zip by add; and its headings,
--- as { id, label }, and pictures, as { id, name, media_type }.
 local function convert(html, add, progress)
     local pictures, by_url, total = {}, {}, 0
-    -- The file of a picture, or false when it could not be had.
     local function picture(url)
         local bytes = bytes_of(url) or ""
         local extension, media_type = type_of(bytes)
@@ -191,19 +174,13 @@ local function convert(html, add, progress)
     return html, headings, pictures
 end
 
---[[
-Builds the EPUB of an article of the Inbox (Server:inbox) at `path`. A picture
-that could not be had shows as its alt text in brackets. progress(i, count) is
-called before each picture. An error in it, or any other, is raised again, and
-no file is left.
-]]
 function Epub.build(article, path, progress)
     local tmp = path .. ".part"
     local zip = Archiver.Writer:new{}
     local function add(name, bytes, is_packed)
         assert(zip:setZipCompression(is_packed and "store" or "deflate"), zip.err)
-        -- Always the same time: an article that comes back is the same file, so
-        -- what other plugins keep about it by its checksum still fits.
+        -- Always the same time, so an article that comes back is the same file to other
+        -- plugins.
         assert(zip:addFileFromMemory(name, bytes, 946684800), zip.err)
     end
     local ok, err = pcall(function()
@@ -220,7 +197,6 @@ function Epub.build(article, path, progress)
         local function fill(template)
             return (template:gsub("{(%l+)}", values))
         end
-        -- An article that starts with its title does not show it twice.
         values.heading = headings[1] and headings[1].label == title and ""
             or '<h1 class="rl-title">' .. values.title .. "</h1>\n"
         values.byline = author .. site == "" and "" or '<p class="rl-byline">'

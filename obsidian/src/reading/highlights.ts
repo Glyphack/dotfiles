@@ -1,27 +1,3 @@
-/**
- * The highlights file, the only place that knows its format:
- *
- *     ---
- *     highlights_of: https://example.com/article
- *     ---
- *
- *     ![[A drawing on the article.excalidraw]]
- *
- *     A note about the whole article.
- *
- *     ***
- *
- *     > The passage
- *
- *     Context: The sentence around the passage.
- *
- *     My note.
- *
- *     ***
- *
- * You also type in it by hand, so a change touches only the text it is about
- * and everything else stays as it is, byte for byte.
- */
 import { LETTER, collapse, comparable } from './passage';
 
 const RULE = '***';
@@ -30,13 +6,10 @@ const QUOTE_LINE = /^ {0,3}>/;
 const CONTEXT_LINE = /^Context:(.*)$/;
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})/;
 const FRONT_MATTER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/;
-/** Right under the properties. They are not part of the note about the article. */
 const DRAWINGS = /^(?:\s*!\[\[[^\]\r\n]*\.excalidraw(?:[|#][^\]\r\n]*)?\]\][ \t]*(?:\r?\n|$))+/;
 
 export interface Passage {
-	/** With an empty line between paragraphs. */
 	text: string;
-	/** The sentence around it. Empty when the passage is long enough itself. */
 	context: string;
 }
 
@@ -45,10 +18,8 @@ export interface Highlight extends Passage {
 }
 
 export interface Entry extends Highlight {
-	/** The lines of the passage, counted from 0. */
 	line: number;
 	lastLine: number;
-	/** Where its note is. Both are the end of the text before it when there is none. */
 	noteStart: number;
 	noteEnd: number;
 }
@@ -61,17 +32,14 @@ interface Line {
 interface Quote {
 	from: number;
 	to: number;
-	/** The line with the context, if there is one after the quote. */
 	contextLine: number | null;
 }
 
-/** `article` is the name of the article in a link. */
 export function newHighlightsFile(url: string, article: string | null): string {
 	const link = article ? `article: ${JSON.stringify(`[[${article}]]`)}\n` : '';
 	return `---\nhighlights_of: ${JSON.stringify(url)}\n${link}---\n\n${RULE}\n`;
 }
 
-/** Shows a drawing, once. `link` is its name in a link. */
 export function addDrawing(file: string, link: string): string {
 	const start = bodyStartOf(file);
 	if (file.slice(0, start).includes(`![[${link}`)) {
@@ -80,10 +48,7 @@ export function addDrawing(file: string, link: string): string {
 	return `${file.slice(0, start).trimEnd()}\n\n![[${link}]]\n\n${file.slice(start).replace(/^\s+/, '')}`;
 }
 
-/**
- * What a title and the link that kobo-draw makes of it have in common: its link
- * has a space for each character that Obsidian does not allow in a name.
- */
+// kobo-draw puts a space for each character that Obsidian does not allow in a name.
 export function drawingKey(title: string): string {
 	return title
 		.replace(/^\[\[(.*)\]\]$/, '$1')
@@ -114,12 +79,8 @@ export function parseHighlights(file: string): Entry[] {
 	return entries;
 }
 
-/**
- * The entries between two lines with a rule. Normally that is one, which starts
- * with the first quote. Quotes after it belong to the note, unless a context
- * line follows them: then the rule in between is gone. Before the first rule is
- * the note about the article, and that can have quotes in it too.
- */
+// A quote in a note is no highlight, unless a context line follows it: then the
+// rule in between is gone.
 function entriesBetween(
 	file: string,
 	lines: Line[],
@@ -180,10 +141,6 @@ function quotesBetween(lines: Line[], from: number, to: number): Quote[] {
 	return quotes;
 }
 
-/**
- * Adds a highlight, or its note when the passage is already there. `known` is
- * the note that you saw: only that one is replaced or removed.
- */
 export function addHighlight(file: string, highlight: Highlight, known = ''): string {
 	const entry = findEntry(parseHighlights(file), highlight);
 	if (entry) {
@@ -207,11 +164,7 @@ export function addHighlight(file: string, highlight: Highlight, known = ''): st
 	return `${closeLast(file)}${[...parts, RULE].join('\n\n')}\n`;
 }
 
-/**
- * Which note to keep. The new one replaces the old one only when that is the
- * one you saw or it says the same. Otherwise both stay, because nothing you
- * wrote may get lost.
- */
+// Both notes stay when the old one is not the one you saw.
 function mergeNote(current: string, next: string, known = ''): string {
 	const note = cleanNote(next);
 	if (same(current, note)) {
@@ -223,10 +176,7 @@ function mergeNote(current: string, next: string, known = ''): string {
 	return contains(current, note) ? current : `${current}\n\n${note}`;
 }
 
-/**
- * The entry of a passage. The Kobo can see the end of a sentence in another
- * place, so a context inside the other is the same one. An empty one says nothing.
- */
+// The Kobo can see the end of a sentence in another place.
 export function findEntry<T extends Passage>(entries: T[], highlight: Passage): T | undefined {
 	const wanted = letters(highlight.context);
 	const places = entries
@@ -252,7 +202,6 @@ function setNote(file: string, entry: Entry, note: string): string {
 	return before + (note ? `\n\n${note}` : '') + (file.slice(noteEnd) || '\n');
 }
 
-/** The file, ready for a new entry at the end. */
 function closeLast(file: string): string {
 	const text = file.trimEnd();
 	const lastLine = text.slice(text.lastIndexOf('\n') + 1);
@@ -260,7 +209,7 @@ function closeLast(file: string): string {
 	return file + gap + (RULE_LINE.test(lastLine) ? '' : `${RULE}\n\n`);
 }
 
-/** A line with only *** would end the entry, so it is written as * * *. */
+// A line with only *** would end the entry.
 function cleanNote(note: string): string {
 	return note
 		.trim()
@@ -273,7 +222,6 @@ function same(a: string, b: string): boolean {
 	return comparable(a) === comparable(b);
 }
 
-/** To compare sentences: quotes, dashes and spaces are not the same everywhere. */
 function letters(text: string): string {
 	return Array.from(comparable(text).toLowerCase())
 		.filter((char) => LETTER.test(char))
@@ -291,7 +239,6 @@ function quoteText(lines: Line[]): string {
 		.trim();
 }
 
-/** A part of the file without the space around it. */
 function trimmed(file: string, from: number, to: number): { start: number; end: number } {
 	const part = file.slice(from, to);
 	const start = part.length - part.trimStart().length;
