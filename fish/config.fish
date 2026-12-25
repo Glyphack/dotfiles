@@ -77,3 +77,5 @@ if status is-interactive
     bind -M insert \cf accept-autosuggestion
 end
 
+# Needs the final PATH, so that the virtualenv comes first in it.
+on_pwd
