@@ -1,0 +1,6 @@
+{
+	"name": "KoboDraw",
+	"author": "kobo-draw",
+	"version": "1.0",
+	"description": "Starts the kobo-draw hub, draws its live pen strokes as a click-through overlay on one screen, and opens a panel with every action."
+}

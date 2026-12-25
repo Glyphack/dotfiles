@@ -25,9 +25,11 @@ run_local_setup() {
 }
 
 # Links the configs listed in mise.toml, replacing what is there. With
-# MISE_ENV=personal also the ones in mise.personal.toml.
+# MISE_ENV=personal also the ones in mise.personal.toml. mise stops when a
+# folder to link is missing, and hammerspoon2/build is not in git.
 link() {
     mise trust --quiet "$DOTFILES"
+    mkdir -p hammerspoon2/build
     mise dot apply --force --yes
 }
 
@@ -93,6 +95,18 @@ restart_hammerspoon() {
     open -a Hammerspoon
 }
 
+# Makes hammerspoon2/build, the folder Hammerspoon 2 loads, from the TypeScript
+# config. The types of its API come with the app.
+build_hammerspoon2() {
+    local types="/Applications/Hammerspoon 2.app/Contents/Resources/hammerspoon.d.ts"
+    if [[ ! -f "$types" ]]; then
+        echo "Hammerspoon 2 is not installed, its config is compiled once you install it and run this again."
+        return
+    fi
+    ln -sf "$types" hammerspoon2/hammerspoon.d.ts
+    mise run hs2-build
+}
+
 setup_guest() {
     DOTFILES="$HOME/Programming/dotfiles"
     fetch_dotfiles
@@ -125,6 +139,7 @@ setup_mac() {
     install_vault_plugin "$vault"
     floating-notes/build.sh
     uv run floating-notes/setup_obsidian.py "$vault"
+    build_hammerspoon2
 }
 
 case "${1:-}" in

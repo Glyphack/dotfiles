@@ -1,3 +1,4 @@
+tap "hammerspoon/tap"
 # Automatic configure script builder
 brew "autoconf"
 # Tool for generating GNU Standards-compliant Makefiles
@@ -68,6 +69,8 @@ cask "font-caskaydia-cove-nerd-font"
 cask "font-hack-nerd-font"
 # Desktop automation application
 cask "hammerspoon"
+# Desktop automation application that runs JavaScript
+cask "hammerspoon2"
 # Free and open-source media player
 cask "iina"
 # Keyboard customiser

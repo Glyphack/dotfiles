@@ -1,0 +1,4 @@
+# The config Hammerspoon 2 loads, made by mise run hs2-build
+/build/
+# Comes with the Hammerspoon 2 app
+hammerspoon.d.ts
