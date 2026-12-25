@@ -83,6 +83,3 @@ if status is-interactive
     bind -M insert \cf accept-autosuggestion
 end
 
-if test -x /opt/homebrew/bin/brew
-    eval "$(/opt/homebrew/bin/brew shellenv fish)"
-end
