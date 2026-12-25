@@ -4,7 +4,6 @@
 # General
 # "github:wezterm/wezterm" = "nightly"
 "github:sharkdp/fd" = "latest"
-fd = { version = "10.5.0" }
 prek = { version = "latest", lazy = true }
 meson = { version = "latest", lazy = true }
 "cargo:diskus" = { version = "latest", lazy = true, lazy_bins = "diskus" }
