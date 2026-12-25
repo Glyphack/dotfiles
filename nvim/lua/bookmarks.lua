@@ -85,7 +85,7 @@ local function try_get_extmark_position(bookmark)
 	)
 
 	if ok and extmark and #extmark > 0 then
-		return { line = extmark[1] + 1, col = extmark[2] }
+		return { line = extmark[1] + 1 }
 	end
 	return nil
 end
@@ -137,8 +137,10 @@ function M.add_bookmark(name)
 	end
 
 	local found = false
+	local old_key = nil
 	for i, bookmark in ipairs(bookmarks) do
 		if bookmark.name == name then
+			old_key = bookmark.file .. ":" .. name
 			bookmarks[i] = {
 				name = name,
 				file = relative_file,
@@ -163,6 +165,12 @@ function M.add_bookmark(name)
 	if not success then
 		vim.notify(write_err, vim.log.levels.ERROR)
 		return
+	end
+
+	local old_extmark = M.extmark_map[old_key]
+	if old_extmark then
+		pcall(vim.api.nvim_buf_del_extmark, old_extmark.bufnr, M.extmark_ns, old_extmark.extmark_id)
+		M.extmark_map[old_key] = nil
 	end
 
 	local extmark_id = vim.api.nvim_buf_set_extmark(bufnr, M.extmark_ns, current_line - 1, 0, {
@@ -235,7 +243,7 @@ local function jump_to_bookmark(bookmark)
 	local extmark_pos = try_get_extmark_position(bookmark)
 	if extmark_pos then
 		vim.cmd("edit " .. vim.fn.fnameescape(full_path))
-		vim.fn.cursor(extmark_pos.line, extmark_pos.col)
+		vim.fn.cursor(extmark_pos.line, (bookmark.col or 0) + 1)
 		vim.cmd("normal! zz")
 		return
 	end
@@ -251,7 +259,7 @@ local function jump_to_bookmark(bookmark)
 		)
 		vim.fn.cursor(line_count, 0)
 	else
-		vim.fn.cursor(bookmark.line, bookmark.col or 0)
+		vim.fn.cursor(bookmark.line, (bookmark.col or 0) + 1)
 		create_extmark_for_bookmark(bookmark, bufnr, bookmark.line)
 	end
 	vim.cmd("normal! zz")
@@ -415,7 +423,7 @@ function M.restore_extmarks_for_buffer(bufnr)
 	end)
 end
 
-local current_bookmark_index = 1
+local current_bookmark_index = 0
 
 function M.cycle_bookmarks(direction)
 	local bookmarks, err = read_bookmarks()
@@ -436,7 +444,7 @@ function M.cycle_bookmarks(direction)
 		end
 	elseif direction == "backward" then
 		current_bookmark_index = current_bookmark_index - 1
-		if current_bookmark_index < 1 then
+		if current_bookmark_index < 1 or current_bookmark_index > #bookmarks then
 			current_bookmark_index = #bookmarks
 		end
 	end
