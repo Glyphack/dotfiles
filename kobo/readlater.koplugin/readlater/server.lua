@@ -21,11 +21,10 @@ tests pass a fake. Results are { ok = true, ... } or { ok = false, kind,
 error, status }. The kinds this module adds to the transport kinds of the
 client:
   secret        the server does not know this device
-  rejected      the server refused what was sent: 4xx (error says what it
+  rejected      the server refused what was sent: 400 (error says what it
                 said, shortened). It concerns that message, not the
                 connection
-  status        any other answer that is not 2xx. Also 404, when the address
-                is another server's, and 429
+  status        any other answer that is not 2xx
   bad_reply     a 2xx answer that is not what is expected
 
 The secret from pairing goes into the Authorization header and nowhere else,
@@ -95,10 +94,7 @@ function Server:request(method, path, body, etag)
         return failure(r.kind, r.error)
     elseif status == 401 then
         return failure("secret", computer.name, status)
-    elseif status == 404 then
-        -- No answer of such a server: the address is another one's.
-        return failure("status", "HTTP 404, is the address right?", status)
-    elseif status >= 400 and status < 500 and status ~= 429 then
+    elseif status == 400 then
         return failure("rejected", clean(r.body), status)
     end
     return failure("status", "HTTP " .. status .. " " .. clean(r.body), status)
