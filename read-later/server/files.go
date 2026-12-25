@@ -192,7 +192,12 @@ func (f *files) edit(file string, change func(text string) string) error {
 			return err
 		}
 		draft := path.Join(path.Dir(name), draftName)
-		if err := writeDraft(root, draft, after); err != nil {
+		out, err := root.Create(draft)
+		if err != nil {
+			return err
+		}
+		_, err = out.WriteString(after)
+		if err := errors.Join(err, out.Sync(), out.Close()); err != nil {
 			return err
 		}
 		// Somebody may have typed in it since it was read: then start again with
@@ -203,15 +208,6 @@ func (f *files) edit(file string, change func(text string) string) error {
 		}
 		return root.Rename(draft, name)
 	}
-}
-
-func writeDraft(root *os.Root, name, text string) error {
-	file, err := root.Create(name)
-	if err != nil {
-		return err
-	}
-	_, err = file.WriteString(text)
-	return errors.Join(err, file.Sync(), file.Close())
 }
 
 // move puts a note in another folder of Reading, under a name that is free there.
