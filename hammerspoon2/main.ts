@@ -15,6 +15,7 @@ hs.permissions.requestAccessibility()
 hs.permissions.requestEventPosting()
 hs.permissions.requestScreenRecording()
 hs.permissions.requestLocation()
+hs.permissions.requestNotifications()
 
 function reloadOnChange(paths: string[]): void {
 	if (!paths.some((path) => WATCHED_EXTENSIONS.some((extension) => path.endsWith(extension)))) {

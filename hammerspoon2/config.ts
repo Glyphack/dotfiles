@@ -1,4 +1,5 @@
 import { Clipboard } from "./clipboard";
+import { startCobble } from "./cobble";
 import { NotesApp } from "./floating_notes";
 import { FocusTimer } from "./focus_timer";
 import { Launcher } from "./launcher";
@@ -251,19 +252,16 @@ export function configure(clay: Clay): void {
 	hs.power.on("screensDidUnlock", () => onWake("screensDidUnlock"));
 	hs.power.on("systemDidWake", () => onWake("systemDidWake"));
 
-	// Cobble syncs the reading list with the Kobo. It outlives a reload of this
-	// config, and a second one stops by itself because the port is taken.
-	fishRunCommand('nohup ~/.local/bin/cobble "$vault" </dev/null >>~/Library/Logs/cobble.log 2>&1 &');
-
 	// fish takes most of a second to start, so it runs in the background.
 	Tasks.run({ path: FISH_SHELL, args: ["-lc", "echo $vault"] }, (result) => {
-		// The local config can start KoboDraw with its own options.
-		if ("KoboDraw" in hs.spoons) {
-			return;
-		}
 		const vault = result.output.trimEnd();
 		if (!result.ok || vault === "") {
 			log.w(`$vault is empty or not set in fish ${result.message}`);
+			return;
+		}
+		startCobble(vault);
+		// The local config can start KoboDraw with its own options.
+		if ("KoboDraw" in hs.spoons) {
 			return;
 		}
 		const koboDraw = hs.spoons.load("KoboDraw") as unknown as KoboDraw;
