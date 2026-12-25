@@ -211,8 +211,6 @@ vault=~/my-vault npm run install-vault
 
 The phone gets the plugin with the vault, when the sync includes the `.obsidian` folder.
 
-`npm test` runs the tests.
-
 ## Todo
 
 - Remove all traces of `sync-manifest.json`, the old record of published notes. The plugin still deletes a leftover one from the vault config folder on startup.

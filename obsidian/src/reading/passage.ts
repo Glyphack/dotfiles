@@ -33,7 +33,7 @@ const SPACE = /\s/;
 export const LETTER = /[\p{L}\p{N}]/u;
 const WORD = /^[\p{L}\p{N}\p{M}'’-]+$/u;
 
-export interface Span {
+interface Span {
 	start: number;
 	end: number;
 }
@@ -206,7 +206,7 @@ function* textNodes(root: HTMLElement): Generator<Node> {
 	}
 }
 
-export function sentenceAround(text: string, span: Span): string {
+function sentenceAround(text: string, span: Span): string {
 	const sentence = sentences(text).find(
 		(candidate) => candidate.start <= span.start && span.end <= candidate.end,
 	);
@@ -230,7 +230,7 @@ function sentences(text: string): Span[] {
  * surroundings look most like the context wins. Nothing is better than a wrong
  * place, so a context that is found nowhere gives null.
  */
-export function findPassage(text: string, passage: string, context: string): Span | null {
+function findPassage(text: string, passage: string, context: string): Span | null {
 	const wanted = comparable(passage);
 	if (!wanted) {
 		return null;

@@ -9,9 +9,9 @@ import type { Reading } from './index';
 
 export const LINKS = 'Reading/Links.md';
 /** Behind a link that only the Mac can still try. */
-export const FOR_MAC = 'waiting for the Mac';
+const FOR_MAC = 'waiting for the Mac';
 /** Behind a link that nobody tries again. */
-export const BY_HAND = 'clip by hand';
+const BY_HAND = 'clip by hand';
 
 /** You may still be typing in Links.md. */
 const FETCH_DELAY_MS = 5000;
@@ -26,7 +26,7 @@ const MAX_HTML = 2_000_000;
 /** A file name is at most 255 bytes, and "-highlights.md" can come behind it. */
 const MAX_NAME_BYTES = 200;
 
-export interface Page {
+interface Page {
 	url: string;
 	title: string;
 	author: string;
@@ -217,7 +217,7 @@ function decode(body: ArrayBuffer, type: string): string {
  * HTML comes from anywhere, so it is only parsed: a document of DOMParser runs
  * no scripts and loads nothing. It must never be put into the app itself.
  */
-export async function readPage(html: string, address: string): Promise<Page | null> {
+async function readPage(html: string, address: string): Promise<Page | null> {
 	if (html.length > MAX_HTML) {
 		return null;
 	}
@@ -250,7 +250,7 @@ export async function readPage(html: string, address: string): Promise<Page | nu
 }
 
 /** The note of a page, with the properties that Web Clipper gives it. */
-export function noteOf(page: Page): string {
+function noteOf(page: Page): string {
 	const text = (value: string) => (value ? ` ${JSON.stringify(value)}` : '');
 	const published = new Date(page.published);
 	const authors = page.author
@@ -274,7 +274,7 @@ ${page.content}
 }
 
 /** The file name Web Clipper would give the note. */
-export function fileNameOf(title: string): string {
+function fileNameOf(title: string): string {
 	let name = title
 		.replace(/[#|^[\]<>:"/\\?*\p{Cc}]/gu, '')
 		.replace(/^\.+/, '')
@@ -322,11 +322,11 @@ export function parseUrl(address: string): URL | null {
 	}
 }
 
-export function domainOf(address: string): string {
+function domainOf(address: string): string {
 	return parseUrl(address)?.host.replace(/^www\./, '') ?? '';
 }
 
-export function isYouTube(address: string): boolean {
+function isYouTube(address: string): boolean {
 	return YOUTUBE.test(parseUrl(address)?.host ?? '');
 }
 
@@ -345,7 +345,7 @@ function withoutPunctuation(url: string): string {
 
 // The lines of Links.md
 
-export function addLink(list: string, url: string): string {
+function addLink(list: string, url: string): string {
 	if (urlsIn(list).some((known) => cleanUrl(known) === cleanUrl(url))) {
 		return list;
 	}
@@ -354,7 +354,7 @@ export function addLink(list: string, url: string): string {
 }
 
 /** The links to fetch. Ticked links and links to clip by hand are left alone. */
-export function openLinks(list: string, isDesktop: boolean): string[] {
+function openLinks(list: string, isDesktop: boolean): string[] {
 	return list
 		.split('\n')
 		.filter(
@@ -367,12 +367,12 @@ export function openLinks(list: string, isDesktop: boolean): string[] {
 }
 
 /** Removes a link, with its line when there is no other link on it. */
-export function removeLink(list: string, url: string): string {
+function removeLink(list: string, url: string): string {
 	return changeLine(list, url, (line, rest) => (urlsIn(rest).length > 0 ? [rest] : []));
 }
 
 /** Writes behind a link why it is still there. Another link on the line still has its chance. */
-export function markLink(list: string, url: string, mark: string): string {
+function markLink(list: string, url: string, mark: string): string {
 	return changeLine(list, url, (line, rest) =>
 		urlsIn(rest).length > 0
 			? [rest, `- [ ] ${url} ${mark}`]

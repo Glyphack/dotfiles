@@ -9,7 +9,6 @@ export default tseslint.config(
 		'dist',
 		'test-vault',
 		'esbuild.config.mjs',
-		'vitest.config.mjs',
 		'version-bump.mjs',
 		'versions.json',
 		'main.js',

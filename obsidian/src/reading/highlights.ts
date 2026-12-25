@@ -212,7 +212,7 @@ export function addHighlight(file: string, highlight: Highlight, known = ''): st
  * one you saw or it says the same. Otherwise both stay, because nothing you
  * wrote may get lost.
  */
-export function mergeNote(current: string, next: string, known = ''): string {
+function mergeNote(current: string, next: string, known = ''): string {
 	const note = cleanNote(next);
 	if (same(current, note)) {
 		return current;

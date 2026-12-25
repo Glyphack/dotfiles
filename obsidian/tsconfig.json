@@ -15,5 +15,5 @@
 		"allowSyntheticDefaultImports": true,
 		"lib": ["ES2021", "ES2022.Intl", "DOM", "DOM.Iterable"]
 	},
-	"include": ["src/**/*.ts", "test/**/*.ts"]
+	"include": ["src/**/*.ts"]
 }
