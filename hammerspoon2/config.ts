@@ -10,7 +10,6 @@ import { logger } from "./Spoons/Clay/log";
 import { Tasks } from "./tasks";
 
 export type Clay = typeof import("./Spoons/Clay/init");
-type KoboDraw = typeof import("./Spoons/KoboDraw/init");
 
 const log = logger("hammerspoon");
 
@@ -277,8 +276,7 @@ export function configure(clay: Clay): void {
 		if ("KoboDraw" in hs.spoons) {
 			return;
 		}
-		const koboDraw = hs.spoons.load("KoboDraw") as unknown as KoboDraw;
-		koboDraw.run({
+		hs.spoons.load("KoboDraw").run({
 			hotkey: [clay.HYPER, "8"],
 			hub: { export: `${vault}/excalidraw` },
 		});

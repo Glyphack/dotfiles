@@ -97,6 +97,12 @@ build_hammerspoon2() {
     mise run hs2-build
 }
 
+# Installs the newest KoboDraw: its hub, its Spoon in hammerspoon2/build and,
+# when the Kobo is plugged in over USB, its KOReader plugin.
+install_kobodraw() {
+    curl -fsSL https://github.com/glyphack-morph/kobo-draw/releases/latest/download/install.sh | bash
+}
+
 setup_guest() {
     DOTFILES="$HOME/Programming/dotfiles"
     fetch_dotfiles
@@ -130,6 +136,7 @@ setup_mac() {
     floating-notes/build.sh
     uv run floating-notes/setup_obsidian.py "$vault"
     build_hammerspoon2
+    install_kobodraw
 }
 
 case "${1:-}" in
