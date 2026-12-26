@@ -10,25 +10,29 @@ On a new Mac:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/Glyphack/dotfiles/master/scripts/install.sh)"
 ```
 
-On a current Mac:
+This gets mise and the dotfiles too. From then on, run the rest in `~/Programming/dotfiles`.
+
+To bring a Mac up to date with the dotfiles:
 
 ```bash
-./scripts/setup.sh
+mise run setup
 ```
 
-The configs are linked with [mise](https://mise.jdx.dev/dotfiles.html) from the lists in `mise.toml` and `mise.personal.toml`.
-This replaces the files that are there.
+Install [koreader](https://koreader.rocks/) plugins
+
+```bash
+mise run koreader
+```
+
+To do everything for a new Mac again:
+
+```bash
+mise run install
+```
+
+The configs are linked with [mise](https://mise.jdx.dev/dotfiles.html).
 
 On another computer, Mac or Linux, for only the shell, Neovim and the Mac shortcuts:
-
-```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/Glyphack/dotfiles/master/scripts/setup.sh)" -- --guest
-```
-
-It needs no admin rights and links only what is in `mise.toml`, so not the git config.
-It replaces the configs that are there, without a backup.
-Run it again to update. Edits you made stay.
-To remove the links, run `mise dot unapply` in `~/Programming/dotfiles`.
 
 ## Secrets
 

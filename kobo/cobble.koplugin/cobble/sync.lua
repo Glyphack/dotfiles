@@ -5,11 +5,11 @@ local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local util = require("util")
 
-local Epub = require("readlater.epub")
-local Highlights = require("readlater.highlights")
-local Kodoc = require("readlater.kodoc")
-local Library = require("readlater.library")
-local Server = require("readlater.server")
+local Epub = require("cobble.epub")
+local Highlights = require("cobble.highlights")
+local Kodoc = require("cobble.kodoc")
+local Library = require("cobble.library")
+local Server = require("cobble.server")
 
 local Sync = {}
 
@@ -75,7 +75,7 @@ local function guarded(run, record, fn)
     if type(err) == "table" and err.sync_stop then
         error(err, 0)
     elseif not ok then
-        logger.warn("readlater: sync:", err)
+        logger.warn("cobble: sync:", err)
         run.confirmed[record.id] = nil
         problem(run, record, "A fault in the plugin (" .. tostring(err):match("^[^\n]*") .. ")")
     end

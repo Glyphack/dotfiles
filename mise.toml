@@ -14,6 +14,16 @@ min_version = "2026.11.9"
 # Linked file by file, because Neovim keeps its lazy-lock.json in there
 "~/.config/nvim" = { source = "nvim", mode = "symlink-each" }
 
+[tasks.install]
+description = "Set up a new Mac: apps, dotfiles, GitHub login"
+raw = true
+run = "scripts/install.sh"
+
+[tasks.setup]
+description = "Bring this Mac up to date with the dotfiles"
+raw = true
+run = "scripts/setup.sh"
+
 [tasks.hs2-build]
 description = "Make the Hammerspoon 2 config in hammerspoon2/build"
 dir = "{{config_root}}/hammerspoon2"
@@ -24,10 +34,15 @@ run = [
     "tsc -p Spoons/Clay/helper",
 ]
 
-[tasks.sync-kobo]
-description = "Copy the KOReader plugins to the Kobo plugged in over USB"
+[tasks.koreader]
+description = "Install Cobble on this Mac and the KOReader plugins on the Kobo plugged in over USB"
 env = { KOBO = "/Volumes/KOBOeReader" }
 run = '''
+mkdir -p "$HOME/.local/bin"
+go build -C cobble/server -o "$HOME/.local/bin/cobble" .
+echo "Installed Cobble"
+# Hammerspoon starts the new one.
+pkill -x cobble || true
 plugins="$KOBO/.adds/koreader/plugins"
 if [ ! -d "$plugins" ]; then
   echo "Could not find $plugins. Plug in the Kobo and try again." >&2

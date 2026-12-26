@@ -40,33 +40,6 @@ interface Position {
 	at: string;
 }
 
-const BASE = `${ROOT}/Reading.base`;
-const BASE_TEXT = `filters:
-  and:
-    - file.ext == "md"
-    - source
-properties:
-  note.title:
-    displayName: Title
-  note.site:
-    displayName: Site
-views:
-${FOLDERS.map(
-	(folder) => `  - type: cards
-    name: ${folder}
-    filters:
-      and:
-        - file.inFolder("${ROOT}/${folder}")
-    order:
-      - note.title
-      - note.site
-    sort:
-      - property: file.ctime
-        direction: DESC
-    image: note.image
-`,
-).join('')}`;
-
 export class Reading {
 	readonly app: App;
 	readonly links: Links;
@@ -109,7 +82,7 @@ export class Reading {
 		this.plugin.registerEvent(
 			workspace.on('receive-text-menu' as 'url-menu', addItem),
 		);
-		workspace.onLayoutReady(() => this.try('start the reading list', this.watch()));
+		workspace.onLayoutReady(() => this.watch());
 	}
 
 	try(what: string, work: Promise<unknown>): void {
@@ -138,13 +111,7 @@ export class Reading {
 	}
 
 	// Before the layout is ready every file in the vault is announced as new.
-	private async watch(): Promise<void> {
-		for (const folder of [...FOLDERS.map((name) => `${ROOT}/${name}`), HIGHLIGHTS]) {
-			await ensureFolder(this.app, folder);
-		}
-		if (!(await this.app.vault.adapter.exists(BASE))) {
-			await this.app.vault.create(BASE, BASE_TEXT);
-		}
+	private watch(): void {
 		const { metadataCache, vault } = this.app;
 		this.plugin.registerEvent(
 			metadataCache.on('changed', (file) => {

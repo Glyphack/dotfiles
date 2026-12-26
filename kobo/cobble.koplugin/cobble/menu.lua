@@ -5,10 +5,10 @@ local UIManager = require("ui/uimanager")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
-local Library = require("readlater.library")
-local Server = require("readlater.server")
-local Sync = require("readlater.sync")
-local SyncUI = require("readlater.sync_ui")
+local Library = require("cobble.library")
+local Server = require("cobble.server")
+local Sync = require("cobble.sync")
+local SyncUI = require("cobble.sync_ui")
 
 local Menu = {}
 

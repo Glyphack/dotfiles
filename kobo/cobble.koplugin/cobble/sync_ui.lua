@@ -11,10 +11,10 @@ local logger = require("logger")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
-local Kodoc = require("readlater.kodoc")
-local Library = require("readlater.library")
-local Server = require("readlater.server")
-local Sync = require("readlater.sync")
+local Kodoc = require("cobble.kodoc")
+local Library = require("cobble.library")
+local Server = require("cobble.server")
+local Sync = require("cobble.sync")
 
 local SyncUI = {}
 
@@ -104,7 +104,7 @@ function SyncUI.engine(plugin, ctx)
         plugin.ui.file_chooser:refreshPath()
     end
     if not ok then
-        logger.err("readlater: the sync failed:", report)
+        logger.err("cobble: the sync failed:", report)
         return nil, T(_("The sync stopped on a fault in the plugin. What was done so far is saved.\n\n%1"),
             tostring(report):match("^[^\n]*"))
     end

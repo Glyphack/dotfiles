@@ -59,6 +59,9 @@ function useExternalMonitor(): void {
 	external.setPrimary();
 }
 
+// The console hides messages below this level: 10 is debug, 20 info, 30 warning, 40 error.
+const CONSOLE_LOG_LEVEL = 20;
+
 const HOME_WIFI = "tardis";
 const HUE_LIGHTS_ON_START_HOUR = 18;
 const HUE_LIGHTS_ON_END_HOUR = 23;
@@ -123,6 +126,16 @@ async function onWake(event: HSPowerEvent): Promise<void> {
 }
 
 export function configure(clay: Clay): void {
+	// Hammerspoon has no function to change this setting.
+	Tasks.run({
+		path: "/usr/bin/defaults",
+		args: ["write", hs.appinfo.bundleIdentifier, "minimumLogLevel", "-int", `${CONSOLE_LOG_LEVEL}`],
+	}, (result) => {
+		if (!result.ok) {
+			log.w(`setting the console log level failed: ${result.message}`);
+		}
+	});
+
 	clay.map(clay.HYPER, "u", () => {
 		clay.focus.launchOrFocusOrRotate({ app: "org.qutebrowser.qutebrowser" });
 	}, "qutebrowser");

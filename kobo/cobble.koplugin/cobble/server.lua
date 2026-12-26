@@ -7,8 +7,8 @@ local socket = require("socket")
 local ssl = require("ssl")
 local time = require("ui/time")
 
-local Highlights = require("readlater.highlights")
-local Library = require("readlater.library")
+local Highlights = require("cobble.highlights")
+local Library = require("cobble.library")
 
 local Server = {}
 Server.__index = Server

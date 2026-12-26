@@ -11,8 +11,8 @@ local lfs = require("libs/libkoreader-lfs")
 local realpath = require("ffi/util").realpath
 local util = require("util")
 
-local Epub = require("readlater.epub")
-local Highlights = require("readlater.highlights")
+local Epub = require("cobble.epub")
+local Highlights = require("cobble.highlights")
 
 local Kodoc = {}
 

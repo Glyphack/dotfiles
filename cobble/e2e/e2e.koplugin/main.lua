@@ -39,8 +39,8 @@ end
 
 local function tap(ui, ...)
     local items = {}
-    ui.readlater:addToMainMenu(items)
-    local item = items.readlater
+    ui.cobble:addToMainMenu(items)
+    local item = items.cobble
     for _, name in ipairs({ ... }) do
         local found
         for _, entry in ipairs(item.sub_item_table or item.sub_item_table_func()) do

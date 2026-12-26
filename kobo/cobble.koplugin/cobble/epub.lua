@@ -5,7 +5,7 @@ local Archiver = require("ffi/archiver")
 local sha2 = require("ffi/sha2")
 local util = require("util")
 
-local Server = require("readlater.server")
+local Server = require("cobble.server")
 
 local Epub = {}
 

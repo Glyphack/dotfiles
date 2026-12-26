@@ -213,7 +213,7 @@ func (s *server) pairResult(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) pairDialog() {
-	fmt.Println("Pairing is open for three minutes. On the Kobo: Read later, Settings, Pair with your computer.")
+	fmt.Println("Pairing is open for three minutes. On the Kobo: Cobble, Settings, Pair with your computer.")
 	for lines := bufio.NewScanner(os.Stdin); lines.Scan(); {
 		fmt.Println(s.pairAnswer(lines.Text()))
 	}

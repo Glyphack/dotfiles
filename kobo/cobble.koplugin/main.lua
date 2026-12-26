@@ -10,16 +10,16 @@ local function pin_to_tools()
     local util = require("util")
     for __, name in ipairs({ "ui/elements/filemanager_menu_order", "ui/elements/reader_menu_order" }) do
         local tools = require(name).tools
-        if not util.arrayContains(tools, "readlater") then
+        if not util.arrayContains(tools, "cobble") then
             -- The file once more, because plugins change the loaded order.
             local first = dofile(package.searchpath(name, package.path)).tools[1]
-            table.insert(tools, util.arrayContains(tools, first) or 1, "readlater")
+            table.insert(tools, util.arrayContains(tools, first) or 1, "cobble")
         end
     end
 end
 
-local ReadLater = WidgetContainer:extend{
-    name = "readlater",
+local Cobble = WidgetContainer:extend{
+    name = "cobble",
     is_doc_only = false,
 }
 
@@ -39,10 +39,10 @@ local function send_before_sleep()
         if waiting then
             return
         end
-        local plugin, sent = ReadLater.newest, false
+        local plugin, sent = Cobble.newest, false
         -- It sleeps already when a charger is plugged in.
         if plugin and not Device.screen_saver_mode then
-            sent = plugin:guarded(false, function() return require("readlater.sync_ui").before_sleep(plugin) end)
+            sent = plugin:guarded(false, function() return require("cobble.sync_ui").before_sleep(plugin) end)
         end
         if not sent or Device.is_cover_closed then
             replaced()
@@ -56,9 +56,9 @@ local function send_before_sleep()
     end
 end
 
-function ReadLater:init()
+function Cobble:init()
     -- KOReader makes a new instance on every switch between the file browser and a book.
-    ReadLater.newest = self
+    Cobble.newest = self
     pin_to_tools()
     send_before_sleep()
     self:onDispatcherRegisterActions()
@@ -66,18 +66,18 @@ function ReadLater:init()
     self.ui.menu:registerToMainMenu(self)
 end
 
-function ReadLater:onCloseWidget()
-    if ReadLater.newest == self then
-        ReadLater.newest = nil
+function Cobble:onCloseWidget()
+    if Cobble.newest == self then
+        Cobble.newest = nil
     end
 end
 
-function ReadLater:add_link_button()
+function Cobble:add_link_button()
     local link = self.ui.link
     if not link then
         return
     end
-    link:addToExternalLinkDialog("27_readlater", function(this, link_url)
+    link:addToExternalLinkDialog("27_cobble", function(this, link_url)
         return {
             text = _("Save to Obsidian"),
             show_in_dialog_func = function(url)
@@ -85,68 +85,68 @@ function ReadLater:add_link_button()
             end,
             callback = function()
                 UIManager:close(this.external_link_dialog)
-                self:guarded(true, function() require("readlater.menu").save_link(self, link_url) end)
+                self:guarded(true, function() require("cobble.menu").save_link(self, link_url) end)
             end,
         }
     end)
 end
 
-function ReadLater:onDispatcherRegisterActions()
+function Cobble:onDispatcherRegisterActions()
     require("dispatcher"):registerAction("readlater_sync", {
         category = "none",
-        event = "ReadLaterSync",
-        title = _("Read later: sync"),
+        event = "CobbleSync",
+        title = _("Cobble: sync"),
         general = true,
     })
 end
 
-function ReadLater:guarded(say, action)
+function Cobble:guarded(say, action)
     local ok, result = xpcall(action, debug.traceback)
     if ok then
         return result
     end
-    logger.err("readlater:", result)
+    logger.err("cobble:", result)
     if say then
         UIManager:show(InfoMessage:new{
-            text = T(_("The Read later plugin hit a fault.\n\n%1"), tostring(result):match("^[^\n]*")),
+            text = T(_("The Cobble plugin hit a fault.\n\n%1"), tostring(result):match("^[^\n]*")),
         })
     end
 end
 
-function ReadLater:onReadLaterSync()
-    self:guarded(true, function() require("readlater.sync_ui").run(self) end)
+function Cobble:onCobbleSync()
+    self:guarded(true, function() require("cobble.sync_ui").run(self) end)
     return true
 end
 
 -- A moment later, so the page shows first.
-function ReadLater:onReaderReady()
+function Cobble:onReaderReady()
     UIManager:scheduleIn(0.5, function()
         if self.ui and self.ui.document then
-            self:guarded(false, function() require("readlater.sync_ui").opened(self) end)
+            self:guarded(false, function() require("cobble.sync_ui").opened(self) end)
         end
     end)
 end
 
-function ReadLater:onAnnotationsModified()
-    self:guarded(false, function() require("readlater.sync_ui").send_soon(self, true) end)
+function Cobble:onAnnotationsModified()
+    self:guarded(false, function() require("cobble.sync_ui").send_soon(self, true) end)
 end
 
-function ReadLater:onCloseDocument()
-    self:guarded(false, function() require("readlater.sync_ui").closed(self) end)
+function Cobble:onCloseDocument()
+    self:guarded(false, function() require("cobble.sync_ui").closed(self) end)
 end
 
-function ReadLater:onPageUpdate()
-    self:guarded(false, function() require("readlater.sync_ui").send_soon(self, false) end)
+function Cobble:onPageUpdate()
+    self:guarded(false, function() require("cobble.sync_ui").send_soon(self, false) end)
 end
 
-function ReadLater:addToMainMenu(menu_items)
-    menu_items.readlater = {
-        text = _("Read later"),
+function Cobble:addToMainMenu(menu_items)
+    menu_items.cobble = {
+        text = _("Cobble"),
         sorting_hint = "tools",
         sub_item_table_func = function()
-            return self:guarded(true, function() return require("readlater.menu").items(self) end) or {}
+            return self:guarded(true, function() return require("cobble.menu").items(self) end) or {}
         end,
     }
 end
 
-return ReadLater
+return Cobble
