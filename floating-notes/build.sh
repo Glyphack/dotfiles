@@ -28,7 +28,7 @@ PLIST="$NEW/Contents/Info.plist"
 
 # -c shares the disk blocks with the original, so the copy takes almost no space.
 cp -Rc "$SOURCE" "$NEW"
-clang -dynamiclib -fobjc-arc -arch arm64 -arch x86_64 -framework Cocoa -o "$NEW/$LIBRARY" "$HERE/float.m"
+xcrun --sdk macosx clang -dynamiclib -fobjc-arc -arch arm64 -arch x86_64 -framework Cocoa -o "$NEW/$LIBRARY" "$HERE/float.m"
 
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$PLIST"
 plutil -replace CFBundleDisplayName -string "$NAME" "$PLIST"

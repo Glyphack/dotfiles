@@ -208,12 +208,13 @@ export function configure(clay: Clay): void {
 		}
 	}
 
-	// Set after the local config, so it wins over a shortcut on the same keys there.
 	clay.map(clay.HYPER, "space", () => {
 		launcher.toggle();
-	}, "switch or open");
+	}, "launcher");
 
-	clay.showShortcuts();
+	clay.map(["cmd"], "space", () => {
+		launcher.toggle();
+	}, "launcher");
 
 	clay.autostart.launch([
 		"com.todoist.mac.Todoist",

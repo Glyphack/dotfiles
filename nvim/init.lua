@@ -71,7 +71,6 @@ vim.o.cursorline = true
 
 -- Minimal number of screen lines to keep above and below the cursor.
 vim.o.scrolloff = 999
-vim.o.scrolloffpad = 1
 
 -- spell checker
 vim.o.spell = true

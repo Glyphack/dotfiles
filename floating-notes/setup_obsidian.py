@@ -82,13 +82,28 @@ class NotesObsidian:
             process.wait(timeout=20)
 
     def _set_storage(self, key: str, value: str) -> None:
-        page = websocket.create_connection(self._page_url(), suppress_origin=True)
+        page = websocket.create_connection(self._page_url(), suppress_origin=True, timeout=START_TIMEOUT_SECONDS)
+        self._wait_until_loaded(page)
         code = f"localStorage.setItem({json.dumps(key)}, {json.dumps(value)}); localStorage.getItem({json.dumps(key)})"
-        page.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": code}}))
-        answer = json.loads(page.recv())
+        answer = self._evaluate(page, code)
         page.close()
         if answer["result"]["result"].get("value") != value:
             raise RuntimeError(f"Obsidian did not save the settings folder: {answer}")
+
+    def _wait_until_loaded(self, page: websocket.WebSocket) -> None:
+        """A new page is listed with its address while it is still empty, and
+        an empty page has no storage."""
+        deadline = time.monotonic() + START_TIMEOUT_SECONDS
+        while time.monotonic() < deadline:
+            answer = self._evaluate(page, "location.protocol")
+            if answer["result"]["result"].get("value") == "app:":
+                return
+            time.sleep(0.1)
+        raise TimeoutError("Notes Obsidian did not load its first page")
+
+    def _evaluate(self, page: websocket.WebSocket, code: str) -> dict:
+        page.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": code}}))
+        return json.loads(page.recv())
 
     def _page_url(self) -> str:
         deadline = time.monotonic() + START_TIMEOUT_SECONDS

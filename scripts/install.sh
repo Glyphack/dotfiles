@@ -4,22 +4,14 @@ set -euo pipefail
 
 REPO="Glyphack/dotfiles"
 DOTFILES="${DOTFILES:-$HOME/Programming/dotfiles}"
-CLAY_REPO="Glyphack/clay"
-CLAY_BIN="$HOME/.local/bin/clay"
+BREW="/opt/homebrew/bin/brew"
 SCRATCH_REPO="Glyphack/scratch"
 
-install_clay() {
-    local asset="clay-darwin-arm64"
-    local url="https://github.com/$CLAY_REPO/releases/download/dev/$asset"
-    local tmp
-    tmp="$(mktemp -d)"
-    curl -fL --progress-bar -o "$tmp/$asset" "$url"
-    curl -fsSL -o "$tmp/$asset.sha256" "$url.sha256"
-    (cd "$tmp" && shasum -a 256 -c "$asset.sha256")
-    mkdir -p "$(dirname "$CLAY_BIN")"
-    install -m 755 "$tmp/$asset" "$CLAY_BIN"
-    rm -rf "$tmp"
-    "$CLAY_BIN" --no-interactive --profile install-apps
+install_homebrew() {
+    if [[ -x "$BREW" ]]; then
+        return
+    fi
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 }
 
 clone_dotfiles() {
@@ -51,11 +43,10 @@ clone_scratch() {
     gh repo clone "$SCRATCH_REPO" "$scratch"
 }
 
-install_clay
-eval "$(/opt/homebrew/bin/brew shellenv)"
+install_homebrew
+eval "$("$BREW" shellenv)"
 clone_dotfiles
 "$DOTFILES/scripts/setup.sh"
-"$CLAY_BIN" --no-interactive --profile current-mac
 connect_github
 clone_scratch
 exec fish
