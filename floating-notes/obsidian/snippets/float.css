@@ -1,27 +1,35 @@
-/* Leaves only the note on screen, with an empty strip above it. */
+/* Leaves only the note on screen, with its title in a strip above it. */
 .status-bar,
 .titlebar,
-.sidebar-toggle-button {
-  display: none !important;
-}
-
+.sidebar-toggle-button,
 .workspace-tab-header-container {
-  height: 22px !important;
-  border: none !important;
-  padding: 0 !important;
-  background: var(--background-primary) !important;
+  display: none !important;
 }
 
-.workspace-tab-header-container > * {
-  display: none !important;
+.mod-root .workspace-leaf-content {
+  padding-top: 38px;
+}
+
+/* The window buttons are on the left. The same space on the right keeps the title centered. */
+.inline-title {
+  position: fixed;
+  top: 0;
+  left: 80px;
+  right: 80px;
+  width: fit-content;
+  min-width: 40px;
+  max-width: calc(100% - 160px);
+  margin: 0 auto !important;
+  padding: 0 !important;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-text-size) !important;
+  line-height: 38px !important;
 }
 
 .workspace-leaf-content[data-type="markdown"] .cm-scroller,
 .workspace-leaf-content[data-type="markdown"] .markdown-preview-view {
   padding: 0 18px 18px !important;
-}
-
-.inline-title {
-  font-size: 1.15em;
-  margin-bottom: 0.4em;
 }

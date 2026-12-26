@@ -1,5 +1,6 @@
 import {
 	FileSystemAdapter,
+	MarkdownView,
 	Notice,
 	ObsidianProtocolData,
 	Platform,
@@ -212,6 +213,25 @@ export default class DotsPlugin extends Plugin {
 					});
 			},
 		});
+		this.registerEvent(
+			this.app.workspace.on('file-menu', (menu, file) => {
+				if (!(file instanceof TFile)) {
+					return;
+				}
+				const kind = file.extension === 'md' ? 'note' : 'file';
+				menu.addItem((item) =>
+					item
+						.setTitle(`Copy ${kind} to clipboard`)
+						.setIcon('clipboard-copy')
+						.setSection('info')
+						.onClick(() => {
+							this.copyContent(file).catch((error) => {
+								new Notice(`Failed to copy ${file.name}: ${message(error)}`);
+							});
+						}),
+				);
+			}),
+		);
 		this.addRibbonIcon('upload-cloud', 'Publish notes', () => this.syncToHugo());
 		this.app.workspace.onLayoutReady(async () => {
 			this.watchVault();
@@ -241,6 +261,25 @@ export default class DotsPlugin extends Plugin {
 		this.hugoSync.publishAll().catch((error) => {
 			new Notice(`Failed to publish notes: ${message(error)}`);
 		});
+	}
+
+	private async copyContent(file: TFile) {
+		// The editor writes to the file a few seconds after the last key press.
+		for (const { view } of this.app.workspace.getLeavesOfType('markdown')) {
+			if (view instanceof MarkdownView && view.file === file) {
+				await view.save();
+			}
+		}
+		const data = await this.app.vault.readBinary(file);
+		let text: string;
+		try {
+			text = new TextDecoder('utf-8', { fatal: true }).decode(data);
+		} catch {
+			new Notice(`${file.name} is not a text file, so it was not copied.`);
+			return;
+		}
+		await navigator.clipboard.writeText(text);
+		new Notice(`Copied ${file.name} to clipboard.`);
 	}
 
 	private async postToX(text: string) {

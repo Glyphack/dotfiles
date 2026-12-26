@@ -32,7 +32,7 @@ const MODE_TRIES = 50;
 const MODE_RETRY_MS = 20;
 const PAINT_DELAY_MS = 50;
 const SCROLL_SETTLE_MS = 300;
-const SAVE_DELAY_MS = 3000;
+const SAVE_EVERY_MS = 5000;
 const FLASH_MS = 2000;
 const SELECT_DELAY_MS = 200;
 const BAR_GAP_PX = 8;
@@ -90,7 +90,7 @@ export class ReadingView {
 	private bar: HTMLElement | null = null;
 
 	private readonly paintSoon = debounce(() => void this.paintAll(), PAINT_DELAY_MS, true);
-	private readonly saveSoon = debounce(() => this.savePositions(), SAVE_DELAY_MS, true);
+	private readonly saveSoon = debounce(() => this.savePositions(), SAVE_EVERY_MS, false);
 
 	constructor(private readonly reading: Reading) {
 		this.app = reading.app;
@@ -111,9 +111,6 @@ export class ReadingView {
 		plugin.register(() => void this.savePositions());
 		// The phone stops the app soon after you leave it.
 		plugin.registerDomEvent(document, 'visibilitychange', () => void this.savePositions());
-		plugin.registerEvent(
-			workspace.on('quit', (tasks) => tasks.addPromise(this.savePositions())),
-		);
 		plugin.register(() => this.buttons.forEach((button) => button.remove()));
 
 		plugin.registerMarkdownPostProcessor((el, context) => this.onRender(el, context));

@@ -6,7 +6,6 @@ min_version = "2026.11.9"
 "~/.config/fish" = { source = "fish" }
 "~/.config/wezterm" = { source = "wezterm" }
 "~/.config/mise" = { source = "mise" }
-"~/.config/rumdl" = { source = "rumdl" }
 "~/.config/karabiner" = { source = "karabiner/config" }
 "~/.config/fd/ignore" = { source = "fd/ignore" }
 "~/.config/Hammerspoon2" = { source = "hammerspoon2/build" }

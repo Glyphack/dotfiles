@@ -1,3 +1,4 @@
+import { closeConsoleBehind } from "../Spoons/Clay/console";
 import { logger } from "../Spoons/Clay/log";
 import { onShutdown } from "../Spoons/Clay/on_shutdown";
 
@@ -339,6 +340,7 @@ export abstract class Panel {
 
 	// Puts the window on screen and gives it the keyboard.
 	takeKeyboard(): void {
+		closeConsoleBehind();
 		this.window?.allowKeyboardFocus(true).show();
 		this.onScreen = true;
 		this.asked = true;

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file:; style-src 'unsafe-inline' file:; script-src 'unsafe-inline' file:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; style-src 'unsafe-inline' file:; script-src 'unsafe-inline' file:">
 <title>Clipboard</title>
 <link rel="stylesheet" href="../ui/panel.css">
 <style>
@@ -43,6 +43,12 @@
   }
   .picture { flex: 1; min-width: 0; padding: 16px; display: grid; place-items: center; }
   .picture img { display: block; max-width: 100%; max-height: 100%; min-height: 0; border-radius: 5px; box-shadow: 0 0 0 1px var(--line); }
+  .files { flex: 1; min-width: 0; padding: 12px; overflow: auto; }
+  .file { display: flex; align-items: center; gap: 12px; padding: 6px; }
+  .file img { flex: none; width: 48px; height: 48px; }
+  .file .name { font-weight: 600; overflow-wrap: anywhere; }
+  .file .folder { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .file.missing { opacity: 0.5; }
   .about { flex: none; padding: 9px 18px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .about:empty { display: none; }
   [hidden] { display: none !important; }
@@ -86,6 +92,7 @@
       <div class="content">
         <div class="text" id="text"></div>
         <div class="picture" id="picture" hidden></div>
+        <div class="files" id="files" draggable="true" hidden></div>
       </div>
       <div class="about" id="about"></div>
     </div>
@@ -214,6 +221,7 @@
       if (!row) {
         return;
       }
+      this.root.draggable = row.kind === "files";
       this.root.style.transform = "translateY(" + (LIST_PADDING + index * ROW_HEIGHT) + "px)";
       if (this.id !== row.id) {
         this.id = row.id;
@@ -281,10 +289,14 @@
         return;
       }
       this.key = key;
-      const picture = rows.length === 1 && rows[0].kind === "picture" ? rows[0] : null;
+      const only = rows.length === 1 ? rows[0] : null;
+      const picture = only && only.kind === "picture" ? only : null;
+      const isFiles = Boolean(only) && only.kind === "files";
       byId("picture").hidden = !picture;
-      byId("text").hidden = Boolean(picture);
+      byId("files").hidden = !isFiles;
+      byId("text").hidden = Boolean(picture) || isFiles;
       byId("picture").replaceChildren();
+      byId("files").replaceChildren();
       if (picture) {
         this.showPicture(picture);
         return;
@@ -302,6 +314,28 @@
       image.src = pictureUrl(row.id, ".png");
       byId("picture").append(image);
       this.showAbout([row.app, row.title, ago(row.time)]);
+    },
+
+    showFiles({ ids, files, count }) {
+      if (ids.join(" ") !== this.key) {
+        return;
+      }
+      byId("files").replaceChildren(...files.map((file) => {
+        const root = element("div", file.isMissing ? "file missing" : "file");
+        const icon = new Image();
+        icon.alt = "";
+        icon.src = file.icon || "";
+        const text = element("div", "");
+        const name = element("div", "name");
+        name.textContent = file.name;
+        const folder = element("div", "folder");
+        folder.textContent = file.isMissing ? "Not there any more" : file.folder;
+        text.append(name, folder);
+        root.append(icon, text);
+        return root;
+      }));
+      const [row] = selection.rows;
+      this.showAbout([row.app, plural(count, "file"), ago(row.time)]);
     },
 
     showText(payload) {
@@ -326,6 +360,7 @@
     clear() {
       this.key = "";
       byId("picture").replaceChildren();
+      byId("files").replaceChildren();
       byId("text").textContent = "";
       byId("about").textContent = "";
     },
@@ -502,13 +537,29 @@
     post({ type: "query", text: input.value, seq: state.sent });
   });
   document.addEventListener("keydown", onKey);
+  document.addEventListener("dragstart", (event) => {
+    const view = views.find((other) => other.root === event.target);
+    const id = view ? view.id : selection.ids[0];
+    event.dataTransfer.effectAllowed = "copy";
+    // A drag without any data does not start.
+    event.dataTransfer.setData("application/x-clipboard-item", id);
+    post({ type: "drag", id });
+  });
+  // The panel covers the middle of the screen, so it makes room for the drop.
+  document.addEventListener("dragleave", (event) => {
+    const isInside = event.clientX > 0 && event.clientY > 0 && event.clientX < innerWidth && event.clientY < innerHeight;
+    if (!isInside) {
+      post({ type: "close" });
+    }
+  });
+
   // Clicks beside the search box leave the keyboard there. Text in the preview
-  // can still be selected.
+  // can still be selected, and files can be dragged.
   document.addEventListener("mousedown", (event) => {
     if (menu.isOpen && !event.target.closest("#menu")) {
       menu.close();
     }
-    if (!event.target.closest("input, #text")) {
+    if (!event.target.closest("input, #text, [draggable=true]")) {
       event.preventDefault();
     }
   });
@@ -536,6 +587,10 @@
 
     preview(payload) {
       preview.showText(payload);
+    },
+
+    showFiles(payload) {
+      preview.showFiles(payload);
     },
 
     showStatus({ text }) {

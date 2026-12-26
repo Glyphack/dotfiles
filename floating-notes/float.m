@@ -8,8 +8,9 @@
 static const NSWindowCollectionBehavior kBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
                                                     NSWindowCollectionBehaviorFullScreenAuxiliary;
 
-static const CGFloat kDragStripHeight = 22;
+static const CGFloat kDragStripHeight = 38;
 static const CGFloat kResizeEdge = 4;
+static const CGFloat kDragDistance = 3;
 
 static void swizzle(Class cls, SEL original, SEL replacement) {
   Method from = class_getInstanceMethod(cls, original);
@@ -30,9 +31,6 @@ static void swizzle(Class cls, SEL original, SEL replacement) {
   }
   self.level = NSFloatingWindowLevel;
   self.collectionBehavior = kBehavior;
-  for (NSWindowButton button = NSWindowCloseButton; button <= NSWindowZoomButton; button++) {
-    [self standardWindowButton:button].hidden = YES;
-  }
 }
 
 - (void)fn_makeKeyAndOrderFront:(id)sender {
@@ -49,6 +47,33 @@ static void swizzle(Class cls, SEL original, SEL replacement) {
 static BOOL hasOnlyCommand(NSEvent *event) {
   NSEventModifierFlags flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
   return (flags & ~NSEventModifierFlagCapsLock) == NSEventModifierFlagCommand;
+}
+
+static BOOL isOnWindowButton(NSEvent *event) {
+  for (NSWindowButton kind = NSWindowCloseButton; kind <= NSWindowZoomButton; kind++) {
+    NSButton *button = [event.window standardWindowButton:kind];
+    if (NSPointInRect([button convertPoint:event.locationInWindow fromView:nil], button.bounds)) {
+      return YES;
+    }
+  }
+  return NO;
+}
+
+// Waits until the mouse moves or its button is released. A plain click is given
+// back to the window, so that the title can be edited.
+static BOOL becomesDrag(NSEvent *down) {
+  NSPoint start = down.locationInWindow;
+  while (YES) {
+    NSEvent *next = [down.window nextEventMatchingMask:NSEventMaskLeftMouseUp | NSEventMaskLeftMouseDragged];
+    if (next.type == NSEventTypeLeftMouseUp) {
+      [NSApp postEvent:next atStart:YES];
+      return NO;
+    }
+    NSPoint now = next.locationInWindow;
+    if (hypot(now.x - start.x, now.y - start.y) >= kDragDistance) {
+      return YES;
+    }
+  }
 }
 
 // The app may not become the default app for a kind of link, such as obsidian://.
@@ -99,13 +124,13 @@ __attribute__((constructor)) static void start(void) {
   [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown
                                         handler:^NSEvent *(NSEvent *event) {
                                           NSWindow *window = event.window;
-                                          if (!window.canBecomeMainWindow) {
+                                          if (!window.canBecomeMainWindow || isOnWindowButton(event)) {
                                             return event;
                                           }
                                           CGFloat fromTop = NSHeight(window.frame) - event.locationInWindow.y;
                                           // The first few points are left alone, they resize the window.
                                           BOOL inStrip = fromTop > kResizeEdge && fromTop < kDragStripHeight;
-                                          if (!inStrip && !hasOnlyCommand(event)) {
+                                          if (!hasOnlyCommand(event) && !(inStrip && becomesDrag(event))) {
                                             return event;
                                           }
                                           [window performWindowDragWithEvent:event];

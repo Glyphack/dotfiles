@@ -54,6 +54,9 @@ class NotesObsidian:
         notes.mkdir(exist_ok=True)
         (notes / FIRST_NOTE).touch()
 
+    def write_style(self) -> None:
+        shutil.copytree(HERE / "obsidian/snippets", self.vault / CONFIG_DIR / "snippets", dirs_exist_ok=True)
+
     def use_own_config_dir(self) -> None:
         """Obsidian keeps the name of the settings folder in its browser
         storage, so the app is started once with no vault to write it there."""
@@ -117,7 +120,8 @@ def main() -> None:
 
     obsidian = NotesObsidian(vault)
     if obsidian.is_ready():
-        print(f"Notes Obsidian already uses {vault}")
+        obsidian.write_style()
+        print(f"Notes Obsidian already uses {vault}, updated its style")
         return
     obsidian.write_settings()
     obsidian.use_own_config_dir()

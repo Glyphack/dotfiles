@@ -6,6 +6,7 @@ import type { Recorder } from "./recorder";
 
 const MAX_TITLE = 160;
 const MAX_PREVIEW = 20000;
+const MAX_PREVIEW_FILES = 20;
 // Characters of a text that are looked at to make its title.
 const TITLE_SOURCE_LENGTH = 2000;
 // Seconds the other app gets to take the keyboard back before the paste.
@@ -14,6 +15,15 @@ const PASTE_DELAY = 0.08;
 const PASTE_INTERVAL = 0.02;
 const PASTE_TIMEOUT = 1;
 const ALERT_SECONDS = 2;
+// A web page can only drag text out of its window. macOS keeps what is dragged on
+// a pasteboard of its own, and this puts files on it while the drag is going on.
+const DRAG_SCRIPT = `
+	ObjC.import("AppKit")
+	function run(paths) {
+		const pb = $.NSPasteboard.pasteboardWithName($.NSPasteboardNameDrag)
+		pb.clearContents
+		pb.writeObjects($(paths.map(p => $.NSURL.fileURLWithPath(p))))
+	}`;
 
 export interface Row {
 	id: string;
@@ -22,6 +32,14 @@ export interface Row {
 	app?: string;
 	title: string;
 	isLink?: boolean;
+}
+
+export interface FilePreview {
+	name: string;
+	folder: string;
+	// picture of the file as Finder shows it
+	icon?: string;
+	isMissing: boolean;
 }
 
 export interface PanelParts {
@@ -38,8 +56,24 @@ function titleOf(text: string): string {
 	return Base.cut(start.replace(/\s+/g, " "), MAX_TITLE)[0];
 }
 
+function nameOf(path: string): string {
+	return path.match(/([^/]+)\/*$/)?.[1] ?? path;
+}
+
+function filePreviewOf(path: string): FilePreview {
+	const name = nameOf(path);
+	const home = `${hs.fs.homeDirectory()}/`;
+	const folder = path.slice(0, -name.length);
+	return {
+		name,
+		folder: folder.startsWith(home) ? `~/${folder.slice(home.length)}` : folder,
+		icon: HSImage.iconForFile(path)?.toDataURL() ?? undefined,
+		isMissing: !hs.fs.exists(path),
+	};
+}
+
 function fileTitleOf(files: string[]): string {
-	const name = files[0].match(/([^/]+)\/*$/)?.[1] ?? files[0];
+	const name = nameOf(files[0]);
 	return files.length === 1 ? name : `${name} and ${files.length - 1} more`;
 }
 
@@ -78,6 +112,9 @@ export class Panel extends Base {
 			this.copy(message.ids as string[]);
 			this.pasteWhenBack();
 		},
+		drag: (message: PageMessage) => {
+			this.dragFiles(message.id as string);
+		},
 		delete: (message: PageMessage) => {
 			this.history.remove(message.ids as string[]);
 		},
@@ -115,6 +152,12 @@ export class Panel extends Base {
 	}
 
 	sendPreview(ids: string[]): void {
+		const item = ids.length === 1 ? this.history.find(ids[0]) : undefined;
+		if (item?.kind === "files") {
+			const files = item.files.slice(0, MAX_PREVIEW_FILES).map(filePreviewOf);
+			this.sendToPage("showFiles", { ids, files, count: item.files.length });
+			return;
+		}
 		const text = this.history.joinedText(ids);
 		const [shown, isCut] = Base.cut(text, MAX_PREVIEW);
 		this.sendToPage("preview", { ids, text: shown, isCut, length: [...text].length });
@@ -122,6 +165,24 @@ export class Panel extends Base {
 
 	showStatus(text: string): void {
 		this.sendToPage("showStatus", { text });
+	}
+
+	// Makes the drag that the page just started carry the files of an item.
+	dragFiles(id: string): void {
+		const item = this.history.find(id);
+		if (item?.kind !== "files") {
+			return;
+		}
+		const files = item.files.filter((path) => hs.fs.exists(path));
+		if (files.length === 0) {
+			this.showStatus("The file is not there any more");
+			return;
+		}
+		Tasks.run({ path: "/usr/bin/osascript", args: ["-l", "JavaScript", "-e", DRAG_SCRIPT, ...files] }, (result) => {
+			if (!result.ok) {
+				hs.ui.alert(`The file could not be dragged: ${result.message}`).duration(ALERT_SECONDS).show();
+			}
+		});
 	}
 
 	// Copies one item as it is, and the texts of several items as one text.

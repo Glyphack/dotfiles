@@ -1,3 +1,4 @@
+import { closeConsoleBehind } from "./console";
 import type { DefineLanguage, HelperQuestion, HelperRequest } from "./helper/messages";
 import { logger } from "./log";
 import { onShutdown } from "./on_shutdown";
@@ -435,11 +436,6 @@ export class Define {
 		return window;
 	}
 
-	// The panel as hs.window sees it, or null while it is hidden.
-	hswindow(): HSWindow | null {
-		return hs.application.fromPID(hs.appinfo.pid)?.getWindow(PANEL_TITLE) ?? null;
-	}
-
 	show(): void {
 		const window = this.window ?? this.createPanel();
 		this.previousWindow = hs.window.focusedWindow();
@@ -455,13 +451,10 @@ export class Define {
 			w: width,
 			h: height,
 		});
+		closeConsoleBehind();
 		window.show();
 		// Typing reaches the panel only once Hammerspoon is the active app.
-		const panel = this.hswindow();
-		if (!panel) {
-			log.w("the panel is not among Hammerspoon's windows, so it was not focused");
-		}
-		panel?.focus();
+		hs.application.fromPID(hs.appinfo.pid)?.setFrontmost();
 		this.sendToPage("onShow", this.pageOptions());
 		// The first request to a new helper is slow, so it gets one before a word is typed.
 		this.helper.ask(this.request({ id: 0, type: "warm" }));
@@ -479,9 +472,8 @@ export class Define {
 	}
 
 	isFocused(): boolean {
-		const panel = this.hswindow();
 		const focused = hs.window.focusedWindow();
-		return panel !== null && focused !== null && panel.id === focused.id;
+		return focused?.pid === hs.appinfo.pid && focused.title === PANEL_TITLE;
 	}
 
 	// Hides the panel only when it is focused, otherwise brings it to the front.

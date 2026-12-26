@@ -57,10 +57,18 @@ export const NotesApp = {
 		return new HSRect(area.x + area.w - SIZE.w - MARGIN.right, area.y + MARGIN.top, SIZE.w, SIZE.h);
 	},
 
+	// macOS ignores hide() and unhide() for an app without a Dock icon, but it
+	// follows isHidden. focus() is not used because it acts on the window again
+	// after 0.3 seconds, which shows an app that was hidden in the meantime.
 	show(win: HSWindow, screen: HSScreen): void {
-		win.application?.unhide();
+		const app = win.application;
+		if (!app) {
+			return;
+		}
+		app.isHidden = false;
 		win.moveAndResize(this.frameOn(screen), 0);
-		win.focus();
+		win.becomeMain();
+		app.setFrontmost();
 	},
 
 	launch(screen: HSScreen): void {
@@ -102,14 +110,15 @@ export const NotesApp = {
 			return;
 		}
 		const win = this.window();
-		if (!win) {
+		const app = win?.application;
+		if (!win || !app) {
 			this.launch(screen);
 			return;
 		}
 
 		this.rememberFrame(win);
 		if (win.isFocused) {
-			win.application?.hide();
+			app.isHidden = true;
 			return;
 		}
 		this.show(win, screen);
