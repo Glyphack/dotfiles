@@ -5,29 +5,38 @@ function fish_prompt
     if test "$PWD" = "$HOME"
         echo -n '~'
     else
-        echo -n (basename "$PWD")
+        echo -n (path basename -- $PWD)
     end
     set_color normal
 
-    set -l branch (command git symbolic-ref --short HEAD 2>/dev/null)
-    if test -n "$branch"
-        set_color --bold magenta
-        echo -n " on $branch"
-        set_color normal
-    else
-        set -l sha (command git rev-parse --short HEAD 2>/dev/null)
-        if test -n "$sha"
-            set_color --bold green
-            echo -n " ($sha)"
+    set -l git_dir (__prompt_git_dir)
+    set -l branch
+    set -l head
+    test -n "$git_dir"; and read head <$git_dir/HEAD
+    string match -rq "^ref: refs/heads/(?<branch>.+)" -- $head
+    if test -n "$git_dir"
+        if test "$branch" = .invalid
+            set branch (command git symbolic-ref --short HEAD 2>/dev/null)
+        end
+        if test -n "$branch"
+            set_color --bold magenta
+            echo -n " on $branch"
+            set_color normal
+        else
+            set -l sha (string sub -l 7 -- $head)
+            if test -n "$sha"
+                set_color --bold green
+                echo -n " ($sha)"
+                set_color normal
+            end
+        end
+
+        set -l state (__prompt_git_state $git_dir)
+        if test -n "$state"
+            set_color --bold yellow
+            echo -n " $state"
             set_color normal
         end
-    end
-
-    set -l state (__prompt_git_state)
-    if test -n "$state"
-        set_color --bold yellow
-        echo -n " $state"
-        set_color normal
     end
 
     if test "$CMD_DURATION" -gt 2000
@@ -46,10 +55,7 @@ function fish_prompt
     echo
 end
 
-function __prompt_git_state
-    set -l git_dir (command git rev-parse --git-dir 2>/dev/null)
-    test -z "$git_dir"; and return
-
+function __prompt_git_state -a git_dir
     if test -d "$git_dir/rebase-merge" -o -d "$git_dir/rebase-apply"
         echo REBASING
     else if test -f "$git_dir/MERGE_HEAD"
@@ -71,5 +77,25 @@ function __prompt_duration -a ms
         echo -n {$m}m{$rem}s
     else
         echo -n {$s}s
+    end
+end
+
+function __prompt_git_dir
+    set -q GIT_DIR; and echo $GIT_DIR; and return
+    set -l dir $PWD
+    while true
+        if test -d $dir/.git
+            echo $dir/.git
+            return
+        end
+        if test -f $dir/.git
+            read -l line <$dir/.git
+            set -l target (string replace -r '^gitdir: ' '' -- $line)
+            string match -q '/*' -- $target; or set target $dir/$target
+            echo $target
+            return
+        end
+        test $dir = /; and return 1
+        set dir (path dirname -- $dir)
     end
 end

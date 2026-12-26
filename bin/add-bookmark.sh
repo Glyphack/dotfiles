@@ -12,17 +12,10 @@ URL=$1
 TAG=$2
 API_KEY=$(security find-generic-password -a "glyphack" -s "readwise_api" -w)
 
-
-if [ -n "$TAG" ]; then
-  TAGS="[\"$TAG\"]"
-else
-  TAGS="[]"
-fi
-
 RESPONSE=$(curl -s --request POST --url https://readwise.io/api/v3/save/ \
   -H "Authorization: Token ${API_KEY}" \
   -H "Content-Type: application/json" \
-  --data "{\"url\": \"$URL\", \"tags\": $TAGS}")
+  --data "$(jq -n --arg url "$URL" --arg tag "$TAG" '{url: $url, tags: (if $tag == "" then [] else [$tag] end)}')")
 
 echo $RESPONSE
 

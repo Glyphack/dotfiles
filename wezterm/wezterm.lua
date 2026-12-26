@@ -23,16 +23,9 @@ config.bidi_enabled = false
 config.bidi_direction = "AutoLeftToRight"
 config.window_decorations = "RESIZE"
 
-local img_background = {
-	source = {
-		File = wezterm.home_dir .. "/Programming/dotfiles/wallpapers/e9drzv651to21.jpg",
-	},
-	hsb = { brightness = 0.5 },
-}
 local appearance = wezterm.gui.get_appearance()
 
 if appearance:find("Dark") then
-	-- config.background = { img_background }
 	config.color_scheme = "flexoki-dark"
 else
 	config.color_scheme = "Solarized Light (Gogh)"
@@ -47,12 +40,11 @@ if #wezterm.glob(mise_fish) > 0 then
 	config.set_environment_variables = { SHELL = shell }
 end
 
-local run_child_process = function(cmd)
-	local process_args = { shell, "-c", cmd }
-	local success, stdout, stderr = wezterm.run_child_process(process_args)
+local function run_child_process(args)
+	local success, stdout, stderr = wezterm.run_child_process(args)
 
 	if not success then
-		wezterm.log_error("Child process '" .. cmd .. "' failed with stderr: '" .. stderr .. "'")
+		wezterm.log_error("Child process '" .. table.concat(args, " ") .. "' failed with stderr: '" .. stderr .. "'")
 	end
 	return stdout
 end
@@ -72,18 +64,24 @@ local function get_workspace_choices()
 end
 
 local function kill_workspace_panes(workspace_name)
-	local stdout = run_child_process("wezterm cli list --format json")
-	local json = wezterm.json_parse(stdout)
-	for _, p in ipairs(json) do
-		if p.workspace == workspace_name then
-			run_child_process("wezterm cli kill-pane --pane-id=" .. p.pane_id)
+	local pane_ids = {}
+	for _, mux_window in ipairs(wezterm.mux.all_windows()) do
+		if mux_window:get_workspace() == workspace_name then
+			for _, tab in ipairs(mux_window:tabs()) do
+				for _, pane in ipairs(tab:panes()) do
+					table.insert(pane_ids, pane:pane_id())
+				end
+			end
 		end
+	end
+
+	for _, pane_id in ipairs(pane_ids) do
+		run_child_process({ wezterm.executable_dir .. "/wezterm", "cli", "kill-pane", "--pane-id=" .. pane_id })
 	end
 end
 
 local function pick_directory_and_switch(win, pane, callback)
-	local cmd = run_child_process("echo $FZF_ALT_C_COMMAND")
-	local stdout = run_child_process(cmd)
+	local stdout = run_child_process({ shell, "-c", "eval $FZF_ALT_C_COMMAND" })
 
 	local dirs = {}
 	local order = {}
@@ -142,24 +140,10 @@ local function switch_to_workspace_for_directory(win, pane, opts)
 	pick_directory_and_switch(win, pane, function(inner_win, inner_pane, cwd)
 		local name = workspace_name_for_directory(cwd)
 		inner_win:perform_action(act.SwitchToWorkspace({ name = name, spawn = { cwd = cwd } }), inner_pane)
-		if old_workspace and old_workspace ~= "" then
+		if old_workspace and old_workspace ~= "" and old_workspace ~= name then
 			kill_workspace_panes(old_workspace)
 		end
 	end)
-end
-
-local function copy_last_command_output(window, pane)
-	local zones = pane:get_semantic_zones("Output")
-	for i = #zones, 1, -1 do
-		local text = pane:get_text_from_semantic_zone(zones[i]):gsub("%s+$", "")
-		-- fish draws ⏎ after output that did not end with a newline
-		text = text:gsub("⏎$", "")
-		if text ~= "" then
-			window:copy_to_clipboard(text, "Clipboard")
-			return
-		end
-	end
-	window:toast_notification("wezterm", "No command output found", nil, 2000)
 end
 
 -- Selects the last typed command (the one being typed counts) in copy mode and copies it.
@@ -207,12 +191,6 @@ config.keys = {
 	},
 	{ key = "[", mods = "LEADER", action = act.ScrollToPrompt(-1), description = "Scroll to previous prompt" },
 	{ key = "]", mods = "LEADER", action = act.ScrollToPrompt(1), description = "Scroll to next prompt" },
-	{
-		key = "c",
-		mods = "CMD|SHIFT",
-		description = "Copy last command output to clipboard",
-		action = wezterm.action_callback(copy_last_command_output),
-	},
 	{
 		key = "i",
 		mods = "CMD|SHIFT",

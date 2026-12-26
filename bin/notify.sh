@@ -18,6 +18,9 @@ if [ -z "$DELAY" ] || [ -z "$MESSAGE" ]; then
   exit 1
 fi
 
-fish -c "ntfy '$DELAY' '$MESSAGE'"
+if ! fish -c 'ntfy $argv' -- "$DELAY" "$MESSAGE"; then
+  echo "Notification not scheduled"
+  exit 1
+fi
 
 echo "Notification scheduled in $DELAY"

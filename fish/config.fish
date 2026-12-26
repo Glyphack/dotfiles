@@ -37,7 +37,6 @@ fish_add_path -g "$HOME/.rd/bin" \
     "/opt/homebrew/bin" \
     "$HOME_BIN" \
     "$DOTFILES_BIN" \
-    "$PYENV_ROOT/bin" \
     "$GOBIN" \
     "$RUST_HOME" \
     "$FLUTTER_PATH" \
@@ -49,11 +48,6 @@ fish_add_path -g "$HOME/.rd/bin" \
     "/usr/local/opt/fzf/bin" \
     "/Applications/WezTerm.app/Contents/MacOS" \
     "/usr/local/go/bin" \
-    "/usr/local/bin" \
-    "/usr/bin" \
-    "/bin" \
-    "/usr/sbin" \
-    "/sbin" \
     "/Applications/Obsidian.app/Contents/MacOS" \
     "$ANDROID_HOME/emulator" \
     "$ANDROID_HOME/platform-tools"
@@ -83,6 +77,5 @@ if status is-interactive
     bind -M insert \cf accept-autosuggestion
 end
 
-if test -x /opt/homebrew/bin/brew
-    eval "$(/opt/homebrew/bin/brew shellenv fish)"
-end
+# Needs the final PATH, so that the virtualenv comes first in it.
+on_pwd

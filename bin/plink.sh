@@ -67,7 +67,7 @@ else
 fi
 
 # Copy to clipboard
-echo "$NEW_LINK" | pbcopy
+printf '%s' "$NEW_LINK" | pbcopy
 
 # Paste at cursor
 osascript <<EOF

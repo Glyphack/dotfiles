@@ -17,13 +17,14 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-FISH_SHELL = "/opt/homebrew/bin/fish"
+FISH_SHELL = os.environ["HOMEBREW_PREFIX"] + "/bin/fish"
 
 
 def get_vault_path():
