@@ -1,0 +1,31 @@
+name: KOReader plugins
+
+on:
+  push:
+    branches: [master]
+    paths: ["kobo/**", ".github/workflows/koreader.yml"]
+
+permissions:
+  contents: write
+
+concurrency: koreader
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Zip the plugins and replace the ones in the release
+        working-directory: kobo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for plugin in *.koplugin; do
+            git log -1 --format="%cs %h" -- "$plugin" update.lua > "$plugin/version"
+            zip -qr "$plugin.zip" "$plugin"
+          done
+          gh release view koreader > /dev/null || gh release create koreader --title "KOReader plugins" \
+            --notes "The newest version of my KOReader plugins. Each one downloads its zip from here when I tap Update in its menu."
+          gh release upload koreader ./*.zip --clobber

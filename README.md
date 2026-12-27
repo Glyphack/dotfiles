@@ -24,6 +24,8 @@ Install [koreader](https://koreader.rocks/) plugins
 mise run koreader
 ```
 
+After that, "Update the plugin" in the menu of each plugin gets the newest version over Wi-Fi. GitHub makes it on every push to master that changes `kobo/`.
+
 To do everything for a new Mac again:
 
 ```bash

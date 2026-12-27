@@ -21,6 +21,7 @@ local logger = require("logger")
 local _ = require("gettext")
 local T = require("ffi/util").template
 local Dashboard = require("dashboard_picture")
+local PluginUpdate = require("dashboard_update")
 
 local MENU_ID = "ereader_dashboard"
 local IMAGE_PATH = DataStorage:getDataDir() .. "/ereader-dashboard.png"
@@ -341,7 +342,9 @@ function EreaderDashboard:addToMainMenu(menu_items)
                         text = result and result.message or _("No update has run yet."),
                     })
                 end,
+                separator = true,
             },
+            PluginUpdate.menu_item(self),
         },
     }
 end
