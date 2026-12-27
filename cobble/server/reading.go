@@ -25,7 +25,7 @@ const (
 	highlightsFolder = "Reading/Highlights"
 	booksFolder      = "Clippings"
 	linksFile        = "Reading/Links.md"
-	progressFile     = "Reading/progress.json"
+	progressFile     = "Reading/Progress.md"
 )
 
 type article struct {
@@ -281,6 +281,10 @@ func (v *vault) setProgress(url string, progress float64, at string) error {
 	if err != nil {
 		return missing("at")
 	}
+	// A longer key is no YAML, and then no position can be read.
+	if len(url) > 1000 {
+		return nil
+	}
 	_, folder, err := v.article(url)
 	if err != nil || folder == archiveFolder {
 		return err
@@ -302,15 +306,20 @@ func (v *vault) changePositions(change func(map[string]position)) error {
 		positions := parsePositions(text)
 		change(positions)
 		var out bytes.Buffer
-		json.Indent(&out, []byte(jsonOf(positions)), "", "\t")
-		return out.String() + "\n"
+		json.Indent(&out, []byte(jsonOf(positions)), "", "  ")
+		return "---\npositions: " + out.String() + "\n---\n" + text[len(frontMatter.FindString(text)):]
 	})
 }
 
 func parsePositions(text string) map[string]position {
-	positions := map[string]position{}
-	json.Unmarshal([]byte(text), &positions)
-	return positions
+	var properties struct{ Positions map[string]position }
+	if parts := frontMatter.FindStringSubmatch(text); parts != nil {
+		yaml.Unmarshal([]byte(parts[1]), &properties)
+	}
+	if properties.Positions == nil {
+		return map[string]position{}
+	}
+	return properties.Positions
 }
 
 // As JavaScript writes it, with & and < as they are.
