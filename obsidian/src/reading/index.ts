@@ -8,6 +8,8 @@ import {
 	Setting,
 	TAbstractFile,
 	TFile,
+	getFrontMatterInfo,
+	parseYaml,
 } from 'obsidian';
 import { editFile, ensureFolder, freePath } from '../vault';
 import {
@@ -29,7 +31,7 @@ const HIGHLIGHTS = `${ROOT}/Highlights`;
 const BOOKS = 'Clippings';
 const DRAWINGS_SEEN = 'dots-drawings-seen';
 const WORDS = `${ROOT}/Words.md`;
-const PROGRESS = `${ROOT}/progress.json`;
+const PROGRESS = `${ROOT}/Progress.md`;
 const INDEX_TRIES = 120;
 const INDEX_RETRY_MS = 500;
 
@@ -411,7 +413,7 @@ export class Reading {
 				change(positions);
 				return JSON.stringify(positions) === before
 					? text
-					: `${JSON.stringify(positions, null, '\t')}\n`;
+					: `---\n${JSON.stringify({ positions }, null, 2)}\n---\n${text.slice(getFrontMatterInfo(text).contentStart)}`;
 			}),
 		);
 	}
@@ -423,7 +425,10 @@ function folderOf(path: string): Folder | null {
 
 function parsePositions(text: string): Record<string, Position> {
 	try {
-		return (JSON.parse(text) ?? {}) as Record<string, Position>;
+		const properties = parseYaml(getFrontMatterInfo(text).frontmatter) as {
+			positions?: Record<string, Position>;
+		} | null;
+		return properties?.positions ?? {};
 	} catch {
 		return {};
 	}
