@@ -64,8 +64,11 @@ export default class DotsPlugin extends Plugin {
 			DEFAULT_SETTINGS,
 			(await this.loadData()) as Partial<DotsSettings>,
 		);
-		this.hugoSync = new HugoSync(this.app, () => this.settings, () =>
-			this.loadExifTool(),
+		this.hugoSync = new HugoSync(
+			this.app,
+			() => this.settings,
+			() => this.loadExifTool(),
+			() => this.reading.favorites(),
 		);
 		this.hugoSync.removeLegacyManifest().catch((error) => {
 			console.error(`Failed to remove legacy manifest: ${message(error)}`);

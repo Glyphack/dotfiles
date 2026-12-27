@@ -36,6 +36,7 @@ import {
 	transformNote,
 } from './sync';
 import { SyncSummaryModal } from './sync-summary-modal';
+import type { Favorite } from './reading';
 
 interface DiscoveryResult {
 	index: PublishIndex;
@@ -62,6 +63,7 @@ export class HugoSync {
 		private readonly app: App,
 		private readonly getSettings: () => DotsSettings,
 		private readonly loadExifTool: () => Promise<ExifTool>,
+		private readonly loadFavorites: () => Promise<Favorite[]>,
 	) {}
 
 	async publishAll(): Promise<void> {
@@ -158,6 +160,7 @@ export class HugoSync {
 		const diff = diffBundles(previous, index.bundleDirs(), written);
 		await this.removeBundles(store, diff.stale);
 		await store.writeManifest(diff.synced);
+		await store.writeFavorites(await this.loadFavorites());
 
 		return {
 			published,

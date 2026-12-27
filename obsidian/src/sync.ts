@@ -326,7 +326,7 @@ export function rewriteFrontmatter(
 
 const WIKILINK_PATTERN = /\[\[([^\]]*)\]\]/g;
 
-function unwrapWikilinks(line: string): string {
+export function unwrapWikilinks(line: string): string {
 	return line.replace(WIKILINK_PATTERN, (match, inner: string) => {
 		const parts = inner.split('|');
 		if (parts.length > 1) {

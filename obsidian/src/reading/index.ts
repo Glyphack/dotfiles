@@ -9,6 +9,8 @@ import {
 	TAbstractFile,
 	TFile,
 	getFrontMatterInfo,
+	parseFrontMatterStringArray,
+	parseFrontMatterTags,
 	parseYaml,
 } from 'obsidian';
 import { editFile, ensureFolder, freePath } from '../vault';
@@ -23,6 +25,7 @@ import {
 } from './highlights';
 import { LINKS, Links, cleanUrl, parseUrl, urlsIn, withoutDataview } from './links';
 import { collapse } from './passage';
+import { unwrapWikilinks } from '../sync';
 import { ReadingView } from './view';
 
 const ROOT = 'Reading';
@@ -32,6 +35,7 @@ const BOOKS = 'Clippings';
 const DRAWINGS_SEEN = 'dots-drawings-seen';
 const WORDS = `${ROOT}/Words.md`;
 const PROGRESS = `${ROOT}/Progress.md`;
+const FAVORITE_TAG = '#favorite';
 const INDEX_TRIES = 120;
 const INDEX_RETRY_MS = 500;
 
@@ -40,6 +44,12 @@ type Folder = (typeof FOLDERS)[number];
 interface Position {
 	progress: number;
 	at: string;
+}
+
+export interface Favorite {
+	title: string;
+	url: string;
+	authors: string[];
 }
 
 export class Reading {
@@ -185,6 +195,32 @@ export class Reading {
 		const place = (file: TFile) => ['Inbox', 'Later', 'Archive'].indexOf(folderOf(file.path)!);
 		files.sort((a, b) => place(a) - place(b) || a.stat.ctime - b.stat.ctime);
 		return files[0] ?? null;
+	}
+
+	async favorites(): Promise<Favorite[]> {
+		await this.whenIndexed();
+		const found: { created: string; favorite: Favorite }[] = [];
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			const url = this.urlOf(file);
+			const properties = this.app.metadataCache.getFileCache(file)?.frontmatter;
+			if (url === null || !parseFrontMatterTags(properties)?.includes(FAVORITE_TAG)) {
+				continue;
+			}
+			const authors = parseFrontMatterStringArray(properties, 'author') ?? [];
+			found.push({
+				created: String(properties?.created),
+				favorite: {
+					title: collapse(String(properties?.title)),
+					url,
+					authors: authors.map(unwrapWikilinks),
+				},
+			});
+		}
+		found.sort(
+			(a, b) =>
+				b.created.localeCompare(a.created) || a.favorite.url.localeCompare(b.favorite.url),
+		);
+		return found.map(({ favorite }) => favorite);
 	}
 
 	private property(file: TFile, name: string): unknown {

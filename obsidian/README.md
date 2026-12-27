@@ -110,6 +110,12 @@ Note links are transformed so they work on the blog too, here are the rules:
 
 Dataview blocks are removed before publishing.
 
+### Favorites
+
+Articles in `Reading` with the tag `favorite` are written to `data/favorites.json` in the blog, next to the `content` folder.
+Each one has a `title`, a `url` and `authors`, and the newest `created` comes first.
+The file is updated each time notes are published, so with auto publish on you only have to add the tag.
+
 ### Image metadata
 
 Publishing needs `exiftool` installed (`brew install exiftool`).

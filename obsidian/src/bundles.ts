@@ -1,8 +1,10 @@
 import type { Dirent } from 'fs';
+import type { Favorite } from './reading';
 import { LayoutCatalog, describeError, isLayoutHelperDir, layoutName } from './sync';
 
 export const MANIFEST_FILE = '.dots-synced';
 export const LAYOUTS_DIR = 'layouts';
+export const FAVORITES_FILE = 'data/favorites.json';
 
 export interface BundleFile {
 	name: string;
@@ -56,20 +58,21 @@ export class BundleStore {
 	}
 
 	async readManifest(): Promise<string[]> {
-		let raw: string;
-		try {
-			raw = await this.fs.readFile(this.manifestPath, 'utf8');
-		} catch (error) {
-			if (hasCode(error, MISSING_CODES)) {
-				return [];
-			}
-			throw error;
-		}
-		return parseManifest(raw);
+		return parseManifest((await this.readText(this.manifestPath)) ?? '');
 	}
 
 	writeManifest(bundleDirs: string[]): Promise<void> {
 		return this.fs.writeFile(this.manifestPath, formatManifest(bundleDirs));
+	}
+
+	async writeFavorites(favorites: Favorite[]): Promise<void> {
+		const target = this.path.join(this.path.dirname(this.contentPath), FAVORITES_FILE);
+		const text = `${JSON.stringify(favorites, null, 2)}\n`;
+		if ((await this.readText(target)) === text) {
+			return;
+		}
+		await this.fs.mkdir(this.path.dirname(target), { recursive: true });
+		await this.fs.writeFile(target, text);
 	}
 
 	async write(bundleDir: string, files: BundleFile[], owned: boolean): Promise<void> {
@@ -141,6 +144,17 @@ export class BundleStore {
 
 	private get manifestPath(): string {
 		return this.path.join(this.contentPath, MANIFEST_FILE);
+	}
+
+	private async readText(file: string): Promise<string | null> {
+		try {
+			return await this.fs.readFile(file, 'utf8');
+		} catch (error) {
+			if (hasCode(error, MISSING_CODES)) {
+				return null;
+			}
+			throw error;
+		}
 	}
 
 	private async readDir(dir: string): Promise<Dirent[] | null> {
