@@ -76,6 +76,10 @@ function SyncUI.open_record(plugin)
             return record, store
         end
     end
+    local books = Library.open("api-books.json")
+    if books then
+        return Sync.book(books, doc.file), books
+    end
 end
 
 -- A sync lets KOReader's loop turn, and two must never work on one library.
@@ -87,11 +91,9 @@ function SyncUI.engine(plugin, ctx)
     if not ctx.store then
         return nil, T(_("The plugin's library file could not be read, so nothing was changed: %1"), why)
     end
-    if not ctx.only then
-        ctx.books, why = Library.open("api-books.json")
-        if not ctx.books then
-            return nil, T(_("The plugin's record of your books could not be read, so nothing was changed: %1"), why)
-        end
+    ctx.books, why = Library.open("api-books.json")
+    if not ctx.books then
+        return nil, T(_("The plugin's record of your books could not be read, so nothing was changed: %1"), why)
     end
     ctx.ui, ctx.server = plugin.ui, Server.new(ctx.seconds)
     local paused = PluginShare.pause_auto_suspend
@@ -157,7 +159,7 @@ local function report_text(report)
         { sent.notes, _("Notes sent to Obsidian") },
         { sent.deleted, _("Highlights deleted in Obsidian") },
         { sent.positions, _("Reading positions sent") },
-        { report.books, _("Highlights in your books sent to Obsidian") },
+        { report.books, _("Highlights and notes in your books sent to Obsidian") },
         { sent.edits, _("Articles whose note was sent") },
         { sent.moved, _("Articles archived or moved to Later") },
         { taken.highlights, _("Highlights taken from Obsidian") },
@@ -274,7 +276,7 @@ end
 
 function SyncUI.opened(plugin)
     local record, store = SyncUI.open_record(plugin)
-    if record and Sync.opened(store, record, plugin.ui) then
+    if record and record.file and Sync.opened(store, record, plugin.ui) then
         SyncUI.notice(_("Moved to your place in Obsidian."))
     end
 end
@@ -293,9 +295,9 @@ local function watch_touches()
 end
 
 local function send(plugin, only, is_shown)
-    local store = Library.open("api.json")
-    if not store or not Sync.waiting{ store = store, books = not only and Library.open("api-books.json") or nil,
-            ui = plugin.ui, only = only, sending = true } then
+    local store, books = Library.open("api.json"), Library.open("api-books.json")
+    if not store or not books
+            or not Sync.waiting{ store = store, books = books, ui = plugin.ui, only = only, sending = true } then
         return nil
     end
     local function run()

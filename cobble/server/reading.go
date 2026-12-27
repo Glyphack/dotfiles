@@ -162,6 +162,8 @@ func (v *vault) apply(m message) error {
 		return v.changeHighlights(url, func(file string) string { return setArticleNote(file, body.Text, was) })
 	case "book_highlight":
 		return v.highlightBook(m, func(file string) string { return addHighlight(file, h, was, true) })
+	case "book_note":
+		return v.highlightBook(m, func(file string) string { return setArticleNote(file, body.Text, was) })
 	case "progress":
 		// A value that is no position would wipe the others out of the file.
 		if body.Value == nil || *body.Value < 0 || *body.Value > 1 {

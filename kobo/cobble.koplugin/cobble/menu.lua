@@ -76,7 +76,7 @@ end
 function Menu.edit_note(plugin)
     local record = SyncUI.open_record(plugin)
     ask_text{
-        title = _("Note on this article"),
+        title = record.file and _("Note on this article") or _("Note on this book"),
         text = record.edits and record.edits.note or record.note,
         multiline = true,
         save = function(text)
@@ -86,8 +86,18 @@ function Menu.edit_note(plugin)
 end
 
 function Menu.document_items(plugin)
-    if not SyncUI.open_record(plugin) then
+    local open = SyncUI.open_record(plugin)
+    if not open then
         return {}
+    end
+    local note = {
+        text = _("Note"),
+        keep_menu_open = true,
+        callback = function() Menu.edit_note(plugin) end,
+        separator = not open.file,
+    }
+    if not open.file then
+        return { note }
     end
     local function location_item(now, later, value)
         local function is_chosen()
@@ -108,11 +118,7 @@ function Menu.document_items(plugin)
     local later = location_item(_("Move to Later in Obsidian now"), _("Move to Later at the next sync"), "later")
     later.separator = true
     return {
-        {
-            text = _("Note"),
-            keep_menu_open = true,
-            callback = function() Menu.edit_note(plugin) end,
-        },
+        note,
         location_item(_("Archive in Obsidian now"), _("Archive at the next sync"), "archive"),
         later,
     }
