@@ -281,10 +281,6 @@ func (v *vault) setProgress(url string, progress float64, at string) error {
 	if err != nil {
 		return missing("at")
 	}
-	// A longer key is no YAML, and then no position can be read.
-	if len(url) > 1000 {
-		return nil
-	}
 	_, folder, err := v.article(url)
 	if err != nil || folder == archiveFolder {
 		return err
@@ -306,15 +302,18 @@ func (v *vault) changePositions(change func(map[string]position)) error {
 		positions := parsePositions(text)
 		change(positions)
 		var out bytes.Buffer
-		json.Indent(&out, []byte(jsonOf(positions)), "", "  ")
-		return "---\npositions: " + out.String() + "\n---\n" + text[len(frontMatter.FindString(text)):]
+		json.Indent(&out, []byte(jsonOf(map[string]any{"positions": positions})), "", "  ")
+		return "---\n" + out.String() + "\n---\n" + text[len(frontMatter.FindString(text)):]
 	})
 }
 
 func parsePositions(text string) map[string]position {
 	var properties struct{ Positions map[string]position }
 	if parts := frontMatter.FindStringSubmatch(text); parts != nil {
-		yaml.Unmarshal([]byte(parts[1]), &properties)
+		// Obsidian makes YAML of it when you edit the properties.
+		if json.Unmarshal([]byte(parts[1]), &properties) != nil {
+			yaml.Unmarshal([]byte(parts[1]), &properties)
+		}
 	}
 	if properties.Positions == nil {
 		return map[string]position{}

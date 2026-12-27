@@ -375,8 +375,7 @@ export class Reading {
 
 	async setProgress(url: string, progress: number, at: string): Promise<void> {
 		const article = this.article(url);
-		// A longer key is no YAML, and then no position can be read.
-		if (url.length > 1000 || (article && folderOf(article.path) === 'Archive')) {
+		if (article && folderOf(article.path) === 'Archive') {
 			return;
 		}
 		await this.changePositions((positions) => {
@@ -414,7 +413,7 @@ export class Reading {
 				change(positions);
 				return JSON.stringify(positions) === before
 					? text
-					: `---\npositions: ${JSON.stringify(positions, null, 2)}\n---\n${text.slice(getFrontMatterInfo(text).contentStart)}`;
+					: `---\n${JSON.stringify({ positions }, null, 2)}\n---\n${text.slice(getFrontMatterInfo(text).contentStart)}`;
 			}),
 		);
 	}
