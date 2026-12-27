@@ -367,51 +367,62 @@ local function is_article(path)
     return false
 end
 
+function Sync.book(books, path)
+    if is_article(path) then
+        return nil
+    end
+    local name = path:match("[^/]*$")
+    if not books:get(name) then
+        books:put({ id = name, sent = {}, files = {} })
+    end
+    return books:get(name)
+end
+
 local function compare_books(run)
     local ui, books = run.ctx.ui, run.ctx.books
     local steps, looked_at = {}, {}
-    local function record_of(name)
-        if not books:get(name) then
-            books:put({ id = name, sent = {}, files = {} })
-        end
-        return books:get(name)
-    end
-    local function compare_book(path, name, record)
+    local function compare_book(path, record)
         if Kodoc.is_open(ui, path) then
             Kodoc.note_contexts(ui)
         end
         local state = Kodoc.read(ui, path)
+        local function add(kind, body, done)
+            body.title, body.author = state.title or record.id:gsub("%.[^.]*$", ""), state.author or ""
+            body.file = record.id
+            steps[#steps + 1] = { message = Server.message(kind, "", body), done = done }
+        end
+        local text = record.edits and record.edits.note
+        if text then
+            add("book_note", { text = text, was = record.note or "" }, function()
+                record.note = text
+                Library.set_edit(record, "note", nil)
+            end)
+        end
         for _, h in ipairs(state.highlights) do
             local key = Server.hash(tostring(h.datetime) .. "\0" .. h.text)
-            local old = record and record.sent[key]
+            local old = record.sent[key]
             local note = h.note or ""
             if not old or Highlights.trim(old.note) ~= Highlights.trim(note) then
                 -- The one that was sent first: another one would be a second entry in Obsidian.
                 local context = old and (old.context or "") or h.context or ""
-                steps[#steps + 1] = {
-                    message = Server.message("book_highlight", "", {
-                        title = state.title or name:gsub("%.[^.]*$", ""), author = state.author or "", file = name,
-                        text = h.text, context = context, note = note, was = old and old.note or "",
-                    }),
-                    done = function() record_of(name).sent[key] = { note = note, context = context } end,
-                }
+                add("book_highlight", { text = h.text, context = context, note = note, was = old and old.note or "" },
+                    function() record.sent[key] = { note = note, context = context } end)
             end
         end
     end
-    for _, path in ipairs(Kodoc.history()) do
-        local name = path:match("[^/]*$")
-        local record = books:get(name)
+    for _, path in ipairs(Kodoc.history(run.ctx.only)) do
         local written = not Kodoc.is_open(ui, path) and Kodoc.sidecar_time(path)
-        if written ~= nil and not (written and record and record.files[path] == written) and not is_article(path) then
-            guarded(run, { id = path, title = name }, function()
-                compare_book(path, name, record)
+        local record = written ~= nil and Sync.book(books, path)
+        if record and (record.edits or not written or record.files[path] ~= written) then
+            guarded(run, { id = path, title = record.id }, function()
+                compare_book(path, record)
                 looked_at[path] = written or nil
             end)
         end
     end
     return steps, function()
         for path, written in pairs(looked_at) do
-            record_of(path:match("[^/]*$")).files[path] = written
+            Sync.book(books, path).files[path] = written
         end
         return next(looked_at) ~= nil
     end
@@ -426,7 +437,7 @@ local function send_books(run)
         end
         local ok, err = post(run, messages)
         if not ok then
-            problem(run, nil, "Obsidian refused highlights in your books (" .. quote(err) .. ")")
+            problem(run, nil, "Obsidian refused highlights or notes in your books (" .. quote(err) .. ")")
             return
         end
         for _, step in ipairs(steps) do
@@ -534,9 +545,7 @@ local function everything(run)
         end
     end
     sync_articles(run)
-    if ctx.books then
-        send_books(run)
-    end
+    send_books(run)
     if not ctx.sending then
         download(run)
         remove_left(run)
@@ -576,7 +585,7 @@ function Sync.waiting(ctx)
             return true
         end
     end
-    return ctx.books ~= nil and #compare_books(run) > 0
+    return #compare_books(run) > 0
 end
 
 function Sync.opened(store, record, ui)

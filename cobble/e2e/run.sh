@@ -43,4 +43,4 @@ if ! (cd "$KOREADER" && E2E="$run" HOME="$run/home" KO_HOME="$run/koreader" SDL_
     exit 1
 fi
 echo "Passed. In the vault:"
-cat "$run/vault/Reading/Highlights/"*.md
+cat "$run/vault/Reading/Highlights/"*.md "$run/vault/Clippings/"*.md

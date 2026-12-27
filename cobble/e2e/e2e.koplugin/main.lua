@@ -54,6 +54,33 @@ local function tap(ui, ...)
     item.callback({ updateItems = nothing, closeMenu = nothing })
 end
 
+local function highlight_and_note(book, passage, file)
+    if ReaderUI.instance then
+        ReaderUI.instance:switchDocument(book)
+    else
+        ReaderUI:showReader(book)
+    end
+    local reader = wait_for("the book", function()
+        local open = ReaderUI.instance
+        return open and open.document and open.document.file == book and open
+    end)
+    local place = wait_for("the text of the book", function()
+        return (reader.document:findAllText(passage, true, 0, 1, false) or {})[1]
+    end)
+    reader.highlight.selected_text = { text = passage, pos0 = place.start, pos1 = place["end"] }
+    local item = reader.annotation.annotations[reader.highlight:saveHighlight()]
+    wait_for("the highlight in the vault", function()
+        return read(file):find(passage, 1, true)
+    end)
+
+    item.note = "a note from the Kobo"
+    reader:handleEvent(Event:new("AnnotationsModified", { item, nb_highlights_added = -1, nb_notes_added = 1 }))
+    wait_for("the note in the vault", function()
+        return read(file):find(item.note, 1, true)
+    end)
+    return reader
+end
+
 local function steps(files)
     tap(files, "Settings", "Pair with your computer")
     local code = wait_for("the code", function()
@@ -72,25 +99,19 @@ local function steps(files)
     local found = io.popen("find '" .. RUN .. "' -name '*Lighthouse*.epub'")
     local book = assert(found:read("*l"), "no article on the Kobo")
     found:close()
-    ReaderUI:showReader(book)
-    local reader = wait_for("the book", function()
-        return ReaderUI.instance and ReaderUI.instance.document and ReaderUI.instance
-    end)
+    highlight_and_note(book, "it was a clear evening", RUN .. "/vault/Reading/Highlights/*.md")
 
-    local passage = "it was a clear evening"
-    local place = wait_for("the text of the article", function()
-        return (reader.document:findAllText(passage, true, 0, 1, false) or {})[1]
-    end)
-    reader.highlight.selected_text = { text = passage, pos0 = place.start, pos1 = place["end"] }
-    local item = reader.annotation.annotations[reader.highlight:saveHighlight()]
-    wait_for("the highlight in the vault", function()
-        return read(RUN .. "/vault/Reading/Highlights/*.md"):find(passage, 1, true)
-    end)
-
-    item.note = "a note from the Kobo"
-    reader:handleEvent(Event:new("AnnotationsModified", { item, nb_highlights_added = -1, nb_notes_added = 1 }))
-    wait_for("the note in the vault", function()
-        return read(RUN .. "/vault/Reading/Highlights/*.md"):find(item.note, 1, true)
+    local own = RUN .. "/books/own.epub"
+    require("cobble.epub").build({ id = "", title = "The Frozen River", author = "Bo Lee",
+        html = "<p>The river froze early. Nobody crossed it before January.</p>" }, own)
+    local clippings = RUN .. "/vault/Clippings/*.md"
+    local reader = highlight_and_note(own, "The river froze early", clippings)
+    tap(reader, "Note")
+    local _, dialog = shown()
+    dialog:setInputText("a note on the whole book")
+    dialog.buttons[1][2].callback()
+    wait_for("the note on the book in the vault", function()
+        return read(clippings):find("a note on the whole book", 1, true)
     end)
 end
 

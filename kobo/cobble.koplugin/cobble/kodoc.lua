@@ -238,10 +238,10 @@ function Kodoc.save(ui)
     ui:saveSettings()
 end
 
-function Kodoc.history()
+function Kodoc.history(only)
     local out = {}
     for _, item in ipairs(ReadHistory.hist) do
-        if lfs.attributes(item.file, "mode") == "file" then
+        if (not only or only[item.file:match("[^/]*$")]) and lfs.attributes(item.file, "mode") == "file" then
             out[#out + 1] = item.file
         end
     end
