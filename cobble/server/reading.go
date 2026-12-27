@@ -310,10 +310,7 @@ func (v *vault) changePositions(change func(map[string]position)) error {
 func parsePositions(text string) map[string]position {
 	var properties struct{ Positions map[string]position }
 	if parts := frontMatter.FindStringSubmatch(text); parts != nil {
-		// Obsidian makes YAML of it when you edit the properties.
-		if json.Unmarshal([]byte(parts[1]), &properties) != nil {
-			yaml.Unmarshal([]byte(parts[1]), &properties)
-		}
+		json.Unmarshal([]byte(parts[1]), &properties)
 	}
 	if properties.Positions == nil {
 		return map[string]position{}
