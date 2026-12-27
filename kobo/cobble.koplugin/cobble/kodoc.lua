@@ -71,7 +71,7 @@ function Kodoc.read(ui, file)
     end
     local pages = open and ui.document:getPageCount() or ds:readSetting("doc_pages")
     local percent = ds:readSetting("percent_finished")
-    local page = open and ui.document:getCurrentPage()
+    local page = open and ui:getCurrentPage()
         or pages and percent and math.max(1, math.min(pages, math.floor(percent * pages + 0.5)))
     local finished = (ds:readSetting("summary") or {}).status == "complete"
     local props = open and ui.doc_props or ds:readSetting("doc_props") or {}
