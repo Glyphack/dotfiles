@@ -135,6 +135,7 @@ setup_mac() {
     install_vault_plugin "$vault"
     floating-notes/build.sh
     uv run floating-notes/setup_obsidian.py "$vault"
+    mise run cobble
     build_hammerspoon2
     install_kobodraw
 }
