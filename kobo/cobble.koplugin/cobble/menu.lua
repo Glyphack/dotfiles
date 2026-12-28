@@ -9,6 +9,7 @@ local Library = require("cobble.library")
 local Server = require("cobble.server")
 local Sync = require("cobble.sync")
 local SyncUI = require("cobble.sync_ui")
+local Update = require("cobble.update")
 
 local Menu = {}
 
@@ -331,6 +332,7 @@ function Menu.items(plugin)
         sub_item_table_func = Menu.settings,
         separator = true,
     }
+    items[#items + 1] = Update.menu_item(plugin)
     return items
 end
 

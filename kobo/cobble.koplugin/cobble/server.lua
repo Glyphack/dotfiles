@@ -9,6 +9,7 @@ local time = require("ui/time")
 
 local Highlights = require("cobble.highlights")
 local Library = require("cobble.library")
+local Update = require("cobble.update")
 
 local Server = {}
 Server.__index = Server
@@ -21,17 +22,6 @@ local NEAR = 2
 -- The clock may be set meanwhile.
 function Server.now()
     return time.to_number(time.boottime_or_monotonic())
-end
-
--- LuaSec does not look at names.
-local function is_for(cert, host)
-    local wildcard = host:gsub("^[^.]+", "*")
-    for _, name in ipairs((cert:extensions()["2.5.29.17"] or {}).dNSName or {}) do
-        name = name:lower()
-        if name == host:lower() or name == wildcard:lower() then
-            return true
-        end
-    end
 end
 
 -- pin is the fingerprint of the one certificate to accept, or true for any (the first
@@ -67,7 +57,7 @@ local function checked_tls(pin, ends_at, seen)
         end
         local cert = self.conn:getpeercertificate()
         seen.fingerprint = cert:digest("sha256"):lower()
-        if pin == true or pin == seen.fingerprint or not pin and is_for(cert, host) then
+        if pin == true or pin == seen.fingerprint or not pin and Update.is_for(cert, host) then
             return true
         end
         seen.is_stranger = true

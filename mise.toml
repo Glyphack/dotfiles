@@ -55,7 +55,7 @@ if [ ! -d "$plugins" ]; then
 fi
 for plugin in kobo/*.koplugin; do
   name="$(basename "$plugin")"
-  rsync -rt --delete --exclude .DS_Store "$plugin/" "$plugins/$name/"
+  rsync -rtL --delete --exclude .DS_Store "$plugin/" "$plugins/$name/"
   echo "Copied $name"
 done
 '''
