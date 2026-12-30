@@ -1292,18 +1292,6 @@ require("lazy").setup({
 		opts = {},
 	},
 	{
-		"mzlogin/vim-markdown-toc",
-		event = { "BufReadPre *.md", "BufNewFile *.md" },
-		ft = { "markdown" },
-	},
-	{
-		"TobinPalmer/rayso.nvim",
-		cmd = { "Rayso" },
-		config = function()
-			require("rayso").setup({})
-		end,
-	},
-	{
 		"obsidian-nvim/obsidian.nvim",
 		version = "*",
 		cond = vim.fn.isdirectory(vault or "") == 1,
