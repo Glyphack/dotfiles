@@ -72,7 +72,7 @@ function ,v --description "Video/media workflow helper commands"
                 set output_file (path change-extension 'mp3' $input_file)
             end
 
-            ffmpeg -i $input_file -vn -acodec mp3 $output_file >/dev/null 2>&1
+            ffmpeg -y -i $input_file -vn -acodec mp3 $output_file >/dev/null 2>&1
 
             if test $status -ne 0
                 echo "Error: Conversion failed" >&2
@@ -130,7 +130,7 @@ function ,v --description "Video/media workflow helper commands"
             end
 
             set video_file $argv[1]
-            set model_file "ggml-large-v3-q5_0.bin"
+            set model_file ~/.cache/whisper/ggml-large-v3-q5_0.bin
 
             if not test -f "$video_file"
                 echo "Error: File '$video_file' not found"
@@ -139,20 +139,24 @@ function ,v --description "Video/media workflow helper commands"
 
             set video_path (realpath "$video_file")
 
-            cd /tmp
-
             if not test -f "$model_file"
                 echo "Downloading whisper model..."
-                curl -o "$model_file" -L 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin?download=true'
+                mkdir -p (path dirname "$model_file")
+                curl -f -o "$model_file.part" -L 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin?download=true'
+                and mv "$model_file.part" "$model_file"
+                or begin
+                    echo "Error: Model download failed" >&2
+                    return 1
+                end
             end
 
             echo "Converting video to wav..."
-            ffmpeg -i "$video_path" -ar 16000 input.wav
+            ffmpeg -i "$video_path" -ar 16000 /tmp/input.wav
 
             echo "Transcribing..."
-            whisper-cli -m "$model_file" -f input.wav -l fa --task transcribe --output-srt
+            whisper-cli -m "$model_file" -f /tmp/input.wav -l fa --task transcribe --output-srt
 
-            rm input.wav
+            rm /tmp/input.wav
 
             echo "Done! SRT file created in /tmp"
 

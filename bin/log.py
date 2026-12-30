@@ -15,13 +15,14 @@
 # @raycast.description Log a timestamped message to today's section in the weekly Obsidian note
 
 import json
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-FISH_SHELL = "/opt/homebrew/bin/fish"
+FISH_SHELL = os.environ["HOMEBREW_PREFIX"] + "/bin/fish"
 OBSIDIAN_BUNDLE_ID = "md.obsidian"
 PLUGIN_ID = "dots"
 DEFAULT_DURATION_MIN = 30

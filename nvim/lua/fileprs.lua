@@ -14,16 +14,26 @@ local cache = {}
 --- @param file string Absolute path
 --- @return table[]|nil
 local function fetch(file)
-	local shas = vim.fn.systemlist("git log --pretty=format:'%H' --follow -n 50 -- " .. vim.fn.shellescape(file))
+	local shas = vim.fn.systemlist({ "git", "log", "--pretty=format:%H", "--follow", "-n", "50", "--", file })
 	if vim.v.shell_error ~= 0 or #shas == 0 then
 		return nil
 	end
 
 	local seen, prs = {}, {}
 	for _, sha in ipairs(shas) do
-		local json = vim.fn.system(
-			"gh pr list --search '" .. sha .. "' --state all --json number,title,body,author,url --limit 1"
-		)
+		local json = vim.fn.system({
+			"gh",
+			"pr",
+			"list",
+			"--search",
+			sha,
+			"--state",
+			"all",
+			"--json",
+			"number,title,body,author,url",
+			"--limit",
+			"1",
+		})
 		if vim.v.shell_error == 0 then
 			local ok, listed = pcall(vim.json.decode, json)
 			if ok and listed and #listed > 0 and not seen[listed[1].number] then
@@ -106,7 +116,7 @@ function FilePrs:start()
 			items = self:items(),
 			preview = preview,
 			choose = function(item)
-				vim.fn.system("gh pr view --web " .. item.pr.number)
+				vim.fn.system({ "gh", "pr", "view", "--web", item.pr.number })
 			end,
 		},
 	})

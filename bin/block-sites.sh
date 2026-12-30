@@ -34,8 +34,13 @@ is_every_site_blocked() {
 
 remove_block_lines() {
     local kept
-    kept="$(mktemp)"
-    grep -vxFf <(block_lines) "$HOSTS_FILE" > "$kept"
+    kept="$(mktemp)" || return 1
+    # grep also fails when no line is left to keep.
+    if ! grep -vxFf <(block_lines) "$HOSTS_FILE" > "$kept"; then
+        rm "$kept"
+        echo "Could not read the lines to keep, $HOSTS_FILE is not changed" >&2
+        return 1
+    fi
     cat "$kept" > "$HOSTS_FILE"
     rm "$kept"
 }
@@ -46,14 +51,14 @@ flush_dns() {
 }
 
 block() {
-    remove_block_lines
+    remove_block_lines || exit 1
     block_lines >> "$HOSTS_FILE"
     flush_dns
     echo "Blocked ${SITES[*]}"
 }
 
 unblock() {
-    remove_block_lines
+    remove_block_lines || exit 1
     flush_dns
     echo "Unblocked ${SITES[*]}"
 }

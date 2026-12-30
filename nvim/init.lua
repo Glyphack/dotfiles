@@ -1,6 +1,7 @@
 vim.loader.enable()
 vim.g.mapleader = " "
 vim.g.maplocalleader = " "
+vim.g.loaded_python3_provider = 0
 
 -- Options
 
@@ -73,18 +74,58 @@ vim.o.cursorline = true
 vim.o.scrolloff = 999
 
 -- spell checker
+-- Neovim reads the spell files as soon as a window with spell on has a language.
+-- An empty language, set first, puts that off and keeps the choice of each window.
+-- 'spellfile' comes after the language: alone it counts as all of English.
+vim.o.spelllang = ""
 vim.o.spell = true
+local function load_spell_files()
+	local spellfile = vim.fn.stdpath("config") .. "/spell/en.utf-8.add"
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		-- `vim.bo[buf]` reads these options from the current window, not from `buf`.
+		vim.api.nvim_buf_call(buf, function()
+			if vim.bo.spelllang == "" then
+				vim.bo.spelllang = "en"
+			end
+			vim.bo.spellfile = spellfile
+		end)
+	end
+	vim.go.spelllang = "en"
+	vim.go.spellfile = spellfile
+end
+-- They load once the first screen is on the terminal and before any key is read.
+if vim.v.vim_did_enter == 1 then
+	load_spell_files()
+else
+	vim.api.nvim_create_autocmd("UIEnter", {
+		once = true,
+		callback = function()
+			vim.cmd.redraw()
+			load_spell_files()
+		end,
+	})
+end
 -- handle camel case
 vim.o.spelloptions = "camel"
-vim.o.spellfile = vim.fn.stdpath("config") .. "/spell/en.utf-8.add"
 
 -- Each misspelled word gets its own underline, and WezTerm flips right to left
 -- text one style run at a time, so underlined Persian words show in reverse order.
 vim.api.nvim_create_autocmd("BufWinEnter", {
 	group = vim.api.nvim_create_augroup("no-spell-persian", { clear = true }),
-	callback = function()
-		-- \C skips the case folding that ignorecase adds, which makes this search
-		-- about twenty times faster on a large file.
+	callback = function(args)
+		if not vim.wo.spell then
+			return
+		end
+		-- In UTF-8 each of these letters starts with one of four bytes. Looking for
+		-- those bytes is far cheaper than the pattern search.
+		local text = table.concat(vim.api.nvim_buf_get_lines(args.buf, 0, -1, false), "\n")
+		local has_lead_byte = vim.iter({ "\216", "\217", "\218", "\219" }):any(function(byte)
+			return text:find(byte, 1, true) ~= nil
+		end)
+		if not has_lead_byte then
+			return
+		end
+		-- \C skips the case folding that ignorecase adds.
 		if vim.fn.search("\\C[\\u0600-\\u06ff]", "nw") > 0 then
 			vim.opt_local.spell = false
 		end
@@ -188,6 +229,9 @@ end
 vim.api.nvim_create_autocmd("FileType", {
 	group = vim.api.nvim_create_augroup("treesitter-folds", { clear = true }),
 	callback = function(args)
+		if vim.b[args.buf].large_file then
+			return
+		end
 		local lang = vim.treesitter.language.get_lang(vim.bo[args.buf].filetype) or vim.bo[args.buf].filetype
 		if fold_langs[lang] then
 			vim.opt_local.foldmethod = "expr"
@@ -203,6 +247,31 @@ local large_file_config = {
 	max_lines = 30000,
 }
 
+local large_file_syntax = vim.api.nvim_create_augroup("large-file-syntax", { clear = true })
+
+local function mark_large(bufnr)
+	vim.b[bufnr].large_file = true
+	vim.b[bufnr].minidiff_disable = true
+	vim.opt_local.foldmethod = "manual"
+	vim.opt_local.spell = false
+	vim.bo[bufnr].syntax = "off"
+	-- Setting the file type, or stopping treesitter, turns syntax on again.
+	vim.api.nvim_clear_autocmds({ group = large_file_syntax, buffer = bufnr })
+	vim.api.nvim_create_autocmd("Syntax", {
+		group = large_file_syntax,
+		buffer = bufnr,
+		nested = true,
+		callback = function()
+			if vim.b[bufnr].large_file and vim.bo[bufnr].syntax ~= "off" then
+				vim.bo[bufnr].syntax = "off"
+			end
+		end,
+	})
+	vim.schedule(function()
+		vim.treesitter.stop(bufnr)
+	end)
+end
+
 vim.api.nvim_create_autocmd("BufReadPre", {
 	group = vim.api.nvim_create_augroup("large-file-guard", { clear = true }),
 	callback = function(args)
@@ -215,14 +284,7 @@ vim.api.nvim_create_autocmd("BufReadPre", {
 
 		local is_large = stat.size > large_file_config.max_filesize
 		if is_large then
-			vim.b[bufnr].large_file = true
-			vim.b[bufnr].minidiff_disable = true
-			vim.opt_local.syntax = "off"
-			vim.opt_local.foldmethod = "manual"
-			vim.opt_local.spell = false
-			vim.schedule(function()
-				vim.treesitter.stop(bufnr)
-			end)
+			mark_large(bufnr)
 			vim.notify("Large file detected: disabled treesitter and diff", vim.log.levels.WARN)
 		end
 	end,
@@ -239,14 +301,7 @@ vim.api.nvim_create_autocmd("BufReadPost", {
 
 		local line_count = vim.api.nvim_buf_line_count(bufnr)
 		if line_count > large_file_config.max_lines then
-			vim.b[bufnr].large_file = true
-			vim.opt_local.syntax = "off"
-			vim.opt_local.foldmethod = "manual"
-			vim.opt_local.spell = false
-			vim.b[bufnr].minidiff_disable = true
-			vim.schedule(function()
-				vim.treesitter.stop(bufnr)
-			end)
+			mark_large(bufnr)
 			vim.notify(
 				"Large file detected (" .. line_count .. " lines): disabled treesitter and diff",
 				vim.log.levels.WARN
@@ -268,15 +323,33 @@ vim.api.nvim_create_autocmd("FileType", {
 	end,
 })
 
-vim.api.nvim_create_autocmd("DiffUpdated", {
+-- Windows that show a diff have no spell check. `w:spell_off_for` holds the buffer
+-- that lost it, so it comes back when the diff ends.
+local function match_spell_to_diff()
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		local diff = vim.wo[win].diff
+		local buf = vim.api.nvim_win_get_buf(win)
+		if diff then
+			vim.wo[win].scrolloff = 0
+		end
+		if diff and vim.wo[win].spell then
+			vim.w[win].spell_off_for = buf
+			vim.wo[win][0].spell = false
+		elseif not diff and vim.w[win].spell_off_for then
+			if vim.w[win].spell_off_for == buf then
+				vim.wo[win][0].spell = true
+			end
+			vim.w[win].spell_off_for = nil
+		end
+	end
+end
+
+-- Some windows leave the diff only after these events, so it looks again later.
+vim.api.nvim_create_autocmd({ "DiffUpdated", "WinClosed" }, {
 	group = git_buffers,
 	callback = function()
-		for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-			if vim.wo[win].diff then
-				vim.wo[win].spell = false
-				vim.wo[win].scrolloff = 0
-			end
-		end
+		match_spell_to_diff()
+		vim.schedule(match_spell_to_diff)
 	end,
 })
 
@@ -284,12 +357,12 @@ vim.api.nvim_create_autocmd("DiffUpdated", {
 vim.api.nvim_create_autocmd("LspAttach", {
 	group = vim.api.nvim_create_augroup("my-lsp-attach", { clear = true }),
 	callback = function(event)
-		local function lsp_map(keys, func, desc)
-			map("n", keys, func, "LSP: " .. desc, { buffer = event.buf })
+		local function lsp_map(keys, func, desc, opts)
+			map("n", keys, func, "LSP: " .. desc, vim.tbl_extend("force", { buffer = event.buf }, opts or {}))
 		end
 		lsp_map("gs", ":vsplit | lua vim.lsp.buf.definition()<CR>", "Goto definition in split")
 		lsp_map("gd", vim.lsp.buf.definition, "[G]oto [D]efinition")
-		lsp_map("gr", vim.lsp.buf.references, "Goto References")
+		lsp_map("gr", vim.lsp.buf.references, "Goto References", { nowait = true })
 		lsp_map("<leader>rn", vim.lsp.buf.rename, "[R]e[n]ame")
 		lsp_map("<leader>ps", vim.lsp.buf.signature_help, "Peek signature")
 		lsp_map("K", vim.lsp.buf.hover, "Hover Documentation")
@@ -314,7 +387,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
 -- User commands
 
 vim.api.nvim_create_user_command("LspLog", function()
-	vim.cmd("edit " .. vim.lsp.get_log_path())
+	vim.cmd("edit " .. vim.lsp.log.get_filename())
 end, { desc = "Open LSP log file" })
 
 vim.api.nvim_create_user_command("Lsp", function()
@@ -390,6 +463,9 @@ if not vim.uv.fs_stat(lazypath) then
 	vim.fn.system({ "git", "clone", "--filter=blob:none", "--branch=stable", lazyrepo, lazypath })
 end
 vim.opt.rtp:prepend(lazypath)
+
+-- Autocommand patterns see the real path of a file, with links followed.
+local vault = vim.uv.fs_realpath(vim.env.vault or "")
 require("lazy").setup({
 	-- LANGUAGE SUPPORT: lsp, formatting, completion, treesitter
 	{
@@ -425,6 +501,7 @@ require("lazy").setup({
 	},
 	{
 		"folke/lazydev.nvim",
+		event = { "BufReadPre *.lua", "BufNewFile *.lua" },
 		ft = "lua", -- only load on lua files
 		opts = {
 			library = {
@@ -438,6 +515,7 @@ require("lazy").setup({
 	{
 		"mrcjkb/rustaceanvim",
 		version = "^6",
+		event = { "BufReadPre *.rs", "BufNewFile *.rs" },
 		ft = { "rust" },
 		config = function()
 			vim.g.rustaceanvim = {
@@ -613,41 +691,46 @@ require("lazy").setup({
 		build = ":TSUpdate",
 		branch = "main",
 		config = function()
+			local parsers = vim.fn.stdpath("data") .. "/site/parser/"
+			local missing = vim.tbl_filter(function(lang)
+				return not vim.uv.fs_stat(parsers .. lang .. ".so")
+			end, {
+				"c",
+				"cpp",
+				"go",
+				"lua",
+				"python",
+				"rust",
+				"typescript",
+				"javascript",
+				"tsx",
+				"css",
+				"html",
+				"htmldjango",
+				"ruby",
+				"vim",
+				"sql",
+				"kotlin",
+				"java",
+				"markdown",
+				"markdown_inline",
+				"proto",
+				"bash",
+				"haskell",
+				"ocaml",
+				"hcl",
+				"terraform",
+				"dart",
+			})
+			if #missing == 0 then
+				return
+			end
 			-- Parsers are compiled on this machine. Without these tools every start
 			-- would download all of them again and then fail.
 			if vim.fn.executable("tree-sitter") == 0 or vim.fn.executable("cc") == 0 then
 				return
 			end
-			require("nvim-treesitter")
-				.install({
-					"c",
-					"cpp",
-					"go",
-					"lua",
-					"python",
-					"rust",
-					"typescript",
-					"javascript",
-					"tsx",
-					"css",
-					"html",
-					"htmldjango",
-					"ruby",
-					"vim",
-					"sql",
-					"kotlin",
-					"java",
-					"markdown",
-					"markdown_inline",
-					"proto",
-					"bash",
-					"haskell",
-					"ocaml",
-					"hcl",
-					"terraform",
-					"dart",
-				})
-				:wait(300000)
+			require("nvim-treesitter").install(missing):wait(300000)
 		end,
 	},
 	{
@@ -685,7 +768,9 @@ require("lazy").setup({
 				mode = "cursor",
 				separator = nil,
 				zindex = 20,
-				on_attach = nil,
+				on_attach = function(bufnr)
+					return not vim.b[bufnr].large_file
+				end,
 			})
 		end,
 	},
@@ -713,9 +798,16 @@ require("lazy").setup({
 				group = vim.api.nvim_create_augroup("lisp-quote-pairs", { clear = true }),
 				pattern = { "clojure", "fennel", "scheme", "lisp" },
 				callback = function(args)
-					require("mini.pairs").setup()
-					map("i", "'", "'", "Literal quote, no auto pair", { buffer = args.buf })
-					map("i", "`", "`", "Literal backtick, no auto pair", { buffer = args.buf })
+					require("mini.pairs").setup({ modes = { insert = false } })
+					-- map_buf() adds global maps for these two keys when they have none.
+					local opts = { buffer = args.buf, expr = true, replace_keycodes = false }
+					map("i", "<BS>", "v:lua.MiniPairs.bs()", "MiniPairs <BS>", opts)
+					map("i", "<CR>", "v:lua.MiniPairs.cr()", "MiniPairs <CR>", opts)
+					for lhs, pair in pairs(MiniPairs.config.mappings) do
+						if lhs ~= "'" and lhs ~= "`" then
+							MiniPairs.map_buf(args.buf, "i", lhs, pair)
+						end
+					end
 				end,
 			})
 			require("mini.trailspace").setup()
@@ -872,7 +964,7 @@ require("lazy").setup({
 				vim.fn.setreg("+", vim.fn.expand("%:p"))
 			end, "Copy full filepath to clipboard", { silent = true })
 			map("n", "<leader>of", function()
-				vim.fn.system("open .")
+				vim.fn.system({ "open", "." })
 			end, "Open current directory in Finder", { silent = true })
 			local function fish_quote(s)
 				return "'" .. s:gsub("'", "'\\''") .. "'"
@@ -950,7 +1042,7 @@ require("lazy").setup({
 			})
 			require("mini.extra").setup()
 			require("mini.splitjoin").setup()
-			require("mini.bracketed").setup()
+			require("mini.bracketed").setup({ comment = { suffix = "" } })
 			local function pick_choose(item)
 				local path = type(item) == "table" and item.path or item
 				if type(path) == "string" and path ~= "" then
@@ -1252,9 +1344,9 @@ require("lazy").setup({
 			map("n", "<leader>gb", ":.GBrowse!<CR>", "Copy line URL in git remote", { silent = true })
 			map("v", "<leader>gb", ":GBrowse!<CR>", "Copy selection URL in git remote", { silent = true })
 			map("n", "<leader>hd", function()
-				local base =
-					vim.fn.system("git branch -r | grep -q origin/main && echo main || echo master"):gsub("%s+", "")
-				local diff = vim.fn.systemlist("git diff --unified=0 " .. base .. "...HEAD")
+				local branches = vim.fn.system({ "git", "branch", "-r" })
+				local base = branches:find("origin/main", 1, true) and "main" or "master"
+				local diff = vim.fn.systemlist({ "git", "diff", "--unified=0", base .. "...HEAD" })
 				local qf = {}
 				local file = nil
 				for _, line in ipairs(diff) do
@@ -1320,7 +1412,11 @@ require("lazy").setup({
 		},
 		opts = {},
 	},
-	{ "mzlogin/vim-markdown-toc", ft = { "markdown" } },
+	{
+		"mzlogin/vim-markdown-toc",
+		event = { "BufReadPre *.md", "BufNewFile *.md" },
+		ft = { "markdown" },
+	},
 	{
 		"TobinPalmer/rayso.nvim",
 		cmd = { "Rayso" },
@@ -1331,16 +1427,28 @@ require("lazy").setup({
 	{
 		"obsidian-nvim/obsidian.nvim",
 		version = "*",
-		cond = vim.fn.isdirectory(vim.fn.expand("$vault")) == 1,
-		ft = "markdown",
+		cond = vim.fn.isdirectory(vault or "") == 1,
+		event = {
+			{ event = { "BufReadPre", "BufNewFile" }, pattern = (vault or "") .. "/*.md" },
+		},
 		cmd = "Obsidian",
+		init = function()
+			-- Markdown hides markup such as link targets. The visuals of this plugin need it.
+			vim.api.nvim_create_autocmd("FileType", {
+				pattern = "markdown",
+				once = true,
+				callback = function()
+					vim.o.conceallevel = 1
+				end,
+			})
+		end,
 		config = function()
 			require("obsidian").setup({
 				legacy_commands = false,
 				workspaces = {
 					{
 						name = "personal",
-						path = vim.fn.expand("$vault"),
+						path = vim.env.vault,
 					},
 				},
 				picker = {
@@ -1349,8 +1457,6 @@ require("lazy").setup({
 				frontmatter = { enabled = false },
 				-- ui = { enable = false },
 			})
-			-- for beautiful visuals, or:
-			vim.o.conceallevel = 1
 		end,
 	},
 })
@@ -1376,10 +1482,7 @@ map("v", "<leader>r", function()
 	local selection = vim.fn.getreg("a")
 	vim.fn.setreg("a", save_previous, save_previous_type)
 
-	local magic_chars = { "%", ".", "*", "^", "$", "[", "]", "(", ")", "\\", "/", "?", "+", "-" }
-	for _, char in ipairs(magic_chars) do
-		selection = selection:gsub("%" .. char, "\\" .. char)
-	end
+	selection = vim.fn.escape(selection, [[\/.*$^~[]])
 
 	vim.api.nvim_feedkeys(
 		vim.api.nvim_replace_termcodes(":%s/" .. selection .. "//g<Left><Left>", true, true, true),
@@ -1413,7 +1516,7 @@ vim.api.nvim_create_user_command("Link", function(opts)
 	local start_pos = vim.fn.getpos("'<")
 	local end_pos = vim.fn.getpos("'>")
 
-	local selected_text = vim.fn.getline(start_pos[2]):sub(start_pos[3], end_pos[3])
+	local selected_text = vim.fn.getregion(start_pos, end_pos)[1]
 
 	local new_text, cursor_col
 	if selected_text:match("^http") then
@@ -1480,6 +1583,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
 -- Soft diff backgrounds mixed from the flexoki palette, so code keeps its
 -- syntax colors and changed words stay readable in both light and dark mode.
 vim.api.nvim_create_autocmd("ColorScheme", {
+	group = vim.api.nvim_create_augroup("flexoki-diff-colors", { clear = true }),
 	pattern = "flexoki",
 	callback = function()
 		local c = require("flexoki.palette").palette()
@@ -1503,6 +1607,7 @@ vim.api.nvim_create_autocmd("ColorScheme", {
 vim.cmd.colorscheme("flexoki")
 
 vim.api.nvim_create_autocmd("OptionSet", {
+	group = vim.api.nvim_create_augroup("flexoki-background", { clear = true }),
 	pattern = "background",
 	callback = function()
 		vim.cmd.colorscheme("flexoki")
