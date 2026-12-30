@@ -417,44 +417,12 @@ require("lazy").setup({
 				"jsonls",
 				"lua_ls",
 				"ruff",
+				"rust_analyzer",
 				"sourcekit",
 				"ts_ls",
 				"ty",
 				"yamlls",
 			})
-		end,
-	},
-	{
-		"mrcjkb/rustaceanvim",
-		version = "^6",
-		event = { "BufReadPre *.rs", "BufNewFile *.rs" },
-		ft = { "rust" },
-		config = function()
-			vim.g.rustaceanvim = {
-				tools = {},
-				server = {
-					on_attach = function(client, bufnr)
-						map("n", "<leader>cc", ":RustLsp flyCheck<CR>", "check code")
-					end,
-					default_settings = {
-						["rust-analyzer"] = {
-							cargo = {
-								targetDir = "target/rust-analyzer",
-							},
-							check = {
-								command = "check",
-							},
-							checkOnSave = {
-								enable = not vim.fn.fnamemodify(vim.fn.getcwd(), ":t"):find("ruff"),
-							},
-							runnables = {
-								extraTestBinaryArgs = { "--nocapture" },
-							},
-						},
-					},
-				},
-				dap = {},
-			}
 		end,
 	},
 	{
