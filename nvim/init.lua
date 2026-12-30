@@ -1273,34 +1273,8 @@ require("lazy").setup({
 		end,
 	},
 
-	-- THEMES
-	{
-		"folke/tokyonight.nvim",
-		lazy = false,
-		priority = 1000,
-		opts = {
-			transparent = true,
-			styles = {
-				sidebars = "transparent",
-				floats = "transparent",
-			},
-		},
-		config = function() end,
-	},
-	{
-		"zenbones-theme/zenbones.nvim",
-		dependencies = "rktjmp/lush.nvim",
-		lazy = false,
-		priority = 1000,
-		config = function()
-			vim.g.darken_cursor_line = 1
-		end,
-	},
-	{ "rebelot/kanagawa.nvim", lazy = false, priority = 1000 },
-	{ "lunarvim/templeos.nvim", lazy = false, priority = 1000 },
+	-- THEME
 	{ "kepano/flexoki-neovim", name = "flexoki", lazy = false, priority = 1000 },
-	{ "shaunsingh/solarized.nvim", lazy = false, priority = 1000 },
-	{ "morhetz/gruvbox", lazy = false, priority = 1000 },
 
 	-- NICE TO HAVE
 	{
