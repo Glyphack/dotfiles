@@ -502,21 +502,6 @@ require("lazy").setup({
 		end,
 	},
 	{
-		"Olical/conjure",
-		ft = { "clojure", "fennel", "scheme" },
-		config = function()
-			vim.g.maplocalleader = ","
-		end,
-	},
-	{
-		"julienvincent/nvim-paredit",
-		dependencies = { "nvim-treesitter/nvim-treesitter" },
-		ft = { "clojure", "fennel", "scheme" },
-		config = function()
-			require("nvim-paredit").setup()
-		end,
-	},
-	{
 		"stevearc/conform.nvim",
 		event = { "BufWritePre" },
 		cmd = { "ConformInfo" },
@@ -556,7 +541,6 @@ require("lazy").setup({
 					c = { "clang-format" },
 					html = { "prettierd" },
 					htmldjango = { "prettierd" },
-					clojure = { "zprint" },
 					["*"] = { "trim_newlines" },
 				},
 			})
@@ -727,22 +711,6 @@ require("lazy").setup({
 			vim.api.nvim_create_user_command("NotifyHistory", function()
 				MiniNotify.show_history()
 			end, { desc = "Open past notifications in a scratch buffer" })
-			vim.api.nvim_create_autocmd("FileType", {
-				group = vim.api.nvim_create_augroup("lisp-quote-pairs", { clear = true }),
-				pattern = { "clojure", "fennel", "scheme", "lisp" },
-				callback = function(args)
-					require("mini.pairs").setup({ modes = { insert = false } })
-					-- map_buf() adds global maps for these two keys when they have none.
-					local opts = { buffer = args.buf, expr = true, replace_keycodes = false }
-					map("i", "<BS>", "v:lua.MiniPairs.bs()", "MiniPairs <BS>", opts)
-					map("i", "<CR>", "v:lua.MiniPairs.cr()", "MiniPairs <CR>", opts)
-					for lhs, pair in pairs(MiniPairs.config.mappings) do
-						if lhs ~= "'" and lhs ~= "`" then
-							MiniPairs.map_buf(args.buf, "i", lhs, pair)
-						end
-					end
-				end,
-			})
 			require("mini.trailspace").setup()
 			vim.api.nvim_create_user_command("Trim", function()
 				MiniTrailspace.trim()
