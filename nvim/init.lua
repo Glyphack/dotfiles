@@ -163,14 +163,10 @@ map({ "n", "x" }, "k", "v:count == 0 ? 'gk' : 'k'", "Up, by display line in wrap
 local open_link = vim.fn.maparg("gx", "n", false, true).callback
 map("n", "gx", function()
 	local path, line = vim.fn.expand("<cfile>"):match("^file://([^#]*)#?L?(%d*)")
-	if not path then
-		return open_link()
-	end
-
-	vim.cmd.edit(vim.fn.fnameescape(vim.uri_decode(path)))
-	if line ~= "" then
-		pcall(vim.api.nvim_win_set_cursor, 0, { tonumber(line), 0 })
-		vim.cmd("normal! zz")
+	if path then
+		vim.cmd(("edit %s %s"):format(line ~= "" and "+" .. line or "", vim.fn.fnameescape(vim.uri_decode(path))))
+	else
+		open_link()
 	end
 end, "Open the link under the cursor")
 
@@ -271,17 +267,16 @@ vim.api.nvim_create_autocmd("BufReadCmd", {
 
 -- User commands
 
-vim.api.nvim_create_user_command("ToggleRTL", function()
-	vim.b.right_to_left = not vim.b.right_to_left
-	vim.opt_local.rightleft = vim.b.right_to_left
-end, { desc = "Toggle right to left display for the current buffer" })
+vim.api.nvim_create_user_command("ToggleRTL", "let b:right_to_left = !get(b:, 'right_to_left') | redraw!", {
+	desc = "Toggle right to left display for the current buffer",
+})
 
 -- rightleft belongs to the window, and new windows copy it from the current one,
 -- popups opened without autocommands included. Matching every window to its
 -- buffer right before it is drawn keeps it on only where it was turned on.
 vim.api.nvim_set_decoration_provider(vim.api.nvim_create_namespace("right-to-left"), {
 	on_win = function(_, win, buf)
-		local wanted = vim.b[buf].right_to_left == true
+		local wanted = vim.b[buf].right_to_left == 1
 		if vim.wo[win].rightleft ~= wanted then
 			vim.wo[win].rightleft = wanted
 		end
@@ -588,9 +583,29 @@ require("lazy").setup({
 -- My keymaps and commands
 
 require("bookmarks").setup()
-require("splitline").setup()
 
-map("v", "<leader>k", ":Link<CR>", "Convert selection to markdown link", { silent = true })
+-- One line per sentence. New lines start under the text of a list item or quote.
+vim.api.nvim_create_user_command("SplitLine", function()
+	local line, row = vim.api.nvim_get_current_line(), vim.fn.line(".")
+	local lead = line:match("^[%s>]*[-*+]%s+") or line:match("^[%s>]*%d+[.)]%s+") or line:match("^[%s>]*")
+	local text = line:sub(#lead + 1)
+	-- A sentence inside brackets or quotes stays whole, so its spaces are hidden for a moment.
+	for _, pair in ipairs({ "%b()", "%b[]", "%b{}", "%b``", '%b""' }) do
+		text = text:gsub(pair, function(part)
+			return (part:gsub(" ", "\1"))
+		end)
+	end
+	-- Three letters before the mark keep "e.g." and "J. R. R. Tolkien" on one line.
+	local letter = "[^%s.?!]"
+	text = text:gsub("(" .. letter:rep(3) .. "[.?!])%s+(%S)", "%1\n" .. lead:gsub("[^%s>]", " ") .. "%2")
+	vim.api.nvim_buf_set_lines(0, row - 1, row, false, vim.split(lead .. text:gsub("\1", " "), "\n"))
+end, { desc = "Split the current line into one line per sentence" })
+
+-- "z" holds the text, because the clipboard often holds the address to paste next.
+map("x", "<leader>k", function()
+	local text = vim.fn.getregion(vim.fn.getpos("v"), vim.fn.getpos("."))[1]
+	return text:match("^http") and '"zc[](<C-r><C-o>z)<Esc>F]' or '"zc[<C-r><C-o>z]()<Esc>'
+end, "Convert selection to markdown link", { expr = true })
 
 map("n", "<leader>sf", "<Cmd>lua require('fff').find_files()<CR>", "[S]earch [F]iles")
 -- To replace in many files: search with grep, select files with <Tab>, send them to
@@ -599,53 +614,6 @@ map("n", "<leader>sg", "<Cmd>lua require('fff').live_grep()<CR>", "[S]earch by [
 map({ "n", "x" }, "<leader>sw", "<Cmd>lua require('fff').live_grep_under_cursor()<CR>", "[S]earch current [W]ord")
 
 map("x", "<leader>r", "*N:%s///g<Left><Left>", "Substitute the selected text", { remap = true })
-
-vim.api.nvim_create_user_command("Link", function(opts)
-	local start_pos = vim.fn.getpos("'<")
-	local end_pos = vim.fn.getpos("'>")
-
-	local selected_text = vim.fn.getregion(start_pos, end_pos)[1]
-
-	local new_text, cursor_col
-	if selected_text:match("^http") then
-		new_text = "[](" .. selected_text .. ")"
-		cursor_col = start_pos[3]
-	else
-		new_text = "[" .. selected_text .. "]()"
-		cursor_col = start_pos[3] + #selected_text + 2
-	end
-
-	vim.fn.setreg("z", new_text)
-	vim.cmd('normal! gv"zP')
-	vim.api.nvim_win_set_cursor(0, { start_pos[2], cursor_col })
-end, { range = true, desc = "Convert selection to markdown link" })
-
-vim.api.nvim_create_autocmd("LspAttach", {
-	group = vim.api.nvim_create_augroup("lsp-server-tweaks", { clear = true }),
-	callback = function(event)
-		local client = vim.lsp.get_client_by_id(event.data.client_id)
-		if client == nil then
-			return
-		end
-		if client.name == "ruff" then
-			client.server_capabilities.hoverProvider = false
-		end
-		if client.name == "ty" then
-			vim.api.nvim_create_user_command("TyDebug", function()
-				client:request("workspace/executeCommand", {
-					command = "ty.printDebugInformation",
-				}, function(err, result)
-					vim.schedule(function()
-						local buf = vim.api.nvim_create_buf(false, true)
-						vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(result, "\n"))
-						vim.cmd("split")
-						vim.api.nvim_win_set_buf(0, buf)
-					end)
-				end)
-			end, {})
-		end
-	end,
-})
 
 -- Startup
 
