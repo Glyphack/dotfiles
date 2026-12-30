@@ -206,25 +206,17 @@ function M.setup()
 		end,
 	})
 
-	local function command(name, call, desc, opts)
-		vim.api.nvim_create_user_command(name, call, vim.tbl_extend("force", { desc = desc }, opts or {}))
-	end
 	local function map(lhs, call, desc)
 		vim.keymap.set("n", lhs, call, { desc = desc })
 	end
 	local function show()
 		pick("Bookmarks", jump)
 	end
-	command("BookmarksAdd", function(opts)
-		add(opts.args)
-	end, "Add bookmark at current location", { nargs = "?" })
-	command("BookmarksList", show, "Open bookmarks picker")
-	command("BookmarksDelete", pick_delete, "Delete a bookmark")
-	command("BookmarksClear", function()
+	vim.api.nvim_create_user_command("BookmarksClear", function()
 		delete(function()
 			return true
 		end)
-	end, "Clear all bookmarks")
+	end, { desc = "Clear all bookmarks" })
 	map("<leader>bb", add, "Add bookmark")
 	map("<leader>bc", show, "Show bookmarks")
 	map("<leader>bC", pick_delete, "Remove bookmark (picker)")
