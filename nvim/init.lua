@@ -239,73 +239,17 @@ vim.api.nvim_create_autocmd("TextYankPost", {
 	end,
 })
 
--- Large files: skip syntax, treesitter and diff to keep them responsive
-local large_file_config = {
-	max_filesize = 1024 * 1024,
-	max_lines = 30000,
-}
-
-local large_file_syntax = vim.api.nvim_create_augroup("large-file-syntax", { clear = true })
-
-local function mark_large(bufnr)
-	vim.b[bufnr].large_file = true
-	vim.b[bufnr].minidiff_disable = true
-	vim.opt_local.foldmethod = "manual"
-	vim.opt_local.spell = false
-	vim.bo[bufnr].syntax = "off"
-	-- Setting the file type, or stopping treesitter, turns syntax on again.
-	vim.api.nvim_clear_autocmds({ group = large_file_syntax, buffer = bufnr })
-	vim.api.nvim_create_autocmd("Syntax", {
-		group = large_file_syntax,
-		buffer = bufnr,
-		nested = true,
-		callback = function()
-			if vim.b[bufnr].large_file and vim.bo[bufnr].syntax ~= "off" then
-				vim.bo[bufnr].syntax = "off"
-			end
-		end,
-	})
-	vim.schedule(function()
-		vim.treesitter.stop(bufnr)
-	end)
-end
-
-vim.api.nvim_create_autocmd("BufReadPre", {
-	group = vim.api.nvim_create_augroup("large-file-guard", { clear = true }),
-	callback = function(args)
-		local bufnr = args.buf
-		local filename = args.file
-		local stat = vim.uv.fs_stat(filename)
-		if not stat then
-			return
-		end
-
-		local is_large = stat.size > large_file_config.max_filesize
-		if is_large then
-			mark_large(bufnr)
-			vim.notify("Large file detected: disabled treesitter and diff", vim.log.levels.WARN)
-		end
-	end,
-})
-
--- Also check line count after file is read
-vim.api.nvim_create_autocmd("BufReadPost", {
-	group = vim.api.nvim_create_augroup("large-file-guard-lines", { clear = true }),
-	callback = function(args)
-		local bufnr = args.buf
-		if vim.b[bufnr].large_file then
-			return
-		end
-
-		local line_count = vim.api.nvim_buf_line_count(bufnr)
-		if line_count > large_file_config.max_lines then
-			mark_large(bufnr)
-			vim.notify(
-				"Large file detected (" .. line_count .. " lines): disabled treesitter and diff",
-				vim.log.levels.WARN
-			)
-		end
-	end,
+-- Files over 1 MB get their own file type, so no syntax, parser or language server
+-- starts. ftplugin/large.lua turns the rest off.
+vim.filetype.add({
+	pattern = {
+		[".*"] = {
+			function(path)
+				return vim.fn.getfsize(path) > 1024 * 1024 and "large" or nil
+			end,
+			{ priority = math.huge },
+		},
+	},
 })
 
 -- Git buffers
@@ -505,9 +449,6 @@ require("lazy").setup({
 			min_window_height = 15,
 			multiline_threshold = 1,
 			trim_scope = "inner",
-			on_attach = function(bufnr)
-				return not vim.b[bufnr].large_file
-			end,
 		},
 	},
 
