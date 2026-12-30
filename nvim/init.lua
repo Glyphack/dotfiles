@@ -177,23 +177,16 @@ map({ "n", "v" }, "<BS>", "<nop>", "Disabled")
 -- Autocommands
 
 vim.api.nvim_create_autocmd("FileType", {
-	group = vim.api.nvim_create_augroup("formatoptions", { clear = true }),
-	callback = function()
-		vim.cmd("setlocal formatoptions-=c formatoptions-=o")
-	end,
+	command = "setlocal formatoptions-=c formatoptions-=o",
 })
 
 vim.api.nvim_create_autocmd("FileType", {
-	group = vim.api.nvim_create_augroup("no-completion-in-prompts", { clear = true }),
 	pattern = "fff_input",
-	callback = function()
-		vim.bo.autocomplete = false
-	end,
+	command = "setlocal noautocomplete",
 })
 
 vim.api.nvim_create_autocmd("TextYankPost", {
 	desc = "Highlight when yanking (copying) text",
-	group = vim.api.nvim_create_augroup("my-highlight-yank", { clear = true }),
 	callback = function()
 		vim.hl.hl_op()
 	end,
@@ -231,7 +224,6 @@ vim.api.nvim_create_autocmd("DiffUpdated", {
 
 -- LSP
 vim.api.nvim_create_autocmd("LspAttach", {
-	group = vim.api.nvim_create_augroup("my-lsp-attach", { clear = true }),
 	callback = function(event)
 		local function lsp_map(keys, func, desc)
 			map("n", keys, func, "LSP: " .. desc, { buffer = event.buf })
@@ -620,7 +612,6 @@ map("x", "<leader>r", "*N:%s///g<Left><Left>", "Substitute the selected text", {
 -- Soft diff backgrounds mixed from the flexoki palette, so code keeps its
 -- syntax colors and changed words stay readable in both light and dark mode.
 vim.api.nvim_create_autocmd("ColorScheme", {
-	group = vim.api.nvim_create_augroup("flexoki-diff-colors", { clear = true }),
 	pattern = "flexoki",
 	callback = function()
 		local c = require("flexoki.palette").palette()
