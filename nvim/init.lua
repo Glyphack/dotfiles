@@ -380,9 +380,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
 		end
 		lsp_map("gs", ":vsplit | lua vim.lsp.buf.definition()<CR>", "Goto definition in split")
 		lsp_map("gd", vim.lsp.buf.definition, "[G]oto [D]efinition")
-		lsp_map("<leader>ws", function()
-			MiniExtra.pickers.lsp({ scope = "workspace_symbol_live" })
-		end, "[W]orkspace [S]ymbols")
+		lsp_map("<leader>ws", "<Cmd>Pick lsp scope='workspace_symbol_live'<CR>", "[W]orkspace [S]ymbols")
 
 		local client = vim.lsp.get_client_by_id(event.data.client_id)
 		if client == nil then
@@ -438,20 +436,8 @@ require("lazy").setup({
 		-- after/lsp/<name>.lua holds only what differs from nvim-lspconfig.
 		"neovim/nvim-lspconfig",
 		config = function()
-			vim.lsp.enable({
-				"bashls",
-				"clangd",
-				"gopls",
-				"html",
-				"jsonls",
-				"lua_ls",
-				"ruff",
-				"rust_analyzer",
-				"sourcekit",
-				"ts_ls",
-				"ty",
-				"yamlls",
-			})
+			local servers = "bashls clangd gopls html jsonls lua_ls ruff rust_analyzer sourcekit ts_ls ty yamlls"
+			vim.lsp.enable(vim.split(servers, " "))
 		end,
 	},
 	{
@@ -461,9 +447,7 @@ require("lazy").setup({
 		keys = {
 			{
 				"<leader>ff",
-				function()
-					require("conform").format({ async = true })
-				end,
+				"<Cmd>lua require('conform').format({ async = true })<CR>",
 				mode = "",
 				desc = "Format buffer",
 			},
@@ -473,10 +457,8 @@ require("lazy").setup({
 			conform.setup({
 				notify_on_error = false,
 				format_on_save = function(bufnr)
-					if vim.g.disable_autoformat or vim.b[bufnr].disable_autoformat then
-						return
-					end
-					return { timeout_ms = 1800 }
+					local off = vim.g.disable_autoformat or vim.b[bufnr].disable_autoformat
+					return not off and { timeout_ms = 1800 } or nil
 				end,
 				formatters_by_ft = {
 					lua = { "stylua" },
@@ -498,22 +480,12 @@ require("lazy").setup({
 				},
 			})
 			vim.api.nvim_create_user_command("FormatDisable", function(args)
-				if args.bang then
-					-- FormatDisable! will disable formatting just for this buffer
-					vim.b.disable_autoformat = true
-				else
-					vim.g.disable_autoformat = true
-				end
-			end, {
-				desc = "Disable autoformat-on-save",
-				bang = true,
-			})
+				-- FormatDisable! is only for this buffer.
+				(args.bang and vim.b or vim.g).disable_autoformat = true
+			end, { desc = "Disable autoformat-on-save", bang = true })
 			vim.api.nvim_create_user_command("FormatEnable", function()
-				vim.b.disable_autoformat = false
-				vim.g.disable_autoformat = false
-			end, {
-				desc = "Re-enable autoformat-on-save",
-			})
+				vim.b.disable_autoformat, vim.g.disable_autoformat = false, false
+			end, { desc = "Re-enable autoformat-on-save" })
 		end,
 	},
 	{
@@ -522,46 +494,16 @@ require("lazy").setup({
 		build = ":TSUpdate",
 		branch = "main",
 		config = function()
-			local parsers = vim.fn.stdpath("data") .. "/site/parser/"
+			local languages = "c cpp go lua python rust typescript javascript tsx css html htmldjango ruby vim sql kotlin "
+				.. "java markdown markdown_inline proto bash haskell ocaml hcl terraform"
 			local missing = vim.tbl_filter(function(lang)
-				return not vim.uv.fs_stat(parsers .. lang .. ".so")
-			end, {
-				"c",
-				"cpp",
-				"go",
-				"lua",
-				"python",
-				"rust",
-				"typescript",
-				"javascript",
-				"tsx",
-				"css",
-				"html",
-				"htmldjango",
-				"ruby",
-				"vim",
-				"sql",
-				"kotlin",
-				"java",
-				"markdown",
-				"markdown_inline",
-				"proto",
-				"bash",
-				"haskell",
-				"ocaml",
-				"hcl",
-				"terraform",
-				"dart",
-			})
-			if #missing == 0 then
-				return
-			end
+				return not vim.uv.fs_stat(vim.fn.stdpath("data") .. "/site/parser/" .. lang .. ".so")
+			end, vim.split(languages, " "))
 			-- Parsers are compiled on this machine. Without these tools every start
 			-- would download all of them again and then fail.
-			if vim.fn.executable("tree-sitter") == 0 or vim.fn.executable("cc") == 0 then
-				return
+			if #missing > 0 and vim.fn.executable("tree-sitter") == 1 and vim.fn.executable("cc") == 1 then
+				require("nvim-treesitter").install(missing):wait(300000)
 			end
-			require("nvim-treesitter").install(missing):wait(300000)
 		end,
 	},
 	{
@@ -586,34 +528,6 @@ require("lazy").setup({
 			require("fff.download").download_or_build_binary()
 		end,
 		opts = { mode = "mixed" },
-		keys = {
-			{
-				"<leader>sf",
-				function()
-					require("fff").find_files()
-				end,
-				desc = "[S]earch [F]iles",
-			},
-			-- I do search replace using this:
-			-- 1: search the term with grep
-			-- 2: <Tab> to select files. Then <C-q> to send to quick fix.
-			-- 3: cfdo %s ...
-			{
-				"<leader>sg",
-				function()
-					require("fff").live_grep()
-				end,
-				desc = "[S]earch by [G]rep",
-			},
-			{
-				"<leader>sw",
-				function()
-					require("fff").live_grep_under_cursor()
-				end,
-				mode = { "n", "x" },
-				desc = "[S]earch current [W]ord",
-			},
-		},
 	},
 	{
 		"echasnovski/mini.nvim",
@@ -797,39 +711,23 @@ require("lazy").setup({
 				source = { choose = pick_choose },
 			})
 
-			map("n", "<leader>sF", function()
-				MiniPick.builtin.cli(
-					{ command = { "fd", "--type", "f", "--hidden", "--no-ignore-vcs" } },
-					{ source = { name = "All files (incl. gitignored)" } }
-				)
-			end, "[S]earch All [F]iles (incl. gitignored)")
-			map("n", "<leader>sh", MiniPick.builtin.help, "[S]earch [H]elp")
-			map("n", "<leader>sk", function()
-				MiniExtra.pickers.keymaps()
-			end, "[S]earch [K]eymaps")
-			map("n", "<leader>ss", function()
-				MiniExtra.pickers.git_files({ scope = "modified" })
-			end, "[E]dited [F]iles")
-			map("n", "<leader>s/", function()
-				MiniExtra.pickers.buf_lines({ scope = "all" })
-			end, "[S]earch [/] in Open Files")
-			map("n", "<leader>sd", function()
-				MiniExtra.pickers.diagnostic()
-			end, "[S]earch [D]iagnostics")
-			map("n", "<leader>ds", function()
-				MiniExtra.pickers.lsp({ scope = "document_symbol" })
-			end, "Goto Symbol")
-			map("n", "<leader>sr", MiniPick.builtin.resume, "[S]earch [R]esume")
-			map("n", "<leader>s.", function()
-				MiniExtra.pickers.oldfiles()
-			end, '[S]earch Recent Files ("." for repeat)')
-			map("n", "<leader><leader>", MiniPick.builtin.buffers, "[ ] Find existing buffers")
-			map("n", "<leader>/", function()
-				MiniExtra.pickers.buf_lines({ scope = "current" })
-			end, "[/] Fuzzily search in current buffer")
-			map("n", "<leader>sc", function()
-				MiniExtra.pickers.commands()
-			end, "[S]earch [C]ommands")
+			map(
+				"n",
+				"<leader>sF",
+				"<Cmd>Pick cli command={'fd','--type','f','--hidden','--no-ignore-vcs'}<CR>",
+				"[S]earch All [F]iles (incl. gitignored)"
+			)
+			map("n", "<leader>sh", "<Cmd>Pick help<CR>", "[S]earch [H]elp")
+			map("n", "<leader>sk", "<Cmd>Pick keymaps<CR>", "[S]earch [K]eymaps")
+			map("n", "<leader>ss", "<Cmd>Pick git_files scope='modified'<CR>", "[E]dited [F]iles")
+			map("n", "<leader>s/", "<Cmd>Pick buf_lines<CR>", "[S]earch [/] in Open Files")
+			map("n", "<leader>sd", "<Cmd>Pick diagnostic<CR>", "[S]earch [D]iagnostics")
+			map("n", "<leader>ds", "<Cmd>Pick lsp scope='document_symbol'<CR>", "Goto Symbol")
+			map("n", "<leader>sr", "<Cmd>Pick resume<CR>", "[S]earch [R]esume")
+			map("n", "<leader>s.", "<Cmd>Pick oldfiles<CR>", '[S]earch Recent Files ("." for repeat)')
+			map("n", "<leader><leader>", "<Cmd>Pick buffers<CR>", "[ ] Find existing buffers")
+			map("n", "<leader>/", "<Cmd>Pick buf_lines scope='current'<CR>", "[/] Fuzzily search in current buffer")
+			map("n", "<leader>sc", "<Cmd>Pick commands<CR>", "[S]earch [C]ommands")
 		end,
 	},
 	{
@@ -952,6 +850,12 @@ require("bookmarks").setup()
 require("splitline").setup()
 
 map("v", "<leader>k", ":Link<CR>", "Convert selection to markdown link", { silent = true })
+
+map("n", "<leader>sf", "<Cmd>lua require('fff').find_files()<CR>", "[S]earch [F]iles")
+-- To replace in many files: search with grep, select files with <Tab>, send them to
+-- the quickfix list with <C-q>, then :cfdo %s ...
+map("n", "<leader>sg", "<Cmd>lua require('fff').live_grep()<CR>", "[S]earch by [G]rep")
+map({ "n", "x" }, "<leader>sw", "<Cmd>lua require('fff').live_grep_under_cursor()<CR>", "[S]earch current [W]ord")
 
 map("x", "<leader>r", "*N:%s///g<Left><Left>", "Substitute the selected text", { remap = true })
 
