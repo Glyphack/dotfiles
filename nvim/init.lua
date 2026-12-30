@@ -1278,20 +1278,6 @@ require("lazy").setup({
 
 	-- NICE TO HAVE
 	{
-		"andrewferrier/debugprint.nvim",
-		keys = {
-			{ "g?p", desc = "Debug print below" },
-			{ "g?P", desc = "Debug print above" },
-			{ "g?v", mode = { "n", "v" }, desc = "Debug print variable below" },
-			{ "g?V", mode = { "n", "v" }, desc = "Debug print variable above" },
-		},
-		cmd = { "DeleteDebugPrints" },
-		dependencies = {
-			"echasnovski/mini.nvim",
-		},
-		opts = {},
-	},
-	{
 		"obsidian-nvim/obsidian.nvim",
 		version = "*",
 		cond = vim.fn.isdirectory(vault or "") == 1,
