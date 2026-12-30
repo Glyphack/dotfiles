@@ -599,6 +599,35 @@ require("lazy").setup({
 		build = function()
 			require("fff.download").download_or_build_binary()
 		end,
+		opts = { mode = "mixed" },
+		keys = {
+			{
+				"<leader>sf",
+				function()
+					require("fff").find_files()
+				end,
+				desc = "[S]earch [F]iles",
+			},
+			-- I do search replace using this:
+			-- 1: search the term with grep
+			-- 2: <Tab> to select files. Then <C-q> to send to quick fix.
+			-- 3: cfdo %s ...
+			{
+				"<leader>sg",
+				function()
+					require("fff").live_grep()
+				end,
+				desc = "[S]earch by [G]rep",
+			},
+			{
+				"<leader>sw",
+				function()
+					require("fff").live_grep_under_cursor()
+				end,
+				mode = { "n", "x" },
+				desc = "[S]earch current [W]ord",
+			},
+		},
 	},
 	{
 		"echasnovski/mini.nvim",
@@ -830,145 +859,6 @@ require("lazy").setup({
 				mappings = { choose_marked = "<C-q>" },
 				source = { choose = pick_choose },
 			})
-
-			-- fff pickers: fff owns matching and ranking, mini.pick owns the window,
-			-- preview and marking. Every prompt change re-queries fff instead of
-			-- filtering a static list, so results stay live. <C-e> cycles the
-			-- search mode. Choosing a directory item opens mini.files there.
-			local function fff_pick(spec, prefill)
-				local ok, conf = pcall(require, "fff.conf")
-				local config = ok and conf.get() or nil
-				local base = config and config.base_path
-				if not base or base == "" then
-					base = vim.fn.getcwd()
-				end
-				local root = (vim.fn.fnamemodify(vim.fn.expand(base), ":p"):gsub("(.)/$", "%1"))
-
-				local last
-				local run = function(prompt)
-					last = prompt
-					MiniPick.set_picker_items(spec.search(root, prompt, spec.mode), { do_match = false })
-				end
-				local title = function()
-					return string.format("%s (%s)", spec.name, spec.mode)
-				end
-				local cycle_mode = function()
-					local at = vim.fn.index(spec.modes, spec.mode)
-					spec.mode = spec.modes[((at + 1) % #spec.modes) + 1]
-					MiniPick.set_picker_opts({ source = { name = title() } })
-					run(table.concat(MiniPick.get_picker_query()))
-				end
-				if prefill and prefill ~= "" then
-					vim.api.nvim_create_autocmd("User", {
-						pattern = "MiniPickStart",
-						once = true,
-						callback = function()
-							MiniPick.set_picker_query(vim.split(prefill, ""))
-						end,
-					})
-				end
-				MiniPick.start({
-					source = {
-						name = title(),
-						cwd = root,
-						items = {},
-						match = function(_, _, query)
-							local prompt = table.concat(query)
-							if prompt == last then
-								return
-							end
-							run(prompt)
-						end,
-						choose = spec.choose,
-					},
-					mappings = { cycle_mode = { char = "<C-e>", func = cycle_mode } },
-				})
-			end
-
-			local ROOT_PATHS = { [""] = true, ["."] = true, ["./"] = true }
-
-			local fff_files = {
-				name = "FFF files",
-				mode = "mixed",
-				modes = { "mixed", "files", "directories" },
-				search = function(root, prompt, mode)
-					local result = require("fff").file_search(prompt, { mode = mode, max_results = 200 })
-					local items = {}
-					for _, entry in ipairs(result.items) do
-						-- The folder being searched is a result too, with an empty path.
-						if not ROOT_PATHS[entry.relative_path] then
-							table.insert(items, {
-								text = entry.relative_path,
-								path = vim.fs.joinpath(root, entry.relative_path),
-								is_dir = entry.type == "directory",
-							})
-						end
-					end
-					return items
-				end,
-				choose = function(item)
-					if not item.is_dir then
-						return pick_choose(item)
-					end
-					vim.schedule(function()
-						MiniFiles.open(item.path, false)
-					end)
-				end,
-			}
-
-			local fff_grep = {
-				name = "FFF grep",
-				mode = "plain",
-				modes = { "plain", "regex", "fuzzy" },
-				search = function(root, prompt, mode)
-					if prompt == "" then
-						return {}
-					end
-					local result = require("fff").content_search(prompt, { mode = mode, page_size = 200 })
-					local items = {}
-					for i, match in ipairs(result.items) do
-						local col = (match.col or 0) + 1
-						items[i] = {
-							text = string.format(
-								"%s:%d:%d: %s",
-								match.relative_path,
-								match.line_number,
-								col,
-								match.line_content or ""
-							),
-							path = vim.fs.joinpath(root, match.relative_path),
-							lnum = match.line_number,
-							col = col,
-						}
-					end
-					return items
-				end,
-			}
-
-			MiniPick.registry.fff_files = function()
-				fff_pick(fff_files)
-			end
-			MiniPick.registry.fff_grep = function()
-				fff_pick(fff_grep)
-			end
-
-			map("n", "<leader>sf", function()
-				fff_pick(fff_files)
-			end, "[S]earch [F]iles")
-			-- I do search replace using this:
-			-- 1: search the term with grep
-			-- 2: <C-x> and <C-a> to select files. Then <C-q> to send to quick fix.
-			-- 3: cfdo %s ...
-			map("n", "<leader>sg", function()
-				fff_pick(fff_grep)
-			end, "[S]earch by [G]rep")
-			map("n", "<leader>sw", function()
-				fff_pick(fff_grep, vim.fn.expand("<cword>"))
-			end, "[S]earch current [W]ord")
-			map("v", "<leader>sw", function()
-				local region = vim.fn.getregion(vim.fn.getpos("v"), vim.fn.getpos("."), { type = vim.fn.mode() })
-				fff_pick(fff_grep, table.concat(region, " "))
-			end, "Search highlighted word")
 
 			map("n", "<leader>sF", function()
 				MiniPick.builtin.cli(
