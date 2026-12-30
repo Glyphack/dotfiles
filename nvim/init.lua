@@ -158,12 +158,7 @@ map("n", "<Esc>", "<cmd>nohlsearch<CR>", "Clear search highlight")
 map("i", "<C-l>", "<C-^>", "Switch typing between English and Persian")
 
 -- Diagnostics
-map("n", "<leader>e", vim.diagnostic.open_float, "Show diagnostic [E]rror messages")
 map("n", "<leader>q", vim.diagnostic.setloclist, "Open diagnostic [Q]uickfix list")
-
--- Quickfix list navigation
-map("n", "<M-j>", ":cn<CR>", "Move focus to the next quickfix item")
-map("n", "<M-k>", ":cp<CR>", "Move focus to the previous quickfix item")
 
 -- Terminal. The window motions replay <Esc>, which is itself mapped, so they
 -- need remap enabled to leave terminal mode first.
@@ -172,6 +167,9 @@ map("t", "<c-w><c-h>", "<ESC><c-w><c-h>", "Move to the window on the left", { re
 map("t", "<c-w><c-j>", "<ESC><c-w><c-j>", "Move to the window below", { remap = true })
 map("t", "<c-w><c-k>", "<ESC><c-w><c-k>", "Move to the window above", { remap = true })
 map("t", "<c-w><c-l>", "<ESC><c-w><c-l>", "Move to the window on the right", { remap = true })
+
+map({ "n", "x" }, "j", "v:count == 0 ? 'gj' : 'j'", "Down, by display line in wrapped text", { expr = true })
+map({ "n", "x" }, "k", "v:count == 0 ? 'gk' : 'k'", "Up, by display line in wrapped text", { expr = true })
 
 local open_link = vim.fn.maparg("gx", "n", false, true).callback
 map("n", "gx", function()
@@ -347,22 +345,14 @@ vim.api.nvim_create_autocmd({ "DiffUpdated", "WinClosed" }, {
 vim.api.nvim_create_autocmd("LspAttach", {
 	group = vim.api.nvim_create_augroup("my-lsp-attach", { clear = true }),
 	callback = function(event)
-		local function lsp_map(keys, func, desc, opts)
-			map("n", keys, func, "LSP: " .. desc, vim.tbl_extend("force", { buffer = event.buf }, opts or {}))
+		local function lsp_map(keys, func, desc)
+			map("n", keys, func, "LSP: " .. desc, { buffer = event.buf })
 		end
 		lsp_map("gs", ":vsplit | lua vim.lsp.buf.definition()<CR>", "Goto definition in split")
 		lsp_map("gd", vim.lsp.buf.definition, "[G]oto [D]efinition")
-		lsp_map("gr", vim.lsp.buf.references, "Goto References", { nowait = true })
-		lsp_map("<leader>rn", vim.lsp.buf.rename, "[R]e[n]ame")
-		lsp_map("<leader>ps", vim.lsp.buf.signature_help, "Peek signature")
-		lsp_map("K", vim.lsp.buf.hover, "Hover Documentation")
-		lsp_map("gt", vim.lsp.buf.type_definition, "Goto type definition")
 		lsp_map("<leader>ws", function()
 			MiniExtra.pickers.lsp({ scope = "workspace_symbol_live" })
 		end, "[W]orkspace [S]ymbols")
-		lsp_map("gi", function()
-			MiniExtra.pickers.lsp({ scope = "implementation" })
-		end, "[G]oto [I]mplementation")
 
 		local client = vim.lsp.get_client_by_id(event.data.client_id)
 		if client == nil then
@@ -375,25 +365,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
 })
 
 -- User commands
-
-local wrap_mode = false
-vim.api.nvim_create_user_command("ToggleWrap", function()
-	wrap_mode = not wrap_mode
-
-	if wrap_mode then
-		map("n", "j", "gj", "Move down by display line", { silent = true })
-		map("n", "k", "gk", "Move up by display line", { silent = true })
-		map("v", "j", "gj", "Move down by display line", { silent = true })
-		map("v", "k", "gk", "Move up by display line", { silent = true })
-		print("Wrap mode enabled")
-	else
-		map("n", "j", "j", "Move down by line", { silent = true })
-		map("n", "k", "k", "Move up by line", { silent = true })
-		map("v", "k", "k", "Move up by line", { silent = true })
-		map("v", "j", "j", "Move down by line", { silent = true })
-		print("Wrap mode disabled")
-	end
-end, { desc = "Toggle j/k movement for wrapped lines" })
 
 vim.api.nvim_create_user_command("ToggleRTL", function()
 	vim.b.right_to_left = not vim.b.right_to_left
@@ -913,9 +884,7 @@ require("lazy").setup({
 				end
 				vim.fn.setreg("+", vim.fn.expand("%:p"))
 			end, "Copy full filepath to clipboard", { silent = true })
-			map("n", "<leader>of", function()
-				vim.fn.system({ "open", "." })
-			end, "Open current directory in Finder", { silent = true })
+			map("n", "<leader>of", "<Cmd>Open .<CR>", "Open current directory in Finder")
 			local function fish_quote(s)
 				return "'" .. s:gsub("'", "'\\''") .. "'"
 			end
@@ -1183,10 +1152,6 @@ require("lazy").setup({
 			map("n", "<leader>sc", function()
 				MiniExtra.pickers.commands()
 			end, "[S]earch [C]ommands")
-			map("n", "Q", function()
-				MiniExtra.pickers.history({ scope = ":" })
-			end, "Command history")
-
 			local fileprs = require("fileprs")
 			map("n", "<leader>sP", fileprs.pick, "[S]earch file [P]Rs")
 			vim.api.nvim_create_user_command("FilePRs", fileprs.pick, { desc = "Show PRs that touched this file" })
@@ -1406,7 +1371,6 @@ require("lazy").setup({
 require("bookmarks").setup()
 require("splitline").setup()
 
-map("n", "<leader>fc", 'gg"+yG``', "Copy entire file to clipboard")
 map("v", "<leader>k", ":Link<CR>", "Convert selection to markdown link", { silent = true })
 
 map("x", "<leader>r", "*N:%s///g<Left><Left>", "Substitute the selected text", { remap = true })
