@@ -127,6 +127,29 @@ vim.o.clipboard = "unnamedplus"
 -- Fold some stuff by default.
 vim.o.foldlevelstart = 99
 
+-- Completion. Buffers with a language server put it first, see LspAttach.
+vim.o.autocomplete = true
+vim.o.complete = ".^5,w^5,b^5,Fv:lua.project_words^5"
+vim.o.completeopt = "menuone,noselect,popup,fuzzy"
+
+-- Words from all files of the project. One search per word, on its third letter.
+-- The word comes from the line: while the menu is open, Neovim passes only the
+-- part that was there when it opened.
+local word, searched, found
+function _G.project_words(findstart)
+	if findstart == 1 then
+		local before = vim.api.nvim_get_current_line():sub(1, vim.fn.col(".") - 1)
+		word = before:match("[%w_]*$")
+		return #before - #word
+	end
+	local start = word:sub(1, 3)
+	if #start == 3 and start ~= searched then
+		local rg = vim.system({ "rg", "-INo", [[\b]] .. start .. [[\w+]] }, { text = true, timeout = 80 }):wait()
+		searched, found = start, vim.list.unique(vim.split(rg.stdout, "\n", { trimempty = true }))
+	end
+	return { words = #start == 3 and found or {}, refresh = "always" }
+end
+
 -- Diagnostics
 vim.diagnostic.config({
 	signs = false,
@@ -151,6 +174,16 @@ local function map(mode, lhs, rhs, desc, opts)
 	assert(type(desc) == "string" and desc ~= "", "keymap " .. lhs .. " is missing a description")
 	vim.keymap.set(mode, lhs, rhs, vim.tbl_extend("force", { desc = desc }, opts or {}))
 end
+
+map("i", "<C-i>", function()
+	if vim.fn.pumvisible() == 0 then
+		return "<C-i>"
+	end
+	return vim.fn.complete_info({ "selected" }).selected == -1 and "<C-n><C-y>" or "<C-y>"
+end, "Take the selected or first completion", { expr = true })
+map("i", "<C-Space>", function()
+	vim.lsp.completion.get()
+end, "Show completions")
 
 map("n", ";", ":", "https://x.com/Neovim/status/2089768728724484148")
 map("n", "<Esc>", "<cmd>nohlsearch<CR>", "Clear search highlight")
@@ -196,6 +229,14 @@ vim.api.nvim_create_autocmd("FileType", {
 	group = vim.api.nvim_create_augroup("formatoptions", { clear = true }),
 	callback = function()
 		vim.cmd("setlocal formatoptions-=c formatoptions-=o")
+	end,
+})
+
+vim.api.nvim_create_autocmd("FileType", {
+	group = vim.api.nvim_create_augroup("no-completion-in-prompts", { clear = true }),
+	pattern = "fff_input",
+	callback = function()
+		vim.bo.autocomplete = false
 	end,
 })
 
@@ -358,6 +399,10 @@ vim.api.nvim_create_autocmd("LspAttach", {
 		if client == nil then
 			return
 		end
+		if client:supports_method("textDocument/completion") then
+			vim.bo[event.buf].complete = "o," .. vim.go.complete
+			vim.lsp.completion.enable(true, client.id, event.buf, { autotrigger = true })
+		end
 		if client:supports_method("textDocument/codeLens") then
 			vim.lsp.codelens.enable(true, { bufnr = event.buf })
 		end
@@ -403,12 +448,7 @@ require("lazy").setup({
 	{
 		-- after/lsp/<name>.lua holds only what differs from nvim-lspconfig.
 		"neovim/nvim-lspconfig",
-		dependencies = { "hrsh7th/cmp-nvim-lsp" },
 		config = function()
-			vim.lsp.config("*", {
-				capabilities = require("cmp_nvim_lsp").default_capabilities(),
-			})
-
 			vim.lsp.enable({
 				"bashls",
 				"clangd",
@@ -484,42 +524,6 @@ require("lazy").setup({
 				vim.g.disable_autoformat = false
 			end, {
 				desc = "Re-enable autoformat-on-save",
-			})
-		end,
-	},
-	{
-		"hrsh7th/nvim-cmp",
-		event = "InsertEnter",
-		dependencies = {
-			"hrsh7th/cmp-nvim-lsp",
-			{ "hrsh7th/cmp-buffer" },
-			{ "hrsh7th/cmp-path" },
-			{ "hrsh7th/cmp-nvim-lsp-signature-help" },
-			{ "petertriho/cmp-git", dependencies = "nvim-lua/plenary.nvim", opts = {} },
-			"lukas-reineke/cmp-rg",
-		},
-		config = function()
-			local cmp = require("cmp")
-			cmp.setup({
-				completion = { completeopt = "menu,menuone" },
-				preselect = cmp.PreselectMode.None,
-				mapping = cmp.mapping.preset.insert({
-					["<C-n>"] = cmp.mapping.select_next_item(),
-					["<C-p>"] = cmp.mapping.select_prev_item(),
-					["<C-i>"] = cmp.mapping.confirm({ select = true }),
-					["<C-Space>"] = cmp.mapping.complete({}),
-				}),
-				sources = {
-					{
-						name = "nvim_lsp",
-						keyword_length = 1,
-					},
-					{ name = "path" },
-					{ name = "buffer", keyword_length = 3 },
-					{ name = "nvim_lsp_signature_help" },
-					{ name = "git" },
-					{ name = "rg", keyword_length = 3 },
-				},
 			})
 		end,
 	},
