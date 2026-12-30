@@ -67,56 +67,21 @@ vim.o.cursorline = true
 vim.o.scrolloff = 999
 vim.o.scrolloffpad = 1
 
--- spell checker
--- Neovim reads the spell files as soon as a window with spell on has a language.
--- An empty language, set first, puts that off and keeps the choice of each window.
--- 'spellfile' comes after the language: alone it counts as all of English.
-vim.o.spelllang = ""
+-- Spell check. "camel" checks the words inside camelCase names.
 vim.o.spell = true
-local function load_spell_files()
-	local spellfile = vim.fn.stdpath("config") .. "/spell/en.utf-8.add"
-	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-		-- `vim.bo[buf]` reads these options from the current window, not from `buf`.
-		vim.api.nvim_buf_call(buf, function()
-			if vim.bo.spelllang == "" then
-				vim.bo.spelllang = "en"
-			end
-			vim.bo.spellfile = spellfile
-		end)
-	end
-	vim.go.spelllang = "en"
-	vim.go.spellfile = spellfile
-end
--- They load once the first screen is on the terminal and before any key is read.
-vim.api.nvim_create_autocmd("UIEnter", {
-	once = true,
-	callback = function()
-		vim.cmd.redraw()
-		load_spell_files()
-	end,
-})
--- handle camel case
+vim.o.spellfile = vim.fn.stdpath("config") .. "/spell/en.utf-8.add"
 vim.o.spelloptions = "camel"
 
 -- Each misspelled word gets its own underline, and WezTerm flips right to left
 -- text one style run at a time, so underlined Persian words show in reverse order.
 vim.api.nvim_create_autocmd("BufWinEnter", {
-	group = vim.api.nvim_create_augroup("no-spell-persian", { clear = true }),
-	callback = function(args)
-		if not vim.wo.spell then
-			return
+	callback = function()
+		if vim.b.spell_after_diff and not vim.wo.diff then
+			vim.opt_local.spell = true
+			vim.b.spell_after_diff = nil
 		end
-		-- In UTF-8 each of these letters starts with one of four bytes. Looking for
-		-- those bytes is far cheaper than the pattern search.
-		local text = table.concat(vim.api.nvim_buf_get_lines(args.buf, 0, -1, false), "\n")
-		local has_lead_byte = vim.iter({ "\216", "\217", "\218", "\219" }):any(function(byte)
-			return text:find(byte, 1, true) ~= nil
-		end)
-		if not has_lead_byte then
-			return
-		end
-		-- \C skips the case folding that ignorecase adds.
-		if vim.fn.search("\\C[\\u0600-\\u06ff]", "nw") > 0 then
+		-- \C skips the case folding that ignorecase adds. The search stops after 20 ms.
+		if vim.fn.search("\\C[\\u0600-\\u06ff]", "nw", 0, 20) > 0 then
 			vim.opt_local.spell = false
 		end
 	end,
@@ -211,8 +176,7 @@ end, "Open the link under the cursor")
 
 -- Keys hit by accident more often than they are used on purpose
 map("v", "<CR>", "<nop>", "Disabled")
-map("n", "<BS>", "<nop>", "Disabled")
-map("v", "<BS>", "<nop>", "Disabled")
+map({ "n", "v" }, "<BS>", "<nop>", "Disabled")
 
 -- Autocommands
 
@@ -252,46 +216,20 @@ vim.filetype.add({
 	},
 })
 
--- Git buffers
-local git_buffers = vim.api.nvim_create_augroup("git-buffer-perf", { clear = true })
-
+-- Git buffers and diffs are for reading: no spell check, and no centered cursor.
 vim.api.nvim_create_autocmd("FileType", {
-	group = git_buffers,
 	pattern = { "fugitive", "fugitiveblame", "git", "gitcommit", "gitrebase", "diff" },
-	callback = function()
-		vim.opt_local.spell = false
-		vim.opt_local.scrolloff = 0
-		vim.opt_local.cursorline = false
-	end,
+	command = "setlocal nospell scrolloff=0 nocursorline",
 })
-
--- Windows that show a diff have no spell check. `w:spell_off_for` holds the buffer
--- that lost it, so it comes back when the diff ends.
-local function match_spell_to_diff()
-	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-		local diff = vim.wo[win].diff
-		local buf = vim.api.nvim_win_get_buf(win)
-		if diff then
-			vim.wo[win].scrolloff = 0
-		end
-		if diff and vim.wo[win].spell then
-			vim.w[win].spell_off_for = buf
-			vim.wo[win][0].spell = false
-		elseif not diff and vim.w[win].spell_off_for then
-			if vim.w[win].spell_off_for == buf then
-				vim.wo[win][0].spell = true
-			end
-			vim.w[win].spell_off_for = nil
-		end
-	end
-end
-
--- Some windows leave the diff only after these events, so it looks again later.
-vim.api.nvim_create_autocmd({ "DiffUpdated", "WinClosed" }, {
-	group = git_buffers,
+vim.api.nvim_create_autocmd("DiffUpdated", {
 	callback = function()
-		match_spell_to_diff()
-		vim.schedule(match_spell_to_diff)
+		for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+			if vim.wo[win].diff and vim.wo[win].spell then
+				vim.b[vim.api.nvim_win_get_buf(win)].spell_after_diff = true
+				vim.wo[win][0].spell = false
+				vim.wo[win].scrolloff = 0
+			end
+		end
 	end,
 })
 
