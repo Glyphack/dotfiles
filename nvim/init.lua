@@ -425,19 +425,6 @@ require("lazy").setup({
 		end,
 	},
 	{
-		"folke/lazydev.nvim",
-		event = { "BufReadPre *.lua", "BufNewFile *.lua" },
-		ft = "lua", -- only load on lua files
-		opts = {
-			library = {
-				{ path = "${3rd}/luv/library", words = { "vim%.uv" } },
-				-- mini.nvim assigns its globals inside each setup(), so they only
-				-- resolve once its sources are in the workspace library
-				{ path = "mini.nvim", words = { "Mini%w+" } },
-			},
-		},
-	},
-	{
 		"mrcjkb/rustaceanvim",
 		version = "^6",
 		event = { "BufReadPre *.rs", "BufNewFile *.rs" },
@@ -555,10 +542,6 @@ require("lazy").setup({
 					["<C-Space>"] = cmp.mapping.complete({}),
 				}),
 				sources = {
-					{
-						name = "lazydev",
-						group_index = 0,
-					},
 					{
 						name = "nvim_lsp",
 						keyword_length = 1,
