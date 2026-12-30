@@ -317,8 +317,12 @@ require("lazy").setup({
 			conform.setup({
 				notify_on_error = false,
 				format_on_save = function(bufnr)
+					-- These formatters take 0.1 to 1 second, so only <leader>ff runs them.
+					local slow = { "html", "htmldjango", "javascript", "kotlin", "sql", "typescript" }
 					local off = vim.g.disable_autoformat or vim.b[bufnr].disable_autoformat
-					return not off and { timeout_ms = 1800 } or nil
+					if not off and not vim.list_contains(slow, vim.bo[bufnr].filetype) then
+						return { timeout_ms = 500 }
+					end
 				end,
 				formatters_by_ft = {
 					lua = { "stylua" },
