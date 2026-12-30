@@ -653,95 +653,57 @@ require("lazy").setup({
 	{
 		"tpope/vim-fugitive",
 		dependencies = { "tpope/vim-rhubarb" },
-		cmd = { "Git", "G", "Gvdiffsplit", "Gdiffsplit", "Gread", "Gwrite", "Ggrep", "GMove", "GDelete", "GBrowse" },
-		event = { "BufReadCmd fugitive://*" },
-		keys = {
-			{ "<leader>hs", desc = "Toggle Git" },
-			{ "<leader>hb", "<cmd>Git blame<cr>", desc = "Blame current file" },
-			{
-				"<leader>hd",
-				function()
-					local branches = vim.fn.system({ "git", "branch", "-r" })
-					local base = branches:find("origin/main", 1, true) and "main" or "master"
-					vim.cmd("Git! difftool --merge-base " .. base)
-					vim.cmd("copen")
-				end,
-				desc = "Branch changes vs base",
-			},
-			{ "<leader>gb", mode = { "n", "v" }, desc = "Copy file URL in git remote" },
-		},
 		config = function()
-			local fugitive_toggle = function()
-				if vim.bo.ft == "fugitive" then
-					vim.cmd("bd")
-				else
-					vim.cmd("tab :G")
-				end
+			local function toggle_git()
+				vim.cmd(vim.bo.filetype == "fugitive" and "bdelete" or "tab Git")
 			end
-			map("n", "<leader>hs", fugitive_toggle, "Toggle Git")
-			local function swap_to_working_tree_file()
-				local name = vim.api.nvim_buf_get_name(0)
-				if not name:match("^fugitive://") then
-					return
-				end
-				local real = vim.fn.FugitiveReal(name)
-				if real == "" or vim.fn.filereadable(real) == 0 then
-					return
-				end
-				local pos = vim.api.nvim_win_get_cursor(0)
-				vim.cmd("edit " .. vim.fn.fnameescape(real))
-				pcall(vim.api.nvim_win_set_cursor, 0, pos)
-			end
+			map("n", "<leader>hs", toggle_git, "Toggle Git")
+			map("n", "<leader>hb", "<Cmd>Git blame<CR>", "Blame current file")
+			map("n", "<leader>hd", function()
+				local branches = vim.fn.system({ "git", "branch", "-r" })
+				local base = branches:find("origin/main", 1, true) and "main" or "master"
+				vim.cmd("Git! difftool --merge-base " .. base)
+				vim.cmd("copen")
+			end, "Branch changes vs base")
+			map("n", "<leader>gb", ":.GBrowse!<CR>", "Copy line URL in git remote", { silent = true })
+			map("v", "<leader>gb", ":GBrowse!<CR>", "Copy selection URL in git remote", { silent = true })
+
 			vim.api.nvim_create_autocmd("FileType", {
 				pattern = "fugitive",
 				callback = function(args)
-					vim.keymap.set("n", "<CR>", function()
-						vim.api.nvim_feedkeys(
-							vim.api.nvim_replace_termcodes("<Plug>fugitive:O", true, false, true),
-							"mx",
-							false
-						)
-						swap_to_working_tree_file()
-					end, {
-						buffer = args.buf,
-						desc = "Open file in a new tab",
-					})
+					map("n", "<CR>", function()
+						vim.cmd([[execute "normal \<Plug>fugitive:O"]])
+						-- A staged file opens as the copy in the index. Go to the file itself.
+						local name = vim.api.nvim_buf_get_name(0)
+						local file = name:match("^fugitive://") and vim.fn.FugitiveReal(name) or ""
+						if vim.fn.filereadable(file) == 1 then
+							vim.cmd(("edit +%d %s"):format(vim.fn.line("."), vim.fn.fnameescape(file)))
+						end
+					end, "Open file in a new tab", { buffer = args.buf })
 					map("n", "dv", function()
 						local status_tab = vim.api.nvim_get_current_tabpage()
 						vim.cmd("tab split")
 						vim.t.diff_return_tab = status_tab
-						vim.api.nvim_feedkeys(
-							vim.api.nvim_replace_termcodes("<Plug>fugitive:dv", true, false, true),
-							"mx",
-							false
-						)
+						vim.cmd([[execute "normal \<Plug>fugitive:dv"]])
 					end, "Open diff in a new tab", { buffer = args.buf })
 					map("n", "<leader>p", function()
 						local worktree = vim.fn.FugitiveWorkTree(args.buf)
-						fugitive_toggle()
-						vim.system({ "git", "bush" }, { cwd = worktree, detach = true }, function(out)
-							if out.code == 0 then
-								return
-							end
-							vim.schedule(function()
+						toggle_git()
+						local function report(out)
+							if out.code ~= 0 then
 								vim.notify("Could not start git bush: " .. out.stderr, vim.log.levels.ERROR)
-							end)
-						end)
+							end
+						end
+						vim.system({ "git", "bush" }, { cwd = worktree, detach = true }, vim.schedule_wrap(report))
 					end, "Push changes", { buffer = args.buf })
 				end,
 			})
 			map("n", "q", function()
-				local status_tab = vim.t.diff_return_tab
-				if not status_tab then
-					return "q"
-				end
-				return "<Cmd>tabclose<CR><Cmd>call nvim_set_current_tabpage(" .. status_tab .. ")<CR>"
+				local tab = vim.t.diff_return_tab
+				return tab and "<Cmd>tabclose<CR><Cmd>call nvim_set_current_tabpage(" .. tab .. ")<CR>" or "q"
 			end, "Close diff tab and return to Git status", { expr = true })
-			map("n", "<leader>gb", ":.GBrowse!<CR>", "Copy line URL in git remote", { silent = true })
-			map("v", "<leader>gb", ":GBrowse!<CR>", "Copy selection URL in git remote", { silent = true })
-			vim.opt.diffopt:append("algorithm:histogram")
 			vim.opt.diffopt:remove("inline:char")
-			vim.opt.diffopt:append("inline:word")
+			vim.opt.diffopt:append({ "algorithm:histogram", "inline:word" })
 		end,
 	},
 
