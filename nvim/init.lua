@@ -153,25 +153,14 @@ end
 -- Diagnostics
 vim.diagnostic.config({
 	signs = false,
-	virtual_text = {
-		source = true,
-	},
-	float = {
-		source = true,
-	},
-	update_in_insert = false,
+	virtual_text = { source = true },
+	float = { source = true },
 	severity_sort = true,
 })
 
 -- Keymaps
 
----@param mode string|string[]
----@param lhs string
----@param rhs string|function
----@param desc string
----@param opts table|nil extra options forwarded to `vim.keymap.set`
 local function map(mode, lhs, rhs, desc, opts)
-	assert(type(desc) == "string" and desc ~= "", "keymap " .. lhs .. " is missing a description")
 	vim.keymap.set(mode, lhs, rhs, vim.tbl_extend("force", { desc = desc }, opts or {}))
 end
 
@@ -578,22 +567,15 @@ require("lazy").setup({
 	{
 		"nvim-treesitter/nvim-treesitter-context",
 		event = { "BufReadPost", "BufNewFile" },
-		config = function()
-			require("treesitter-context").setup({
-				enable = true,
-				max_lines = 3,
-				min_window_height = 15,
-				line_numbers = true,
-				multiline_threshold = 1,
-				trim_scope = "inner",
-				mode = "cursor",
-				separator = nil,
-				zindex = 20,
-				on_attach = function(bufnr)
-					return not vim.b[bufnr].large_file
-				end,
-			})
-		end,
+		opts = {
+			max_lines = 3,
+			min_window_height = 15,
+			multiline_threshold = 1,
+			trim_scope = "inner",
+			on_attach = function(bufnr)
+				return not vim.b[bufnr].large_file
+			end,
+		},
 	},
 
 	-- SEARCH, FILES AND GIT
@@ -643,12 +625,7 @@ require("lazy").setup({
 			vim.api.nvim_create_user_command("NotifyHistory", function()
 				MiniNotify.show_history()
 			end, { desc = "Open past notifications in a scratch buffer" })
-			require("mini.diff").setup({
-				view = {
-					style = "sign",
-					signs = { add = "+", change = "~", delete = "_" },
-				},
-			})
+			require("mini.diff").setup({ view = { style = "sign", signs = { add = "+", change = "~", delete = "_" } } })
 			local goto_hunk = function(direction, diff_key)
 				return function()
 					if vim.wo.diff then
@@ -668,20 +645,9 @@ require("lazy").setup({
 				MiniDiff.toggle_overlay(0)
 			end, "toggle diff overlay")
 			require("mini.ai").setup({ n_lines = 500 })
-			require("mini.jump").setup({
-				mappings = {
-					forward = "f",
-					backward = "F",
-					forward_till = "t",
-					backward_till = "T",
-					repeat_jump = "",
-				},
-			})
+			require("mini.jump").setup({ mappings = { repeat_jump = "" } })
 			map("n", "<CR>", function()
-				if not MiniJump.state.jumping then
-					return "<CR>"
-				end
-				return "<Cmd>lua MiniJump.jump()<CR>"
+				return MiniJump.state.jumping and "<Cmd>lua MiniJump.jump()<CR>" or "<CR>"
 			end, "Repeat jump", { expr = true })
 			-- Add/delete/replace surroundings (brackets, quotes, etc.)
 			--
@@ -689,40 +655,7 @@ require("lazy").setup({
 			-- - sd'   - [S]urround [D]elete [']quotes
 			-- - sr)'  - [S]urround [R]eplace [)] [']
 			require("mini.surround").setup()
-			local statusline = require("mini.statusline")
-			statusline.setup()
-			MiniStatusline.config = {
-				content = {
-					active = function()
-						local mode, mode_hl = MiniStatusline.section_mode({ trunc_width = 120 })
-						local git = MiniStatusline.section_diff({ trunc_width = 75 })
-						local diagnostics = MiniStatusline.section_diagnostics({ trunc_width = 75 })
-						local filename = MiniStatusline.section_filename({ trunc_width = 140 })
-						local fileinfo = MiniStatusline.section_fileinfo({ trunc_width = 120 })
-						local location = MiniStatusline.section_location({ trunc_width = 75 })
-						local search = MiniStatusline.section_searchcount({ trunc_width = 75 })
-						return MiniStatusline.combine_groups({
-							{ hl = mode_hl, strings = { mode } },
-							{ hl = "MiniStatuslineFilename", strings = { filename } },
-							"%<", -- Mark general truncate point
-							{ hl = "MiniStatuslineDevinfo", strings = { git, diagnostics } },
-							"%=", -- End left alignment
-							{ hl = "MiniStatuslineFileinfo", strings = { fileinfo } },
-							{ hl = mode_hl, strings = { search, location } },
-						})
-					end,
-					inactive = nil,
-				},
-				use_icons = true,
-				set_vim_settings = true,
-			}
-			-- You can configure sections in the statusline by overriding their
-			-- default behavior. For example, here we set the section for
-			-- cursor location to LINE:COLUMN
-			---@diagnostic disable-next-line: duplicate-set-field
-			statusline.section_location = function()
-				return "%2l:%-2v"
-			end
+			require("mini.statusline").setup()
 			local function open_if_binary(path)
 				local stat = vim.uv.fs_stat(path)
 				if not stat or stat.type ~= "file" or stat.size == 0 or vim.fn.executable("file") == 0 then
@@ -1001,37 +934,15 @@ require("lazy").setup({
 	{
 		"obsidian-nvim/obsidian.nvim",
 		version = "*",
-		cond = vim.fn.isdirectory(vault or "") == 1,
-		event = {
-			{ event = { "BufReadPre", "BufNewFile" }, pattern = (vault or "") .. "/*.md" },
-		},
+		cond = vault ~= nil,
+		event = { { event = { "BufReadPre", "BufNewFile" }, pattern = (vault or "") .. "/*.md" } },
 		cmd = "Obsidian",
-		init = function()
-			-- Markdown hides markup such as link targets. The visuals of this plugin need it.
-			vim.api.nvim_create_autocmd("FileType", {
-				pattern = "markdown",
-				once = true,
-				callback = function()
-					vim.o.conceallevel = 1
-				end,
-			})
-		end,
-		config = function()
-			require("obsidian").setup({
-				legacy_commands = false,
-				workspaces = {
-					{
-						name = "personal",
-						path = vim.env.vault,
-					},
-				},
-				picker = {
-					name = "mini.pick",
-				},
-				frontmatter = { enabled = false },
-				-- ui = { enable = false },
-			})
-		end,
+		opts = {
+			legacy_commands = false,
+			workspaces = { { name = "personal", path = vim.env.vault } },
+			picker = { name = "mini.pick" },
+			frontmatter = { enabled = false },
+		},
 	},
 })
 
