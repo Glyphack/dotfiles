@@ -1110,10 +1110,6 @@ require("lazy").setup({
 			map("n", "<leader>sc", function()
 				MiniExtra.pickers.commands()
 			end, "[S]earch [C]ommands")
-			local fileprs = require("fileprs")
-			map("n", "<leader>sP", fileprs.pick, "[S]earch file [P]Rs")
-			vim.api.nvim_create_user_command("FilePRs", fileprs.pick, { desc = "Show PRs that touched this file" })
-
 			vim.api.nvim_create_user_command("SpawnTerminal", function()
 				local dirs = vim.fn.systemlist({ "fd", "--type", "d" })
 				table.insert(dirs, 1, ".")
