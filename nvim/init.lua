@@ -387,27 +387,6 @@ vim.api.nvim_create_user_command("Messages", "put =trim(execute('messages'))", {
 	desc = "Put the message history below the cursor",
 })
 
-vim.api.nvim_create_user_command("MarkdownView", function()
-	local file = vim.fn.expand("%:p")
-	vim.cmd("tabnew")
-	local buf = vim.api.nvim_get_current_buf()
-	vim.bo[buf].bufhidden = "wipe"
-	vim.cmd("terminal glow -p -s " .. vim.o.background .. " -- " .. vim.fn.shellescape(file))
-	vim.cmd("startinsert")
-	vim.api.nvim_create_autocmd("TermClose", {
-		buffer = buf,
-		once = true,
-		callback = function()
-			vim.schedule(function()
-				for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-					if vim.api.nvim_win_is_valid(win) then
-						vim.api.nvim_win_close(win, true)
-					end
-				end
-			end)
-		end,
-	})
-end, { desc = "Render the current file with glow in a new tab" })
 -- Plugins
 
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
@@ -918,7 +897,6 @@ require("lazy").setup({
 				end,
 			})
 			require("mini.extra").setup()
-			require("mini.splitjoin").setup()
 			require("mini.bracketed").setup({ comment = { suffix = "" } })
 			local function pick_choose(item)
 				local path = type(item) == "table" and item.path or item
@@ -1110,26 +1088,6 @@ require("lazy").setup({
 			map("n", "<leader>sc", function()
 				MiniExtra.pickers.commands()
 			end, "[S]earch [C]ommands")
-			vim.api.nvim_create_user_command("SpawnTerminal", function()
-				local dirs = vim.fn.systemlist({ "fd", "--type", "d" })
-				table.insert(dirs, 1, ".")
-				MiniPick.start({
-					source = {
-						name = "Spawn terminal in folder",
-						items = dirs,
-						choose = function(item)
-							local dir = vim.fn.fnamemodify(item or ".", ":p")
-							vim.system({ "wezterm", "cli", "split-pane", "--right", "--cwd", dir }, {}, function(out)
-								if out.code ~= 0 then
-									vim.schedule(function()
-										vim.notify("wezterm split failed: " .. out.stderr, vim.log.levels.ERROR)
-									end)
-								end
-							end)
-						end,
-					},
-				})
-			end, { desc = "Open a wezterm split in a picked folder" })
 		end,
 	},
 	{
