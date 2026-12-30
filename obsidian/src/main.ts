@@ -419,7 +419,6 @@ export default class DotsPlugin extends Plugin {
 		new Notice(`Tracking ${parseFocusLabel(title).goal} for ${minutes} min.`);
 		if (Platform.isDesktopApp) {
 			openLink(stretch.timerUrl(minutes, this.app.vault.getName()));
-			openLink(`one-thing:?text=${encodeURIComponent(title)}`);
 		}
 		await this.scheduleReminder(stretch);
 	}
