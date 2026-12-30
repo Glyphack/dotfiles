@@ -492,16 +492,6 @@ require("lazy").setup({
 		end,
 	},
 	{
-		"nvim-flutter/flutter-tools.nvim",
-		ft = { "dart" },
-		dependencies = {
-			"nvim-lua/plenary.nvim",
-		},
-		config = function()
-			require("flutter-tools").setup({ widget_guides = { enabled = true } })
-		end,
-	},
-	{
 		"stevearc/conform.nvim",
 		event = { "BufWritePre" },
 		cmd = { "ConformInfo" },
