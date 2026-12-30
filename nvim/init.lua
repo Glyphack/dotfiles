@@ -1,4 +1,3 @@
-vim.loader.enable()
 vim.g.mapleader = " "
 vim.g.maplocalleader = " "
 vim.g.loaded_python3_provider = 0
@@ -7,7 +6,6 @@ vim.g.loaded_python3_provider = 0
 
 vim.o.relativenumber = true
 vim.o.number = true
-vim.o.ruler = false
 -- Persian is typed through Neovim's own keymap while macOS stays on English, so
 -- normal mode commands always get English letters. Every buffer starts in
 -- English, and search follows whatever insert mode last used.
@@ -37,16 +35,11 @@ vim.o.tabstop = 2
 
 -- Save undo history
 vim.o.undofile = true
-vim.o.updatecount = 500
 vim.o.swapfile = false
 
 -- Case-insensitive searching UNLESS \C or capital in search
 vim.o.ignorecase = true
 vim.o.smartcase = true
-vim.o.hlsearch = true
-
-vim.o.signcolumn = "auto"
-vim.o.termguicolors = true
 
 -- Decrease update time
 vim.o.updatetime = 250
@@ -470,8 +463,7 @@ local vault = vim.uv.fs_realpath(vim.env.vault or "")
 require("lazy").setup({
 	-- LANGUAGE SUPPORT: lsp, formatting, completion, treesitter
 	{
-		-- Every server config lives in after/lsp/<name>.lua. Names without a file
-		-- there are provided by nvim-lspconfig.
+		-- after/lsp/<name>.lua holds only what differs from nvim-lspconfig.
 		"neovim/nvim-lspconfig",
 		dependencies = { "hrsh7th/cmp-nvim-lsp" },
 		config = function()
@@ -482,22 +474,16 @@ require("lazy").setup({
 			vim.lsp.enable({
 				"bashls",
 				"clangd",
-				-- "clojure_lsp",
-				-- "dockerls",
 				"gopls",
 				"html",
 				"jsonls",
 				"lua_ls",
 				"ruff",
 				"sourcekit",
-				-- "tailwindcss",
-				-- "terraformls",
-				"typescript",
+				"ts_ls",
+				"ty",
 				"yamlls",
-				-- "harper_ls",
 			})
-
-			vim.lsp.enable("ty")
 		end,
 	},
 	{
@@ -579,7 +565,7 @@ require("lazy").setup({
 			{
 				"<leader>ff",
 				function()
-					require("conform").format({ async = true, lsp_fallback = true })
+					require("conform").format({ async = true })
 				end,
 				mode = "",
 				desc = "Format buffer",
@@ -593,11 +579,7 @@ require("lazy").setup({
 					if vim.g.disable_autoformat or vim.b[bufnr].disable_autoformat then
 						return
 					end
-					local disable_filetypes = { c = true, cpp = true, yaml = true }
-					return {
-						timeout_ms = 1800,
-						lsp_fallback = not disable_filetypes[vim.bo[bufnr].filetype],
-					}
+					return { timeout_ms = 1800 }
 				end,
 				formatters_by_ft = {
 					lua = { "stylua" },
@@ -609,7 +591,6 @@ require("lazy").setup({
 					rust = { "rustfmt" },
 					yaml = { "yamlfmt" },
 					toml = { "taplo" },
-					shell = { "shfmt" },
 					sql = { "sqlfluff" },
 					terraform = { "terraform_fmt" },
 					json = { "jq" },
@@ -669,18 +650,11 @@ require("lazy").setup({
 					{
 						name = "nvim_lsp",
 						keyword_length = 1,
-						option = {
-							markdown_oxide = {
-								keyword_pattern = [[\(\k\| \|\/\|#\)\+]],
-							},
-						},
 					},
 					{ name = "path" },
 					{ name = "buffer", keyword_length = 3 },
 					{ name = "nvim_lsp_signature_help" },
-					{ name = "nvim_lua" },
 					{ name = "git" },
-					{ name = "nvim_lsp_signature_help" },
 					{ name = "rg", keyword_length = 3 },
 				},
 			})
@@ -791,7 +765,6 @@ require("lazy").setup({
 			require("mini.icons").setup()
 			MiniIcons.mock_nvim_web_devicons()
 			require("mini.notify").setup()
-			vim.notify = MiniNotify.make_notify()
 			vim.api.nvim_create_user_command("NotifyHistory", function()
 				MiniNotify.show_history()
 			end, { desc = "Open past notifications in a scratch buffer" })
@@ -934,20 +907,8 @@ require("lazy").setup({
 					MiniFiles.reveal_cwd()
 				end
 			end
-			local minifiles_open_buffer_or_cwd = function()
-				if MiniFiles.close() then
-					return
-				end
-				local bufname = vim.api.nvim_buf_get_name(0)
-				local target = vim.loop.cwd()
-				if bufname ~= "" and vim.loop.fs_stat(bufname) then
-					target = bufname
-				end
-				pcall(MiniFiles.open, target)
-				MiniFiles.reveal_cwd()
-			end
 			map("n", "<leader>t", minifiles_toggle, "Tree", { silent = true })
-			map("n", "<leader>p", minifiles_open_buffer_or_cwd, "Tree (buffer or cwd)", { silent = true })
+			map("n", "<leader>p", minifiles_toggle, "Tree", { silent = true })
 			map("n", "<leader>cp", function()
 				if vim.bo.ft == "minifiles" then
 					local path = vim.fn.fnamemodify(MiniFiles.get_fs_entry()["path"], ":.")
@@ -1061,7 +1022,6 @@ require("lazy").setup({
 				mappings = { choose_marked = "<C-q>" },
 				source = { choose = pick_choose },
 			})
-			vim.ui.select = MiniPick.ui_select
 
 			-- fff pickers: fff owns matching and ranking, mini.pick owns the window,
 			-- preview and marking. Every prompt change re-queries fff instead of
@@ -1556,25 +1516,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
 					end)
 				end)
 			end, {})
-
-			vim.api.nvim_create_user_command("TyDiscoverTests", function()
-				local params = {
-					textDocument = vim.lsp.util.make_text_document_params(),
-				}
-
-				local response = client.request_sync("ty/discoverTests", params, 2000, 0)
-				if not response then
-					vim.notify("Request timed out", vim.log.levels.ERROR)
-					return
-				end
-
-				if response.err then
-					vim.notify("Error: " .. response.err.message, vim.log.levels.ERROR)
-					return
-				end
-
-				print("Got sync result: " .. vim.inspect(response.result))
-			end, {})
 		end
 	end,
 })
@@ -1606,11 +1547,3 @@ vim.api.nvim_create_autocmd("ColorScheme", {
 })
 
 vim.cmd.colorscheme("flexoki")
-
-vim.api.nvim_create_autocmd("OptionSet", {
-	group = vim.api.nvim_create_augroup("flexoki-background", { clear = true }),
-	pattern = "background",
-	callback = function()
-		vim.cmd.colorscheme("flexoki")
-	end,
-})
