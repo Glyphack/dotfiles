@@ -88,17 +88,13 @@ local function load_spell_files()
 	vim.go.spellfile = spellfile
 end
 -- They load once the first screen is on the terminal and before any key is read.
-if vim.v.vim_did_enter == 1 then
-	load_spell_files()
-else
-	vim.api.nvim_create_autocmd("UIEnter", {
-		once = true,
-		callback = function()
-			vim.cmd.redraw()
-			load_spell_files()
-		end,
-	})
-end
+vim.api.nvim_create_autocmd("UIEnter", {
+	once = true,
+	callback = function()
+		vim.cmd.redraw()
+		load_spell_files()
+	end,
+})
 -- handle camel case
 vim.o.spelloptions = "camel"
 
@@ -177,11 +173,11 @@ map("t", "<c-w><c-j>", "<ESC><c-w><c-j>", "Move to the window below", { remap = 
 map("t", "<c-w><c-k>", "<ESC><c-w><c-k>", "Move to the window above", { remap = true })
 map("t", "<c-w><c-l>", "<ESC><c-w><c-l>", "Move to the window on the right", { remap = true })
 
+local open_link = vim.fn.maparg("gx", "n", false, true).callback
 map("n", "gx", function()
-	local url = vim.fn.expand("<cfile>")
-	local path, line = url:match("^file://([^#]*)#?L?(%d*)")
+	local path, line = vim.fn.expand("<cfile>"):match("^file://([^#]*)#?L?(%d*)")
 	if not path then
-		return vim.ui.open(url)
+		return open_link()
 	end
 
 	vim.cmd.edit(vim.fn.fnameescape(vim.uri_decode(path)))
@@ -379,14 +375,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
 })
 
 -- User commands
-
-vim.api.nvim_create_user_command("LspLog", function()
-	vim.cmd("edit " .. vim.lsp.log.get_filename())
-end, { desc = "Open LSP log file" })
-
-vim.api.nvim_create_user_command("Lsp", function()
-	vim.cmd("checkhealth vim.lsp")
-end, { desc = "Show LSP health check" })
 
 local wrap_mode = false
 vim.api.nvim_create_user_command("ToggleWrap", function()
@@ -1233,6 +1221,16 @@ require("lazy").setup({
 		keys = {
 			{ "<leader>hs", desc = "Toggle Git" },
 			{ "<leader>hb", "<cmd>Git blame<cr>", desc = "Blame current file" },
+			{
+				"<leader>hd",
+				function()
+					local branches = vim.fn.system({ "git", "branch", "-r" })
+					local base = branches:find("origin/main", 1, true) and "main" or "master"
+					vim.cmd("Git! difftool --merge-base " .. base)
+					vim.cmd("copen")
+				end,
+				desc = "Branch changes vs base",
+			},
 			{ "<leader>gb", mode = { "n", "v" }, desc = "Copy file URL in git remote" },
 		},
 		config = function()
@@ -1304,25 +1302,6 @@ require("lazy").setup({
 			end, "Close diff tab and return to Git status", { expr = true })
 			map("n", "<leader>gb", ":.GBrowse!<CR>", "Copy line URL in git remote", { silent = true })
 			map("v", "<leader>gb", ":GBrowse!<CR>", "Copy selection URL in git remote", { silent = true })
-			map("n", "<leader>hd", function()
-				local branches = vim.fn.system({ "git", "branch", "-r" })
-				local base = branches:find("origin/main", 1, true) and "main" or "master"
-				local diff = vim.fn.systemlist({ "git", "diff", "--unified=0", base .. "...HEAD" })
-				local qf = {}
-				local file = nil
-				for _, line in ipairs(diff) do
-					local f = line:match("^%+%+%+ b/(.*)")
-					if f then
-						file = f
-					end
-					local lnum = line:match("^@@ .* %+(%d+)")
-					if file and lnum then
-						table.insert(qf, { filename = file, lnum = tonumber(lnum), text = line })
-					end
-				end
-				vim.fn.setqflist(qf)
-				vim.cmd("copen")
-			end, "Branch changes vs base")
 			vim.opt.diffopt:append("algorithm:histogram")
 			vim.opt.diffopt:remove("inline:char")
 			vim.opt.diffopt:append("inline:word")
@@ -1430,27 +1409,7 @@ require("splitline").setup()
 map("n", "<leader>fc", 'gg"+yG``', "Copy entire file to clipboard")
 map("v", "<leader>k", ":Link<CR>", "Convert selection to markdown link", { silent = true })
 
-map("n", "<leader>sv", function()
-	dofile(vim.env.MYVIMRC)
-	vim.notify("Config reloaded")
-end, "Reload nvim config")
-
-map("v", "<leader>r", function()
-	local save_previous = vim.fn.getreg("a")
-	local save_previous_type = vim.fn.getregtype("a")
-
-	vim.cmd('normal! "ay')
-	local selection = vim.fn.getreg("a")
-	vim.fn.setreg("a", save_previous, save_previous_type)
-
-	selection = vim.fn.escape(selection, [[\/.*$^~[]])
-
-	vim.api.nvim_feedkeys(
-		vim.api.nvim_replace_termcodes(":%s/" .. selection .. "//g<Left><Left>", true, true, true),
-		"n",
-		false
-	)
-end, "Substitute the selected text", { silent = true })
+map("x", "<leader>r", "*N:%s///g<Left><Left>", "Substitute the selected text", { remap = true })
 
 local function copy_path_with_line(modifier)
 	if vim.bo.ft == "minifiles" then
