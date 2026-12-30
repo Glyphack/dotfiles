@@ -396,6 +396,17 @@ vim.api.nvim_create_autocmd("LspAttach", {
 	end,
 })
 
+-- Pictures and PDFs open in their own app, from every picker and from the tree.
+vim.api.nvim_create_autocmd("BufReadCmd", {
+	pattern = { "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.heic", "*.pdf" },
+	callback = function(args)
+		vim.ui.open(vim.fn.fnamemodify(args.file, ":p"))
+		vim.schedule(function()
+			vim.api.nvim_buf_delete(args.buf, {})
+		end)
+	end,
+})
+
 -- User commands
 
 vim.api.nvim_create_user_command("ToggleRTL", function()
@@ -570,147 +581,56 @@ require("lazy").setup({
 			-- - sr)'  - [S]urround [R]eplace [)] [']
 			require("mini.surround").setup()
 			require("mini.statusline").setup()
-			local function open_if_binary(path)
-				local stat = vim.uv.fs_stat(path)
-				if not stat or stat.type ~= "file" or stat.size == 0 or vim.fn.executable("file") == 0 then
-					return false
-				end
-				local out = vim.system({ "file", "--brief", "--mime-encoding", path }, { text = true }):wait()
-				if vim.trim(out.stdout or "") ~= "binary" then
-					return false
-				end
-				vim.ui.open(path)
-				return true
-			end
-			require("mini.files").setup({
-				mappings = {
-					go_in = "l",
-				},
-			})
-			local minifiles_toggle = function()
-				if not MiniFiles.close() then
-					local bufname = vim.api.nvim_buf_get_name(0)
-					local target = vim.loop.cwd()
-					if bufname ~= "" and vim.loop.fs_stat(bufname) then
-						target = bufname
-					end
-					pcall(MiniFiles.open, target)
+			require("mini.files").setup()
+			local function toggle_tree()
+				if MiniFiles.close() == nil then
+					local file = vim.api.nvim_buf_get_name(0)
+					MiniFiles.open(vim.uv.fs_stat(file) and file or nil)
 					MiniFiles.reveal_cwd()
 				end
 			end
-			map("n", "<leader>t", minifiles_toggle, "Tree", { silent = true })
-			map("n", "<leader>p", minifiles_toggle, "Tree", { silent = true })
-			map("n", "<leader>cp", function()
-				if vim.bo.ft == "minifiles" then
-					local path = vim.fn.fnamemodify(MiniFiles.get_fs_entry()["path"], ":.")
-					vim.fn.setreg("+", path)
-					return
-				end
-				vim.fn.setreg("+", vim.fn.expand("%:."))
-			end, "Copy relative filepath to clipboard", { silent = true })
-			map("n", "<leader>cP", function()
-				if vim.bo.ft == "minifiles" then
-					local path = MiniFiles.get_fs_entry()["path"]
-					vim.fn.setreg("+", path)
-					return
-				end
-				vim.fn.setreg("+", vim.fn.expand("%:p"))
-			end, "Copy full filepath to clipboard", { silent = true })
+			map("n", "<leader>t", toggle_tree, "Tree")
+			map("n", "<leader>p", toggle_tree, "Tree")
 			map("n", "<leader>of", "<Cmd>Open .<CR>", "Open current directory in Finder")
-			local function fish_quote(s)
-				return "'" .. s:gsub("'", "'\\''") .. "'"
+
+			-- Copies the path of the buffer, or of the entry under the cursor in the tree.
+			local function copy_path(lhs, modifier, with_line, desc)
+				map("n", lhs, function()
+					local entry = vim.bo.filetype == "minifiles" and MiniFiles.get_fs_entry()
+					local path = vim.fn.fnamemodify(entry and entry.path or vim.api.nvim_buf_get_name(0), modifier)
+					vim.fn.setreg("+", path .. (with_line and not entry and ":" .. vim.fn.line(".") or ""))
+				end, desc)
 			end
-			local function minifiles_focused_dir()
-				if MiniFiles.get_explorer_state then
-					local state = MiniFiles.get_explorer_state()
-					if state and state.branch and state.depth_focus then
-						return state.branch[state.depth_focus]
-					end
-				end
-				local entry = MiniFiles.get_fs_entry()
-				if entry then
-					return vim.fn.fnamemodify(entry.path, ":h")
-				end
-				return nil
-			end
-			local function minifiles_copy_file()
-				local entry = MiniFiles.get_fs_entry()
-				if not entry then
-					vim.notify("mini.files: no entry under cursor", vim.log.levels.WARN)
-					return
-				end
-				local parent = vim.fn.fnamemodify(entry.path, ":h")
-				local name = vim.fn.fnamemodify(entry.path, ":t")
-				local code = "cd " .. fish_quote(parent) .. "; and ,cp " .. fish_quote(name)
-				local out = vim.fn.system({ "fish", "-c", code })
-				if vim.v.shell_error ~= 0 then
-					vim.notify("mini.files: copy failed\n" .. out, vim.log.levels.ERROR)
-					return
-				end
-				vim.notify("Copied " .. name .. " to clipboard")
-			end
-			local function minifiles_paste_file()
-				local dir = minifiles_focused_dir()
-				if not dir then
-					vim.notify("mini.files: no target directory", vim.log.levels.WARN)
-					return
-				end
-				local code = "cd " .. fish_quote(dir) .. "; and ,pf"
-				local out = vim.fn.system({ "fish", "-c", code })
-				if vim.v.shell_error ~= 0 then
-					vim.notify("mini.files: paste failed\n" .. out, vim.log.levels.ERROR)
-					return
-				end
-				MiniFiles.synchronize()
-				vim.notify("Pasted into " .. vim.fn.fnamemodify(dir, ":t"))
-			end
-			local function minifiles_go_in(opts)
-				local entry = MiniFiles.get_fs_entry()
-				if entry and open_if_binary(entry.path) then
-					if opts.close_on_file then
-						MiniFiles.close()
-					end
-					return
-				end
-				for _ = 1, vim.v.count1 do
-					MiniFiles.go_in(opts)
-				end
+			copy_path("<leader>cp", ":.", false, "Copy relative filepath to clipboard")
+			copy_path("<leader>cP", ":p", false, "Copy full filepath to clipboard")
+			copy_path("<leader>cl", ":.", true, "Copy relative file and line number to clipboard")
+			copy_path("<leader>cL", ":p", true, "Copy full file and line number to clipboard")
+
+			-- Runs a fish function in the focused directory, with the name of the entry.
+			local function fish(code)
+				local state, entry = MiniFiles.get_explorer_state(), MiniFiles.get_fs_entry()
+				local command = { "fish", "-c", code, entry and entry.name }
+				local out = vim.system(command, { cwd = state.branch[state.depth_focus], text = true }):wait()
+				vim.notify(
+					out.code == 0 and code .. " done" or out.stderr,
+					vim.log.levels[out.code == 0 and "INFO" or "ERROR"]
+				)
 			end
 			vim.api.nvim_create_autocmd("User", {
 				pattern = "MiniFilesBufferCreate",
 				callback = function(args)
-					local buf = args.data.buf_id
-					local keys = MiniFiles.config.mappings
-					map("n", "gy", minifiles_copy_file, "Copy file to clipboard", { buffer = buf })
-					map("n", "gp", minifiles_paste_file, "Paste file from clipboard", { buffer = buf })
-					map("n", keys.go_in, function()
-						minifiles_go_in({ close_on_file = false })
-					end, "Go in entry", { buffer = buf, nowait = true })
-					map("n", keys.go_in_plus, function()
-						minifiles_go_in({ close_on_file = true })
-					end, "Go in entry plus", { buffer = buf, nowait = true })
+					map("n", "gy", function()
+						fish(",cp $argv")
+					end, "Copy file to clipboard", { buffer = args.data.buf_id })
+					map("n", "gp", function()
+						fish(",pf")
+						MiniFiles.synchronize()
+					end, "Paste file from clipboard", { buffer = args.data.buf_id })
 				end,
 			})
 			require("mini.extra").setup()
 			require("mini.bracketed").setup({ comment = { suffix = "" } })
-			local function pick_choose(item)
-				local path = type(item) == "table" and item.path or item
-				if type(path) == "string" and path ~= "" then
-					path = vim.fs.normalize(path)
-					if path:sub(1, 1) ~= "/" then
-						path = vim.fs.joinpath(MiniPick.get_picker_opts().source.cwd, path)
-					end
-					if open_if_binary(path) then
-						return
-					end
-				end
-				return MiniPick.default_choose(item)
-			end
-			require("mini.pick").setup({
-				mappings = { choose_marked = "<C-q>" },
-				source = { choose = pick_choose },
-			})
-
+			require("mini.pick").setup({ mappings = { choose_marked = "<C-q>" } })
 			map(
 				"n",
 				"<leader>sF",
@@ -858,27 +778,6 @@ map("n", "<leader>sg", "<Cmd>lua require('fff').live_grep()<CR>", "[S]earch by [
 map({ "n", "x" }, "<leader>sw", "<Cmd>lua require('fff').live_grep_under_cursor()<CR>", "[S]earch current [W]ord")
 
 map("x", "<leader>r", "*N:%s///g<Left><Left>", "Substitute the selected text", { remap = true })
-
-local function copy_path_with_line(modifier)
-	if vim.bo.ft == "minifiles" then
-		local entry = MiniFiles.get_fs_entry()
-		if not entry then
-			vim.notify("mini.files: no entry under cursor", vim.log.levels.WARN)
-			return
-		end
-		vim.fn.setreg("+", vim.fn.fnamemodify(entry.path, modifier))
-		return
-	end
-	vim.fn.setreg("+", vim.fn.expand("%" .. modifier) .. ":" .. vim.fn.line("."))
-end
-
-map("n", "<leader>cl", function()
-	copy_path_with_line(":.")
-end, "Copy relative file and line number to clipboard")
-
-map("n", "<leader>cL", function()
-	copy_path_with_line(":p")
-end, "Copy full file and line number to clipboard")
 
 vim.api.nvim_create_user_command("Link", function(opts)
 	local start_pos = vim.fn.getpos("'<")
