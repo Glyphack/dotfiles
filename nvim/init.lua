@@ -680,21 +680,6 @@ require("lazy").setup({
 			vim.api.nvim_create_user_command("NotifyHistory", function()
 				MiniNotify.show_history()
 			end, { desc = "Open past notifications in a scratch buffer" })
-			require("mini.trailspace").setup()
-			vim.api.nvim_create_user_command("Trim", function()
-				MiniTrailspace.trim()
-				MiniTrailspace.trim_last_lines()
-			end, { desc = "Trim trailing whitespace and empty lines" })
-			require("mini.hipatterns").setup({
-				highlighters = {
-					fixme = { pattern = "%f[%w]()FIXME()%f[%W]", group = "MiniHipatternsFixme" },
-					bug = { pattern = "%f[%w]()BUG()%f[%W]", group = "MiniHipatternsFixme" },
-					hack = { pattern = "%f[%w]()HACK()%f[%W]", group = "MiniHipatternsHack" },
-					warn = { pattern = "%f[%w]()WARN()%f[%W]", group = "MiniHipatternsHack" },
-					todo = { pattern = "%f[%w]()TODO()%f[%W]", group = "MiniHipatternsTodo" },
-					note = { pattern = "%f[%w]()NOTE()%f[%W]", group = "MiniHipatternsNote" },
-				},
-			})
 			require("mini.diff").setup({
 				view = {
 					style = "sign",
