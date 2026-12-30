@@ -124,7 +124,9 @@ vim.api.nvim_create_autocmd("BufWinEnter", {
 
 vim.o.clipboard = "unnamedplus"
 
--- Fold some stuff by default.
+-- Folds follow the syntax tree and start open.
+vim.o.foldmethod = "expr"
+vim.o.foldexpr = "v:lua.vim.treesitter.foldexpr()"
 vim.o.foldlevelstart = 99
 
 -- Completion. Buffers with a language server put it first, see LspAttach.
@@ -234,28 +236,6 @@ vim.api.nvim_create_autocmd("TextYankPost", {
 	group = vim.api.nvim_create_augroup("my-highlight-yank", { clear = true }),
 	callback = function()
 		vim.hl.hl_op()
-	end,
-})
-
--- Treesitter folds for languages that ship a folds.scm query
-local fold_langs = {}
-for name, kind in vim.fs.dir(vim.fn.stdpath("config") .. "/queries") do
-	if kind == "directory" and vim.uv.fs_stat(vim.fn.stdpath("config") .. "/queries/" .. name .. "/folds.scm") then
-		fold_langs[name] = true
-	end
-end
-vim.api.nvim_create_autocmd("FileType", {
-	group = vim.api.nvim_create_augroup("treesitter-folds", { clear = true }),
-	callback = function(args)
-		if vim.b[args.buf].large_file then
-			return
-		end
-		local lang = vim.treesitter.language.get_lang(vim.bo[args.buf].filetype) or vim.bo[args.buf].filetype
-		if fold_langs[lang] then
-			vim.opt_local.foldmethod = "expr"
-			vim.opt_local.foldexpr = "v:lua.vim.treesitter.foldexpr()"
-			vim.opt_local.foldenable = true
-		end
 	end,
 })
 
