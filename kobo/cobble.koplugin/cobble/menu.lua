@@ -1,4 +1,5 @@
 local ButtonDialog = require("ui/widget/buttondialog")
+local ConfirmBox = require("ui/widget/confirmbox")
 local Device = require("device")
 local InputDialog = require("ui/widget/inputdialog")
 local UIManager = require("ui/uimanager")
@@ -243,6 +244,41 @@ function Menu.pair(touchmenu)
     end)
 end
 
+-- Marked instead of forgotten: a highlight without its entry could come back twice.
+local function send_again()
+    local store, why = Library.open("api.json")
+    local books, books_why = Library.open("api-books.json")
+    if not store or not books then
+        SyncUI.tell(T(_("Nothing was changed: %1"), why or books_why))
+        return
+    end
+    for __, record in store:each() do
+        for ___, entry in pairs(record.highlights or {}) do
+            entry.again = entry.state == "placed" or nil
+        end
+    end
+    for __, record in books:each() do
+        record.files = {}
+        for ___, sent in pairs(record.sent) do
+            sent.again = true
+        end
+        if record.note and record.note ~= "" and not (record.edits and record.edits.note) then
+            Library.set_edit(record, "note", record.note)
+        end
+    end
+    local ok
+    ok, why = store:save()
+    if ok then
+        ok, why = books:save()
+    end
+    if not ok then
+        SyncUI.tell(T(_("The change could not be saved: %1"), why))
+        return
+    end
+    Library.settings():set("last_word", 0)
+    SyncUI.notice(_("The next Sync sends everything again."))
+end
+
 function Menu.settings()
     local settings = Library.settings()
     return {
@@ -280,6 +316,17 @@ function Menu.settings()
             enabled_func = function() return settings:get("last_sync").text ~= nil end,
             keep_menu_open = true,
             callback = function() SyncUI.show_text(_("Last sync"), settings:get("last_sync").text) end,
+        },
+        {
+            text = _("Send everything again"),
+            keep_menu_open = true,
+            callback = function()
+                UIManager:show(ConfirmBox:new{
+                    text = _("Send all words and highlights on this e-reader at the next Sync, also those that were sent before?\n\nWhat is still in Obsidian stays as it is. What you deleted there comes back."),
+                    ok_text = _("Send again"),
+                    ok_callback = send_again,
+                })
+            end,
         },
     }
 end

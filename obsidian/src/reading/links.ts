@@ -24,7 +24,6 @@ interface Page {
 	title: string;
 	author: string;
 	published: string;
-	site: string;
 	image: string;
 	content: string;
 }
@@ -138,7 +137,6 @@ function videoPage(url: string, video: Video): Page {
 		title: video.title,
 		author: video.author_name ?? '',
 		published: '',
-		site: 'YouTube',
 		image: video.thumbnail_url ?? '',
 		content: `![${video.title.replace(/[[\]\\]/g, '')}](${cleanUrl(url)})`,
 	};
@@ -223,7 +221,6 @@ async function readPage(html: string, address: string): Promise<Page | null> {
 		title: result.title.trim() || domainOf(url),
 		author: result.author.trim(),
 		published: result.published,
-		site: result.site.trim(),
 		image: result.image,
 		content: result.content.trim(),
 	};
@@ -243,8 +240,6 @@ title:${text(page.title)}
 source:${text(page.url)}
 author:${authors.join('')}
 published:${Number.isNaN(published.getTime()) ? '' : ` ${todayStamp(published)}`}
-site:${text(page.site)}
-domain:${text(domainOf(page.url))}
 image:${text(page.image)}
 tags:
 ---

@@ -480,7 +480,7 @@ export class ReadingView {
 		);
 		addButton('Add note', 'message-square', () => void this.addNote(url, passage));
 		addButton('Save word', 'book-a', () =>
-			this.reading.try('save the word', this.reading.saveWord(passage.text)),
+			this.reading.try('save the word', this.reading.saveWord(passage)),
 		);
 		// A press would take the selection away.
 		bar.addEventListener('mousedown', (event) => event.preventDefault());

@@ -17,6 +17,7 @@ import { editFile, ensureFolder, freePath } from '../vault';
 import {
 	Entry,
 	Highlight,
+	Passage,
 	addDrawing,
 	addHighlight,
 	drawingKey,
@@ -24,7 +25,7 @@ import {
 	parseHighlights,
 } from './highlights';
 import { LINKS, Links, cleanUrl, parseUrl, urlsIn, withoutDataview } from './links';
-import { collapse } from './passage';
+import { collapse, comparable } from './passage';
 import { unwrapWikilinks } from '../sync';
 import { ReadingView } from './view';
 
@@ -422,14 +423,16 @@ export class Reading {
 		});
 	}
 
-	async saveWord(selected: string): Promise<void> {
-		const word = collapse(selected).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+	// A word is a highlight too: its sentence is the context, and its meaning the note.
+	async saveWord({ text, context }: Passage): Promise<void> {
+		const word = collapse(text).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+		const key = (name: string) => comparable(name).toLowerCase();
 		await this.inOrder(() =>
-			editFile(this.app, WORDS, (list) => {
-				const known = list.split('\n').map((line) => line.trim().toLowerCase());
-				const gap = list === '' || list.endsWith('\n') ? '' : '\n';
-				return !word || known.includes(word.toLowerCase()) ? list : `${list}${gap}${word}\n`;
-			}),
+			editFile(this.app, WORDS, (list) =>
+				!word || parseHighlights(list).some((entry) => key(entry.text) === key(word))
+					? list
+					: addHighlight(list || '***\n', { text: word, context, note: '' }),
+			),
 		);
 		new Notice('Word saved.');
 	}

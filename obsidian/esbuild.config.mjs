@@ -1,6 +1,7 @@
 import esbuild from 'esbuild';
 import process from 'process';
 import fs from 'node:fs';
+import path from 'node:path';
 import { builtinModules } from 'node:module';
 
 const banner = `/*
@@ -19,12 +20,41 @@ if (!prod) {
 	fs.writeFileSync(`${devPluginDir}/.hotreload`, '');
 }
 
+// `import code from './file.ts?inline'` gives the built file as text, for code
+// that runs outside the page: a worker has to be loaded from its own source.
+const inline = {
+	name: 'inline',
+	setup(build) {
+		build.onResolve({ filter: /\?inline$/ }, (file) => ({
+			path: path.resolve(file.resolveDir, file.path.replace(/\?inline$/, '')),
+			namespace: 'inline',
+		}));
+		build.onLoad({ filter: /.*/, namespace: 'inline' }, async (file) => {
+			const result = await esbuild.build({
+				entryPoints: [file.path],
+				bundle: true,
+				write: false,
+				metafile: true,
+				target: 'es2021',
+				loader: { '.gz': 'binary' },
+				minify: prod,
+			});
+			return {
+				contents: result.outputFiles[0].text,
+				loader: 'text',
+				watchFiles: Object.keys(result.metafile.inputs).map((input) => path.resolve(input)),
+			};
+		});
+	},
+};
+
 const context = await esbuild.context({
 	banner: {
 		js: banner,
 	},
 	entryPoints: ['src/main.ts'],
 	bundle: true,
+	plugins: [inline],
 	external: [
 		'obsidian',
 		'electron',

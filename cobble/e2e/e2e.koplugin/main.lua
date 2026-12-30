@@ -113,6 +113,25 @@ local function steps(files)
     wait_for("the note on the book in the vault", function()
         return read(clippings):find("a note on the whole book", 1, true)
     end)
+
+    local words = RUN .. "/vault/Reading/Words.md"
+    reader.highlight.selected_text = nil
+    reader:handleEvent(Event:new("WordLookedUp", "crossed", "The Frozen River", true))
+    tap(reader, "Sync")
+    dismiss("Sync finished")
+    assert(read(words):find("> crossed", 1, true), "the word is not in the vault")
+
+    os.execute("rm " .. words .. " " .. clippings)
+    tap(reader, "Settings", "Send everything again")
+    local _, question = shown()
+    question.ok_callback()
+    UIManager:close(question)
+    tap(reader, "Sync")
+    dismiss("Sync finished")
+    assert(read(words):find("> crossed", 1, true), "the word did not come back")
+    local again = read(clippings)
+    assert(again:find("The river froze early", 1, true), "the highlight did not come back")
+    assert(again:find("a note on the whole book", 1, true), "the note on the book did not come back")
 end
 
 local E2E = require("ui/widget/container/widgetcontainer"):extend{ name = "e2e" }

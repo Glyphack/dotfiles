@@ -203,7 +203,8 @@ local function group(here, known, there)
 end
 
 -- known is what both sides last agreed on, here KOReader's, there Obsidian's. lost: the
--- book was reset, so what is missing here was not deleted by the owner.
+-- book was reset, so what is missing here was not deleted by the owner. An entry with again
+-- is sent although both sides had it.
 function Highlights.plan(known, here, there, lost)
     local theirs = {}
     for _, h in ipairs(there) do
@@ -249,7 +250,9 @@ function Highlights.plan(known, here, there, lost)
         local entry, members, h = known[id], groups[id], theirs[id]
         local changed_there = entry and h and trim(h.note) ~= trim(entry.note)
         local note_there = h and h.note or entry and entry.note
-        if members then
+        if members and entry and entry.again then
+            action(creates, "send_again", id, entry, group_note(members), { was = entry.note })
+        elseif members then
             -- Not placed yet: the device stopped before it could save, so no note was agreed.
             local agreed = entry and entry.state == "placed" and entry.note or ""
             local from = entry or h or members[1]

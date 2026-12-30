@@ -11,14 +11,11 @@ local Library = {}
 local Settings = {}
 Settings.__index = Settings
 
--- From an earlier version.
-local STORED = { folder = "api_folder", last_sync = "api_last_sync" }
-
 local settings
 function Library.settings()
     settings = settings or setmetatable({
         file = require("luasettings"):open(DataStorage:getSettingsDir() .. "/readlater.lua"),
-        defaults = { computers = {}, last_sync = {}, folder = Library.home() .. "/Read later API" },
+        defaults = { computers = {}, last_sync = {}, last_word = 0, folder = Library.home() .. "/Cobble" },
     }, Settings)
     return settings
 end
@@ -28,11 +25,11 @@ function Library.home()
 end
 
 function Settings:get(key)
-    return self.file:readSetting(STORED[key] or key) or self.defaults[key]
+    return self.file:readSetting(key) or self.defaults[key]
 end
 
 function Settings:set(key, value)
-    self.file:saveSetting(STORED[key] or key, value)
+    self.file:saveSetting(key, value)
     self.file:flush()
 end
 

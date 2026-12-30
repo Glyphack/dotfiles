@@ -1,5 +1,7 @@
-import { App, PluginSettingTab, SecretComponent, Setting } from 'obsidian';
+import { App, Notice, PluginSettingTab, SecretComponent, Setting } from 'obsidian';
 import type DotsPlugin from './main';
+import { AUTO_DETECT } from './voice';
+import { LANGUAGES, Language } from './voice/models';
 
 export interface DotsSettings {
 	hugoContentPath: string;
@@ -8,6 +10,7 @@ export interface DotsSettings {
 	ntfyTopic: string;
 	typewriterMode: boolean;
 	typefullySecret: string | null;
+	voiceLanguage: string;
 }
 
 export const DEFAULT_SETTINGS: DotsSettings = {
@@ -17,6 +20,7 @@ export const DEFAULT_SETTINGS: DotsSettings = {
 	ntfyTopic: '',
 	typewriterMode: false,
 	typefullySecret: null,
+	voiceLanguage: AUTO_DETECT,
 };
 
 export class DotsSettingTab extends PluginSettingTab {
@@ -114,5 +118,72 @@ export class DotsSettingTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 					}),
 			);
+
+		this.displayVoiceTyping(containerEl);
 	}
+
+	hide(): void {
+		this.plugin.voice.files.onChange = () => undefined;
+	}
+
+	private displayVoiceTyping(containerEl: HTMLElement): void {
+		new Setting(containerEl).setName('Voice typing').setHeading();
+
+		new Setting(containerEl)
+			.setName('Language')
+			.setDesc('The language you speak. Auto detect chooses one of the languages you downloaded.')
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption(AUTO_DETECT, 'Auto detect')
+					.addOptions(Object.fromEntries(LANGUAGES.map(({ code, name }) => [code, name])))
+					.setValue(this.plugin.settings.voiceLanguage)
+					.onChange(async (value) => {
+						this.plugin.settings.voiceLanguage = value;
+						await this.plugin.saveSettings();
+					}),
+			);
+
+		const languagesEl = containerEl.createDiv();
+		const show = () => {
+			this.showLanguages(languagesEl).catch((error) => {
+				new Notice(`Failed to read the downloads: ${message(error)}`);
+			});
+		};
+		this.plugin.voice.files.onChange = show;
+		show();
+	}
+
+	private async showLanguages(languagesEl: HTMLElement): Promise<void> {
+		const { files } = this.plugin.voice;
+		const downloaded = await files.downloaded();
+		languagesEl.empty();
+		for (const language of LANGUAGES) {
+			const percent = files.downloads.get(language);
+			const setting = new Setting(languagesEl)
+				.setName(language.name)
+				.setDesc(`${language.megabytes} MB, kept on this device.`);
+			if (downloaded.includes(language)) {
+				setting.addButton((button) =>
+					button.setButtonText('Delete').onClick(() => this.try('delete', language, files.remove(language))),
+				);
+				continue;
+			}
+			setting.addButton((button) =>
+				button
+					.setButtonText(percent === undefined ? 'Download' : `${percent}%`)
+					.setDisabled(percent !== undefined)
+					.onClick(() => this.try('download', language, files.download(language))),
+			);
+		}
+	}
+
+	private try(what: string, { name }: Language, work: Promise<void>): void {
+		work.catch((error) => {
+			new Notice(`Failed to ${what} ${name}: ${message(error)}`);
+		});
+	}
+}
+
+function message(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }

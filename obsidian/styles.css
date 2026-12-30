@@ -168,3 +168,33 @@ button.dots-show-in-article:hover {
 	height: 2000px;
 	pointer-events: none;
 }
+
+/* At the top, where the keyboard of the phone never covers it. */
+.dots-voice-bar {
+	position: fixed;
+	top: calc(var(--safe-area-inset-top, 0px) + var(--header-height) + var(--size-4-2));
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: var(--layer-popover);
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	box-sizing: border-box;
+	width: min(36rem, 100vw - 2 * var(--size-4-4));
+	padding: var(--size-4-2) var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	background-color: var(--background-primary);
+	box-shadow: var(--shadow-s);
+}
+
+.dots-voice-bar.is-finishing {
+	color: var(--text-muted);
+}
+
+.dots-voice-text {
+	flex: 1;
+	max-height: 6em;
+	overflow-y: auto;
+	line-height: var(--line-height-tight);
+}

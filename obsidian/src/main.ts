@@ -45,11 +45,13 @@ import { Typefully } from './typefully';
 import { toXText } from './x-post';
 import { ZenMode } from './zen';
 import { Reading } from './reading';
+import { VoiceTyping } from './voice';
 
 const DAILY_FOLDER = 'Daily';
 
 export default class DotsPlugin extends Plugin {
 	settings!: DotsSettings;
+	voice!: VoiceTyping;
 	private hugoSync!: HugoSync;
 	private autoPublisher!: AutoPublisher;
 	private weeklyNote!: WeeklyNote;
@@ -81,6 +83,8 @@ export default class DotsPlugin extends Plugin {
 		this.zenMode = new ZenMode(this.app.workspace);
 		this.reading = new Reading(this);
 		this.reading.start();
+		this.voice = new VoiceTyping(this, () => this.settings.voiceLanguage);
+		this.voice.start();
 		this.addSettingTab(new DotsSettingTab(this.app, this));
 
 		this.addCommand({

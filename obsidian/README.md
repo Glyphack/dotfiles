@@ -137,6 +137,26 @@ Set the Typefully API key in Dots settings first. It is kept in Obsidian's secre
 
 I save my reading list to obsidian using obsidian web clipper.
 
+## Voice typing
+
+Speak and the text goes into the note.
+It works on the phone and on the computer, without internet and without another app.
+The sound stays on the device.
+
+Download a language in Dots settings first: English, Farsi or Dutch.
+Every device needs its own download, because the files are not in the vault.
+
+Run the `Voice typing` command and speak.
+On the phone, add it to the buttons above the keyboard: Settings, Interface, Editor toolbar, Add a command.
+A bar shows the text while you speak. Press the check mark to put the text at the cursor, or the cross to drop it.
+Running the command again also puts the text in the note.
+
+- With `Auto detect` the plugin finds out which of the downloaded languages you speak. Speak one language in each recording.
+- On the phone, opening another app ends the recording and keeps the text.
+
+The speech recognition is [TinyASR](https://github.com/dkaraush/tinyasr), which has the Apache 2.0 license.
+`src/voice/tinyasr.wasm.gz` is TinyASR built for the browser with one small fix, and `src/voice/build-tinyasr.sh` builds it again.
+
 ## Keep Text in the Middle
 
 This feature mimics the `scrolloff=999` setting in vim.

@@ -160,6 +160,7 @@ local function report_text(report)
         { sent.deleted, _("Highlights deleted in Obsidian") },
         { sent.positions, _("Reading positions sent") },
         { report.books, _("Highlights and notes in your books sent to Obsidian") },
+        { report.words, _("Words sent to Obsidian") },
         { sent.edits, _("Articles whose note was sent") },
         { sent.moved, _("Articles archived or moved to Later") },
         { taken.highlights, _("Highlights taken from Obsidian") },

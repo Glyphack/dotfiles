@@ -1,6 +1,8 @@
 -- Every step is safe to repeat, so the next sync picks up what this one did not finish. A
 -- file only leaves the device when everything in it is in Obsidian.
 
+local DataStorage = require("datastorage")
+local SQ3 = require("lua-ljsqlite3/init")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local util = require("util")
@@ -30,7 +32,7 @@ local function new_run(ctx)
             ok = true,
             sent = { links = 0, highlights = 0, notes = 0, deleted = 0, positions = 0, edits = 0, moved = 0 },
             taken = { articles = 0, highlights = 0, notes = 0, positions = 0 },
-            placed = 0, unplaced = 0, pending = 0, links = 0, books = 0, removed = 0,
+            placed = 0, unplaced = 0, pending = 0, links = 0, books = 0, words = 0, removed = 0,
             problems = {},
         },
     }
@@ -166,7 +168,7 @@ local function add_highlight_steps(run, steps, record, doc, state)
     -- Obsidian finds a highlight by the sentence as it is written there.
     for _, h in ipairs(there) do
         if known[h.id] then
-            known[h.id].context = h.context
+            known[h.id].context, known[h.id].again = h.context, nil
         end
     end
     local function entry_of(a, state_now)
@@ -182,6 +184,10 @@ local function add_highlight_steps(run, steps, record, doc, state)
             known[id] = known[id] or entry_of(a, "placed")
             count(report.sent, "highlights")
             Kodoc.link(ui, record.file, a.keys, id)
+        end,
+        send_again = function(a)
+            known[a.id] = entry_of(a, "placed")
+            count(report.sent, "highlights")
         end,
         send_note = function(a)
             Kodoc.set_note(ui, record.file, a.keys, a.note)
@@ -203,7 +209,8 @@ local function add_highlight_steps(run, steps, record, doc, state)
         end,
     }
     DONE.merge_note = DONE.send_note
-    local KINDS = { create = "highlight", send_note = "highlight", merge_note = "highlight", delete_there = "unhighlight" }
+    local KINDS = { create = "highlight", send_again = "highlight", send_note = "highlight", merge_note = "highlight",
+        delete_there = "unhighlight" }
     local before = #steps
     for _, a in ipairs(Highlights.plan(known, state.highlights, there, not state.linked)) do
         steps[#steps + 1] = {
@@ -402,7 +409,7 @@ local function compare_books(run)
             local key = Server.hash(tostring(h.datetime) .. "\0" .. h.text)
             local old = record.sent[key]
             local note = h.note or ""
-            if not old or Highlights.trim(old.note) ~= Highlights.trim(note) then
+            if not old or old.again or Highlights.trim(old.note) ~= Highlights.trim(note) then
                 -- The one that was sent first: another one would be a second entry in Obsidian.
                 local context = old and (old.context or "") or h.context or ""
                 add("book_highlight", { text = h.text, context = context, note = note, was = old and old.note or "" },
@@ -410,9 +417,16 @@ local function compare_books(run)
             end
         end
     end
+    -- An article is no book, whatever folder it is in. The history has real paths.
+    local articles = {}
+    for _, article in run.store:each() do
+        if article.file then
+            articles[require("ffi/util").realpath(article.file) or article.file] = true
+        end
+    end
     for _, path in ipairs(Kodoc.history(run.ctx.only)) do
         local written = not Kodoc.is_open(ui, path) and Kodoc.sidecar_time(path)
-        local record = written ~= nil and Sync.book(books, path)
+        local record = written ~= nil and not articles[path] and Sync.book(books, path)
         if record and (record.edits or not written or record.files[path] ~= written) then
             guarded(run, { id = path, title = record.id }, function()
                 compare_book(path, record)
@@ -448,6 +462,28 @@ local function send_books(run)
     if note_down() or #steps > 0 then
         save(run.ctx.books)
     end
+end
+
+-- The words of KOReader's vocabulary builder since the last one that was sent, and the time
+-- of the newest. A word that you save once more gets a new time.
+local function new_words()
+    local path = DataStorage:getSettingsDir() .. "/vocabulary_builder.sqlite3"
+    if not lfs.attributes(path, "mode") then
+        return {}
+    end
+    local db = SQ3.open(path)
+    local rows = db:exec(string.format([[
+        SELECT word, create_time, prev_context, next_context, highlight FROM vocabulary
+        WHERE create_time > %d ORDER BY create_time]], Library.settings():get("last_word")))
+    db:close()
+    local words = {}
+    for i, word in ipairs(rows and rows.word or {}) do
+        -- In a PDF these come without the space next to the word.
+        local before = (rows.prev_context[i] or ""):gsub("[%w,.;:!?]$", "%0 ")
+        local after = (rows.next_context[i] or ""):gsub("^%w", " %0")
+        words[i] = { text = word, context = Highlights.sentence(before, rows.highlight[i] or word, after) }
+    end
+    return words, rows and tonumber(rows.create_time[#words])
 end
 
 -- What a FAT file system takes.
@@ -546,6 +582,21 @@ local function everything(run)
     end
     sync_articles(run)
     send_books(run)
+    if not ctx.only then
+        guarded(run, { id = "words", title = "Words" }, function()
+            local words, newest = new_words()
+            if #words == 0 then
+                return
+            end
+            local ok, err = post(run, { Server.message("words", "", { words = words }) })
+            if not ok then
+                problem(run, nil, "Obsidian refused the new words (" .. quote(err) .. ")")
+                return
+            end
+            Library.settings():set("last_word", newest)
+            run.report.words = #words
+        end)
+    end
     if not ctx.sending then
         download(run)
         remove_left(run)
@@ -585,7 +636,7 @@ function Sync.waiting(ctx)
             return true
         end
     end
-    return #compare_books(run) > 0
+    return #compare_books(run) > 0 or not ctx.only and #new_words() > 0
 end
 
 function Sync.opened(store, record, ui)

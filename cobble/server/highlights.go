@@ -173,6 +173,10 @@ func addHighlight(file string, h highlight, was string, exact bool) string {
 	if e := findEntry(parseHighlights(file).entries, h, exact); e != nil {
 		return setNote(file, *e, mergeNote(e.Note, cleanNote(h.Note), was))
 	}
+	return appendHighlight(file, h)
+}
+
+func appendHighlight(file string, h highlight) string {
 	var text []string
 	for l := range strings.SplitSeq(strings.TrimSpace(h.Text), "\n") {
 		text = append(text, strings.TrimSpace("> "+strings.TrimSpace(l)))
@@ -191,6 +195,23 @@ func addHighlight(file string, h highlight, was string, exact bool) string {
 		file += rule + "\n\n"
 	}
 	return file + strings.Join(append(parts, rule), "\n\n") + "\n"
+}
+
+// A word is a highlight too: its sentence is the context, and its meaning the note.
+func addWords(list string, words []highlight) string {
+	known := map[string]bool{}
+	for _, e := range parseHighlights(list).entries {
+		known[strings.ToLower(comparable(e.Text))] = true
+	}
+	for _, w := range words {
+		word := strings.ToLower(comparable(w.Text))
+		if word == "" || known[word] {
+			continue
+		}
+		known[word] = true
+		list = appendHighlight(cmp.Or(list, rule+"\n"), w)
+	}
+	return list
 }
 
 func removeHighlight(file string, h highlight, was string) string {
@@ -224,11 +245,12 @@ func setArticleNote(file, text, was string) string {
 	return trimRight(file[:f.noteEnd]) + "\n\n" + next + "\n\n" + after
 }
 
-// Both notes stay when the sender did not know the old one.
+// Both notes stay when the sender did not know the old one. One that the sender did not
+// change stays as it is here.
 func mergeNote(current, next, was string) string {
 	a, b := comparable(current), comparable(next)
 	switch {
-	case a == b:
+	case a == b, a != "" && same(next, was):
 		return current
 	case same(was, current) || strings.Contains(b, a):
 		return next

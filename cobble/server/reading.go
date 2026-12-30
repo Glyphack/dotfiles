@@ -26,6 +26,7 @@ const (
 	booksFolder      = "Clippings"
 	linksFile        = "Reading/Links.md"
 	progressFile     = "Reading/Progress.md"
+	wordsFile        = "Reading/Words.md"
 )
 
 type article struct {
@@ -52,6 +53,7 @@ type message struct {
 		To                  string
 		URL                 string
 		Value               *float64
+		Words               []highlight
 	}
 }
 
@@ -182,6 +184,8 @@ func (v *vault) apply(m message) error {
 			return missing("url")
 		}
 		return v.saveLink(link)
+	case "words":
+		return v.edit(wordsFile, func(list string) string { return addWords(list, body.Words) })
 	}
 	return badMessage("This kind of change is not known.")
 }

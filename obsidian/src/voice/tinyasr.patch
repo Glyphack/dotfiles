@@ -1,0 +1,11 @@
+--- a/src/file.rs
++++ b/src/file.rs
+@@ -273,7 +273,7 @@
+             let Some(first) = self.speech_from(self.open0) else {
+                 if !self.audio_eof && self.ctx == 0 {
+                     // Discard pure silence behind `open0` so long silent stretches don't grow the buffer.
+-                    self.open0 = n;
++                    self.open0 = self.open0.max(n.saturating_sub(tail_pad));
+                     self.eou_tried_to = 0;
+                     self.drain_old();
+                 }

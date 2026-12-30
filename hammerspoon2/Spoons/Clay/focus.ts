@@ -121,7 +121,9 @@ const chromiumTabs: BrowserTabs = {
 		make new window
 		set URL of active tab of front window to "${url}"
 	else
-		tell front window to make new tab with properties {URL:"${url}"}
+		ignoring application responses
+			tell front window to make new tab with properties {URL:"${url}"}
+		end ignoring
 		set index of front window to 1
 	end if`,
 		);

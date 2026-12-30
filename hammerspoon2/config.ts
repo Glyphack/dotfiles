@@ -8,6 +8,7 @@ import { Sound } from "./sound";
 import { DelayedTimer } from "./Spoons/Clay/delayed";
 import { logger } from "./Spoons/Clay/log";
 import { Tasks } from "./tasks";
+import { startTextExpander } from "./text_expander";
 
 export type Clay = typeof import("./Spoons/Clay/init");
 
@@ -252,6 +253,8 @@ export function configure(clay: Clay): void {
 	sound.start();
 
 	new FocusTimer().start();
+
+	startTextExpander();
 
 	// Connecting a monitor fires several events, so this waits for the last one.
 	const screenTimer = new DelayedTimer(0.6, useExternalMonitor);
