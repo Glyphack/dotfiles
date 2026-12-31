@@ -1,5 +1,4 @@
 return {
-	cmd = { "sourcekit-lsp" },
+	-- The default also covers C and C++, which clangd has.
 	filetypes = { "swift" },
-	root_markers = { "Package.swift", ".git" },
 }

@@ -1,610 +1,236 @@
 local M = {}
 
-local BOOKMARK_FILE = ".nvim-bookmarks"
+local ns = vim.api.nvim_create_namespace("BookmarkExtmarks")
+local signs = {}
+local current = 0
 
-M.extmark_ns = nil
-M.extmark_map = {}
-
-local function get_git_root()
-	return vim.fs.root(vim.uv.cwd(), ".git")
-end
-
-local function get_bookmark_file_path()
-	local git_root = get_git_root()
-	if not git_root then
+local function read()
+	local root = vim.fs.root(vim.uv.cwd(), ".git")
+	if not root then
 		return nil, "Not in a git repository"
 	end
-	return git_root .. "/" .. BOOKMARK_FILE, nil
-end
-
-local function read_bookmarks()
-	local bookmark_file, err = get_bookmark_file_path()
-	if not bookmark_file then
-		return nil, err
+	local path = root .. "/.nvim-bookmarks"
+	local file = io.open(path, "r")
+	local content = file and file:read("*a") or ""
+	if file then
+		file:close()
 	end
-
-	local file = io.open(bookmark_file, "r")
-	if not file then
-		return {}, nil
-	end
-
-	local content = file:read("*a")
-	file:close()
-
-	if content == "" then
-		return {}, nil
-	end
-
-	local ok, bookmarks = pcall(vim.json.decode, content)
+	local ok, list = pcall(vim.json.decode, content == "" and "[]" or content)
 	if not ok then
 		return nil, "Failed to parse bookmarks file"
 	end
-
-	return bookmarks, nil
+	return { path = path, root = root, list = list }
 end
 
-local function write_bookmarks(bookmarks)
-	local bookmark_file, err = get_bookmark_file_path()
-	if not bookmark_file then
-		return false, err
-	end
-
-	local content = vim.json.encode(bookmarks)
-	local file = io.open(bookmark_file, "w")
-	if not file then
-		return false, "Failed to open bookmarks file for writing"
-	end
-
-	file:write(content)
-	file:close()
-	return true, nil
+local function write(bookmarks)
+	vim.fn.writefile({ vim.json.encode(bookmarks.list) }, bookmarks.path)
 end
 
-local function get_relative_path(file, root)
-	if file:sub(1, #root) == root then
-		local relative = file:sub(#root + 2)
-		return relative
-	end
-	return file
-end
-
-local function try_get_extmark_position(bookmark)
-	local key = bookmark.file .. ":" .. bookmark.name
-	local extmark_data = M.extmark_map[key]
-
-	if not extmark_data then
+local function read_or_warn()
+	local bookmarks, err = read()
+	if err then
+		vim.notify(err, vim.log.levels.ERROR)
+	elseif #bookmarks.list == 0 then
+		vim.notify("No bookmarks found")
 		return nil
 	end
-
-	local ok, extmark = pcall(
-		vim.api.nvim_buf_get_extmark_by_id,
-		extmark_data.bufnr,
-		M.extmark_ns,
-		extmark_data.extmark_id,
-		{ details = false }
-	)
-
-	if ok and extmark and #extmark > 0 then
-		return { line = extmark[1] + 1 }
-	end
-	return nil
+	return bookmarks
 end
 
-local function create_extmark_for_bookmark(bookmark, bufnr, line)
-	local ok, extmark_id = pcall(vim.api.nvim_buf_set_extmark, bufnr, M.extmark_ns, line - 1, 0, {
+local function relative_name(buf, root)
+	local name = vim.api.nvim_buf_get_name(buf)
+	return vim.fs.relpath(root, name) or name
+end
+
+local function remove_sign(name)
+	local sign = signs[name]
+	if sign then
+		pcall(vim.api.nvim_buf_del_extmark, sign.buf, ns, sign.id)
+		signs[name] = nil
+	end
+end
+
+local function place_sign(bookmark, buf)
+	remove_sign(bookmark.name)
+	local ok, id = pcall(vim.api.nvim_buf_set_extmark, buf, ns, bookmark.line - 1, 0, {
 		sign_text = "🔖",
 		sign_hl_group = "BookmarkSign",
 	})
-
-	if not ok then
-		return
+	if ok then
+		signs[bookmark.name] = { buf = buf, id = id }
 	end
-
-	local key = bookmark.file .. ":" .. bookmark.name
-	M.extmark_map[key] = {
-		bufnr = bufnr,
-		extmark_id = extmark_id,
-	}
 end
 
-function M.add_bookmark(name)
+-- The sign moves with the text, the saved line does not until the file is written.
+local function line_of(bookmark)
+	local sign = signs[bookmark.name]
+	local ok, position = pcall(vim.api.nvim_buf_get_extmark_by_id, sign and sign.buf, ns, sign and sign.id, {})
+	return ok and position[1] and position[1] + 1 or bookmark.line
+end
+
+local function add(name)
 	if not name or name == "" then
 		vim.ui.input({ prompt = "Bookmark name: " }, function(input)
 			if input and input ~= "" then
-				M.add_bookmark(input)
+				add(input)
 			end
 		end)
 		return
 	end
-
-	local git_root = get_git_root()
-	if not git_root then
-		vim.notify("Not in a git repository", vim.log.levels.ERROR)
-		return
-	end
-
-	local bufnr = vim.api.nvim_get_current_buf()
-	local current_file = vim.fn.expand("%:p")
-	local current_line = vim.fn.line(".")
-	local current_col = vim.fn.col(".")
-
-	local relative_file = get_relative_path(current_file, git_root)
-
-	local bookmarks, err = read_bookmarks()
-	if err then
+	local bookmarks, err = read()
+	if not bookmarks then
 		vim.notify(err, vim.log.levels.ERROR)
 		return
 	end
-
-	local found = false
-	local old_key = nil
-	for i, bookmark in ipairs(bookmarks) do
-		if bookmark.name == name then
-			old_key = bookmark.file .. ":" .. name
-			bookmarks[i] = {
-				name = name,
-				file = relative_file,
-				line = current_line,
-				col = current_col - 1,
-			}
-			found = true
-			break
-		end
-	end
-
-	if not found then
-		table.insert(bookmarks, {
-			name = name,
-			file = relative_file,
-			line = current_line,
-			col = current_col - 1,
-		})
-	end
-
-	local success, write_err = write_bookmarks(bookmarks)
-	if not success then
-		vim.notify(write_err, vim.log.levels.ERROR)
-		return
-	end
-
-	local old_extmark = M.extmark_map[old_key]
-	if old_extmark then
-		pcall(vim.api.nvim_buf_del_extmark, old_extmark.bufnr, M.extmark_ns, old_extmark.extmark_id)
-		M.extmark_map[old_key] = nil
-	end
-
-	local extmark_id = vim.api.nvim_buf_set_extmark(bufnr, M.extmark_ns, current_line - 1, 0, {
-		sign_text = "🔖",
-		sign_hl_group = "BookmarkSign",
-	})
-
-	local key = relative_file .. ":" .. name
-	M.extmark_map[key] = {
-		bufnr = bufnr,
-		extmark_id = extmark_id,
+	local bookmark = {
+		name = name,
+		file = relative_name(0, bookmarks.root),
+		line = vim.fn.line("."),
+		col = vim.fn.col(".") - 1,
 	}
-
-	vim.notify("Bookmark '" .. name .. "' saved", vim.log.levels.INFO)
+	local index = #bookmarks.list + 1
+	for i, other in ipairs(bookmarks.list) do
+		index = other.name == name and i or index
+	end
+	bookmarks.list[index] = bookmark
+	write(bookmarks)
+	place_sign(bookmark, 0)
+	vim.notify("Bookmark '" .. name .. "' saved")
 end
 
-function M.delete_bookmark(name)
-	local bookmarks, err = read_bookmarks()
-	if err then
-		vim.notify(err, vim.log.levels.ERROR)
+local function delete(matches, missing)
+	local bookmarks = read_or_warn()
+	if not bookmarks then
 		return
 	end
-
-	local new_bookmarks = {}
-	local found = false
-	for _, bookmark in ipairs(bookmarks) do
-		if bookmark.name ~= name then
-			table.insert(new_bookmarks, bookmark)
-		else
-			found = true
+	local kept = vim.tbl_filter(function(bookmark)
+		return not matches(bookmark, bookmarks.root)
+	end, bookmarks.list)
+	if #kept == #bookmarks.list then
+		vim.notify(missing, vim.log.levels.WARN)
+		return
+	end
+	for _, bookmark in ipairs(bookmarks.list) do
+		if not vim.list_contains(kept, bookmark) then
+			remove_sign(bookmark.name)
+			vim.notify("Bookmark '" .. bookmark.name .. "' deleted")
 		end
 	end
-
-	if not found then
-		vim.notify("Bookmark '" .. name .. "' not found", vim.log.levels.WARN)
-		return
-	end
-
-	local success, write_err = write_bookmarks(new_bookmarks)
-	if not success then
-		vim.notify(write_err, vim.log.levels.ERROR)
-		return
-	end
-
-	for key, _ in pairs(M.extmark_map) do
-		if key:match(":" .. vim.pesc(name) .. "$") then
-			local data = M.extmark_map[key]
-			pcall(vim.api.nvim_buf_del_extmark, data.bufnr, M.extmark_ns, data.extmark_id)
-			M.extmark_map[key] = nil
-		end
-	end
-
-	vim.notify("Bookmark '" .. name .. "' deleted", vim.log.levels.INFO)
+	bookmarks.list = kept
+	write(bookmarks)
 end
 
-local function jump_to_bookmark(bookmark)
-	local git_root = get_git_root()
-	if not git_root then
-		vim.notify("Not in a git repository", vim.log.levels.ERROR)
-		return
-	end
-
-	local full_path = git_root .. "/" .. bookmark.file
-
-	if vim.fn.filereadable(full_path) == 0 then
+local function jump(bookmark, root)
+	local path = root .. "/" .. bookmark.file
+	if vim.fn.filereadable(path) == 0 then
 		vim.notify("File does not exist: " .. bookmark.file, vim.log.levels.ERROR)
 		return
 	end
-
-	local extmark_pos = try_get_extmark_position(bookmark)
-	if extmark_pos then
-		vim.cmd("edit " .. vim.fn.fnameescape(full_path))
-		vim.fn.cursor(extmark_pos.line, (bookmark.col or 0) + 1)
-		vim.cmd("normal! zz")
-		return
-	end
-
-	vim.cmd("edit " .. vim.fn.fnameescape(full_path))
-	local bufnr = vim.api.nvim_get_current_buf()
-
-	local line_count = vim.fn.line("$")
-	if bookmark.line > line_count then
-		vim.notify(
-			"Line " .. bookmark.line .. " does not exist in file (max: " .. line_count .. ")",
-			vim.log.levels.ERROR
-		)
-		vim.fn.cursor(line_count, 0)
-	else
-		vim.fn.cursor(bookmark.line, (bookmark.col or 0) + 1)
-		create_extmark_for_bookmark(bookmark, bufnr, bookmark.line)
-	end
+	vim.cmd.edit(vim.fn.fnameescape(path))
+	vim.fn.cursor(line_of(bookmark), (bookmark.col or 0) + 1)
 	vim.cmd("normal! zz")
 end
 
-function M.show_bookmarks_picker()
-	local bookmarks, err = read_bookmarks()
-	if err then
-		vim.notify(err, vim.log.levels.ERROR)
+local function pick(title, choose)
+	local bookmarks = read_or_warn()
+	if not bookmarks then
 		return
 	end
-
-	if #bookmarks == 0 then
-		vim.notify("No bookmarks found", vim.log.levels.INFO)
-		return
-	end
-
-	local items = {}
-	for i, bookmark in ipairs(bookmarks) do
-		items[i] = {
-			text = string.format("%s → %s:%d", bookmark.name, bookmark.file, bookmark.line),
-			bookmark = bookmark,
-		}
-	end
-
 	MiniPick.start({
 		source = {
-			name = "Bookmarks",
-			items = items,
+			name = title,
+			items = vim.tbl_map(function(bookmark)
+				local text = string.format("%s → %s:%d", bookmark.name, bookmark.file, line_of(bookmark))
+				return { text = text, bookmark = bookmark }
+			end, bookmarks.list),
 			choose = function(item)
-				local win_target = MiniPick.get_picker_state().windows.target
-				vim.api.nvim_win_call(win_target, function()
-					jump_to_bookmark(item.bookmark)
+				vim.api.nvim_win_call(MiniPick.get_picker_state().windows.target, function()
+					choose(item.bookmark, bookmarks.root)
 				end)
 			end,
 		},
 	})
 end
 
-function M.show_delete_picker()
-	local bookmarks, err = read_bookmarks()
-	if err then
-		vim.notify(err, vim.log.levels.ERROR)
-		return
-	end
-
-	if #bookmarks == 0 then
-		vim.notify("No bookmarks found", vim.log.levels.INFO)
-		return
-	end
-
-	local items = {}
-	for i, bookmark in ipairs(bookmarks) do
-		items[i] = {
-			text = string.format("%s → %s:%d", bookmark.name, bookmark.file, bookmark.line),
-			bookmark = bookmark,
-		}
-	end
-
-	MiniPick.start({
-		source = {
-			name = "Delete Bookmark",
-			items = items,
-			choose = function(item)
-				M.delete_bookmark(item.bookmark.name)
-			end,
-		},
-	})
-end
-
-function M.setup_highlights()
-	vim.api.nvim_set_hl(0, "BookmarkSign", { fg = "#f7768e", bold = true })
-	vim.api.nvim_set_hl(0, "BookmarkLineNr", { fg = "#f7768e", bold = true })
-end
-
-function M.refresh_signs_for_buffer(bufnr) end
-
-function M.refresh_all_signs() end
-
-function M.sync_extmarks_to_file(bufnr)
-	local git_root = get_git_root()
-	if not git_root then
-		return
-	end
-
-	local file_path = vim.api.nvim_buf_get_name(bufnr)
-	local relative_file = get_relative_path(file_path, git_root)
-
-	local bookmarks, err = read_bookmarks()
-	if err or not bookmarks then
-		return
-	end
-
-	local updated = false
-
-	for i, bookmark in ipairs(bookmarks) do
-		if bookmark.file == relative_file then
-			local key = relative_file .. ":" .. bookmark.name
-			local extmark_data = M.extmark_map[key]
-
-			if extmark_data and extmark_data.bufnr == bufnr then
-				local ok, extmark = pcall(
-					vim.api.nvim_buf_get_extmark_by_id,
-					bufnr,
-					M.extmark_ns,
-					extmark_data.extmark_id,
-					{ details = false }
-				)
-
-				if ok and extmark and #extmark > 0 then
-					local new_line = extmark[1] + 1
-					if bookmarks[i].line ~= new_line then
-						bookmarks[i].line = new_line
-						updated = true
-					end
-				end
-			end
-		end
-	end
-
-	if updated then
-		write_bookmarks(bookmarks)
-	end
-end
-
-function M.restore_extmarks_for_buffer(bufnr)
-	vim.schedule(function()
-		local git_root = get_git_root()
-		if not git_root then
-			return
-		end
-
-		local file_path = vim.api.nvim_buf_get_name(bufnr)
-		local relative_file = get_relative_path(file_path, git_root)
-
-		local bookmarks, err = read_bookmarks()
-		if err or not bookmarks then
-			return
-		end
-
-		for _, bookmark in ipairs(bookmarks) do
-			if bookmark.file == relative_file then
-				local key = relative_file .. ":" .. bookmark.name
-
-				if not M.extmark_map[key] then
-					local ok, extmark_id =
-						pcall(vim.api.nvim_buf_set_extmark, bufnr, M.extmark_ns, bookmark.line - 1, 0, {
-							sign_text = "🔖",
-							sign_hl_group = "BookmarkSign",
-						})
-
-					if ok then
-						M.extmark_map[key] = {
-							bufnr = bufnr,
-							extmark_id = extmark_id,
-						}
-					end
-				end
-			end
-		end
+local function pick_delete()
+	pick("Delete Bookmark", function(chosen)
+		delete(function(bookmark)
+			return bookmark.name == chosen.name
+		end, "Bookmark not found")
 	end)
 end
 
-local current_bookmark_index = 0
-
-function M.cycle_bookmarks(direction)
-	local bookmarks, err = read_bookmarks()
-	if err then
-		vim.notify(err, vim.log.levels.ERROR)
-		return
+local function cycle(step)
+	local bookmarks = read_or_warn()
+	if bookmarks then
+		current = (math.max(current, step == 1 and 0 or 1) - 1 + step) % #bookmarks.list + 1
+		jump(bookmarks.list[current], bookmarks.root)
 	end
-
-	if #bookmarks == 0 then
-		vim.notify("No bookmarks found", vim.log.levels.INFO)
-		return
-	end
-
-	if direction == "forward" then
-		current_bookmark_index = current_bookmark_index + 1
-		if current_bookmark_index > #bookmarks then
-			current_bookmark_index = 1
-		end
-	elseif direction == "backward" then
-		current_bookmark_index = current_bookmark_index - 1
-		if current_bookmark_index < 1 or current_bookmark_index > #bookmarks then
-			current_bookmark_index = #bookmarks
-		end
-	end
-
-	local bookmark = bookmarks[current_bookmark_index]
-	jump_to_bookmark(bookmark)
-	vim.notify(
-		string.format("Bookmark %d/%d: %s", current_bookmark_index, #bookmarks, bookmark.name),
-		vim.log.levels.DEBUG
-	)
-end
-
-function M.delete_current_line_bookmark()
-	local git_root = get_git_root()
-	if not git_root then
-		vim.notify("Not in a git repository", vim.log.levels.ERROR)
-		return
-	end
-
-	local bufnr = vim.api.nvim_get_current_buf()
-	local current_file = vim.fn.expand("%:p")
-	local current_line = vim.fn.line(".")
-	local relative_file = get_relative_path(current_file, git_root)
-
-	local bookmarks, err = read_bookmarks()
-	if err then
-		vim.notify(err, vim.log.levels.ERROR)
-		return
-	end
-
-	local new_bookmarks = {}
-	local found = false
-	local deleted_name = nil
-
-	for _, bookmark in ipairs(bookmarks) do
-		if bookmark.file == relative_file and bookmark.line == current_line then
-			found = true
-			deleted_name = bookmark.name
-
-			local key = relative_file .. ":" .. bookmark.name
-			local extmark_data = M.extmark_map[key]
-			if extmark_data then
-				pcall(vim.api.nvim_buf_del_extmark, extmark_data.bufnr, M.extmark_ns, extmark_data.extmark_id)
-				M.extmark_map[key] = nil
-			end
-		else
-			table.insert(new_bookmarks, bookmark)
-		end
-	end
-
-	if not found then
-		vim.notify("No bookmark found at current line", vim.log.levels.WARN)
-		return
-	end
-
-	local success, write_err = write_bookmarks(new_bookmarks)
-	if not success then
-		vim.notify(write_err, vim.log.levels.ERROR)
-		return
-	end
-
-	vim.notify("Bookmark '" .. deleted_name .. "' deleted", vim.log.levels.INFO)
-end
-
-function M.clear_bookmarks()
-	for key, data in pairs(M.extmark_map) do
-		pcall(vim.api.nvim_buf_del_extmark, data.bufnr, M.extmark_ns, data.extmark_id)
-	end
-	M.extmark_map = {}
-
-	local success, err = write_bookmarks({})
-	if not success then
-		vim.notify(err, vim.log.levels.ERROR)
-		return
-	end
-
-	vim.notify("All bookmarks cleared", vim.log.levels.INFO)
 end
 
 function M.setup()
-	M.extmark_ns = vim.api.nvim_create_namespace("BookmarkExtmarks")
-	M.extmark_map = {}
+	vim.api.nvim_set_hl(0, "BookmarkSign", { fg = "#f7768e", bold = true })
 
-	M.setup_highlights()
-
+	local function each_in(buf, call)
+		local bookmarks = vim.api.nvim_buf_is_valid(buf) and read()
+		for _, bookmark in ipairs(bookmarks and bookmarks.list or {}) do
+			if bookmark.file == relative_name(buf, bookmarks.root) then
+				call(bookmark)
+			end
+		end
+		return bookmarks
+	end
+	local group = vim.api.nvim_create_augroup("bookmarks", { clear = true })
 	vim.api.nvim_create_autocmd("BufReadPost", {
-		group = vim.api.nvim_create_augroup("BookmarkRestore", { clear = true }),
+		group = group,
 		callback = function(args)
-			-- Defer bookmark restoration to avoid blocking file open
 			vim.schedule(function()
-				vim.defer_fn(function()
-					if vim.api.nvim_buf_is_valid(args.buf) then
-						M.restore_extmarks_for_buffer(args.buf)
-					end
-				end, 100)
+				each_in(args.buf, function(bookmark)
+					place_sign(bookmark, args.buf)
+				end)
 			end)
 		end,
 	})
-
 	vim.api.nvim_create_autocmd("BufWritePost", {
-		group = vim.api.nvim_create_augroup("BookmarkSync", { clear = true }),
+		group = group,
 		callback = function(args)
-			M.sync_extmarks_to_file(args.buf)
-		end,
-	})
-
-	vim.api.nvim_create_autocmd("BufDelete", {
-		group = vim.api.nvim_create_augroup("BookmarkCleanup", { clear = true }),
-		callback = function(args)
-			for key, data in pairs(M.extmark_map) do
-				if data.bufnr == args.buf then
-					M.extmark_map[key] = nil
-				end
+			local moved = false
+			local bookmarks = each_in(args.buf, function(bookmark)
+				local line = line_of(bookmark)
+				moved = moved or line ~= bookmark.line
+				bookmark.line = line
+			end)
+			if moved then
+				write(bookmarks)
 			end
 		end,
 	})
 
-	vim.api.nvim_create_user_command("BookmarksAdd", function(opts)
-		M.add_bookmark(opts.args)
-	end, { nargs = "?", desc = "Add bookmark at current location" })
-
-	vim.api.nvim_create_user_command("BookmarksList", function()
-		M.show_bookmarks_picker()
-	end, { desc = "Open bookmarks picker" })
-
-	vim.api.nvim_create_user_command("BookmarksDelete", function()
-		M.show_delete_picker()
-	end, { desc = "Delete a bookmark" })
-
-	vim.api.nvim_create_user_command("BookmarksClear", function()
-		M.clear_bookmarks()
-	end, { desc = "Clear all bookmarks" })
-
-	local map_bookmark = function(keys, func, desc)
-		vim.keymap.set("n", "<Leader>" .. keys, func, { desc = desc })
+	local function map(lhs, call, desc)
+		vim.keymap.set("n", lhs, call, { desc = desc })
 	end
-
-	map_bookmark("bb", function()
-		M.add_bookmark()
-	end, "Add bookmark")
-
-	map_bookmark("bc", function()
-		M.show_bookmarks_picker()
-	end, "Show bookmarks")
-
-	map_bookmark("bB", function()
-		M.delete_current_line_bookmark()
+	local function show()
+		pick("Bookmarks", jump)
+	end
+	vim.api.nvim_create_user_command("BookmarksClear", function()
+		delete(function()
+			return true
+		end)
+	end, { desc = "Clear all bookmarks" })
+	map("<leader>bb", add, "Add bookmark")
+	map("<leader>bc", show, "Show bookmarks")
+	map("<leader>bC", pick_delete, "Remove bookmark (picker)")
+	map("<leader>bB", function()
+		delete(function(bookmark, root)
+			return bookmark.file == relative_name(0, root) and line_of(bookmark) == vim.fn.line(".")
+		end, "No bookmark found at current line")
 	end, "Remove bookmark at line")
-
-	map_bookmark("bC", function()
-		M.show_delete_picker()
-	end, "Remove bookmark (picker)")
-
-	vim.keymap.set("n", "<C-n>", function()
-		M.cycle_bookmarks("forward")
-	end, { desc = "Next bookmark" })
-
-	vim.keymap.set("n", "<C-p>", function()
-		M.cycle_bookmarks("backward")
-	end, { desc = "Previous bookmark" })
+	map("<C-n>", function()
+		cycle(1)
+	end, "Next bookmark")
+	map("<C-p>", function()
+		cycle(-1)
+	end, "Previous bookmark")
 end
 
 return M
